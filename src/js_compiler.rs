@@ -25,21 +25,119 @@ export function renderToString(node) {
   if (node == null || node === false || node === true) return "";
   if (Array.isArray(node)) return node.map(renderToString).join("");
   if (typeof node !== "object" || !node.__orb_vnode) return escapeHtml(node);
+  if (node.__orb_raw) return String(node.html || "");
   if (!node.tag) return renderToString(node.children);
   let attrs = "";
   for (const [k, v] of Object.entries(node.props || {})) {
-    if (k === "children" || v === false || v == null) continue;
+    if (k === "children" || v === false || v == null || typeof v === "function") continue;
     if (v === true) attrs += ` ${k}`;
     else attrs += ` ${k}="${escapeHtml(v)}"`;
   }
-  const voidTags = new Set(["br", "hr", "img", "input", "meta", "link"]);
+  const voidTags = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
   if (voidTags.has(node.tag.toLowerCase())) return `<${node.tag}${attrs} />`;
   return `<${node.tag}${attrs}>${renderToString(node.children)}</${node.tag}>`;
 }
 
-export function mount(node, container) {
+// Micro-runtime reativo para Islands (.luax no navegador)
+let _activeIsland = null;
+
+export function useState(initial) {
+  const ctx = _activeIsland;
+  if (!ctx) {
+    let v = initial;
+    return [v, (next) => { v = typeof next === "function" ? next(v) : next; }];
+  }
+  const idx = ctx.cursor++;
+  if (!(idx in ctx.states)) {
+    ctx.states[idx] = initial;
+  }
+  const setState = (next) => {
+    const prev = ctx.states[idx];
+    const val = typeof next === "function" ? next(prev) : next;
+    if (!Object.is(prev, val)) {
+      ctx.states[idx] = val;
+      ctx.render();
+    }
+  };
+  return [ctx.states[idx], setState];
+}
+
+export function createDomNode(node) {
+  if (node == null || node === false || node === true) {
+    return document.createTextNode("");
+  }
+  if (Array.isArray(node)) {
+    const frag = document.createDocumentFragment();
+    for (const child of node) frag.appendChild(createDomNode(child));
+    return frag;
+  }
+  if (typeof node !== "object" || !node.__orb_vnode) {
+    return document.createTextNode(String(node));
+  }
+  if (node.__orb_raw) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = String(node.html || "");
+    return tpl.content;
+  }
+  if (!node.tag) {
+    return createDomNode(node.children);
+  }
+  const el = document.createElement(node.tag);
+  for (const [k, v] of Object.entries(node.props || {})) {
+    if (k === "children" || v === false || v == null) continue;
+    if (k.startsWith("on") && typeof v === "function") {
+      el.addEventListener(k.slice(2).toLowerCase(), v);
+    } else if (v === true) {
+      el.setAttribute(k, "");
+    } else if (k === "value" && ("value" in el)) {
+      el.value = String(v);
+    } else {
+      el.setAttribute(k, String(v));
+    }
+  }
+  for (const child of node.children || []) {
+    el.appendChild(createDomNode(child));
+  }
+  return el;
+}
+
+export function mount(componentOrNode, container, props = {}) {
+  if (typeof document === "undefined" || !container) return;
+  if (typeof componentOrNode !== "function") {
+    container.replaceChildren(createDomNode(componentOrNode));
+    return;
+  }
+  const ctx = {
+    states: [],
+    cursor: 0,
+    render() {
+      ctx.cursor = 0;
+      const prev = _activeIsland;
+      _activeIsland = ctx;
+      try {
+        const vnode = componentOrNode(props);
+        container.replaceChildren(createDomNode(vnode));
+      } finally {
+        _activeIsland = prev;
+      }
+    },
+  };
+  ctx.render();
+}
+
+export function hydrateIslands(registry) {
   if (typeof document === "undefined") return;
-  container.innerHTML = renderToString(node);
+  document.querySelectorAll("[data-orb-island]").forEach((el) => {
+    const name = el.getAttribute("data-orb-island");
+    const Comp = registry && registry[name];
+    if (typeof Comp !== "function") return;
+    let props = {};
+    const raw = el.getAttribute("data-orb-props");
+    if (raw) {
+      try { props = JSON.parse(raw); } catch {}
+    }
+    mount(Comp, el, props);
+  });
 }
 
 const tostring = (v) => String(v);
@@ -49,7 +147,7 @@ const print = (...args) => console.log(...args);
 
 /// Compila código Lua / TypeLua (`.tyl`) / `.luax` para JavaScript moderno (estilo Gleam → JS).
 pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
-    // 1. Se for `.luax` / `.tylx`, transpila JSX para chamadas `orb_jsx(...)` primeiro
+    // 1. Se for `.luax` / `.tylx`, transpila JSX para chamadas `ob_jsx(...)` primeiro
     let lua_source = if is_luax_extension(filename) {
         transpile_luax(source)?
     } else {
@@ -71,6 +169,7 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
     out.push('\n');
 
     let mut indent = 0usize;
+    let mut paren_depth = 0isize;
     let lines: Vec<&str> = cleaned.lines().collect();
     let mut i = 0usize;
 
@@ -218,6 +317,33 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
             }
         }
 
+        // Top-level `return function(args)` -> `export default function(args) {`
+        if indent == 0 && raw_line.starts_with("return function(") {
+            if let Some(after_fn) = raw_line.strip_prefix("return function(")
+                && let Some((params_raw, _after_close)) = after_fn.split_once(')')
+            {
+                let params = strip_param_types(params_raw);
+                out.push_str(&format!("export default function({params}) {{\n"));
+                indent += 1;
+                continue;
+            }
+        }
+
+        // Top-level `return <Expr>` -> `export default <Expr>;`
+        if indent == 0 && paren_depth == 0 && raw_line.starts_with("return ") {
+            let rest = raw_line.strip_prefix("return ").unwrap().trim();
+            let translated = translate_expr(rest);
+            paren_depth += paren_delta(&translated);
+            out.push_str("export default ");
+            out.push_str(&translated);
+            if paren_depth <= 0 {
+                paren_depth = 0;
+                out.push(';');
+            }
+            out.push('\n');
+            continue;
+        }
+
         // `local function nome(args): RetType` ou `function nome(args): RetType`
         if raw_line.starts_with("local function ") || raw_line.starts_with("function ") {
             let is_local = raw_line.starts_with("local function ");
@@ -243,19 +369,65 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
             }
         }
 
-        // Statement comum (`local x: number = ...`, `return ...`, chamadas)
+        // Statement comum (`local x: number = ...`, `return ...`, chamadas, linhas dentro de `return (...)`)
+        let translated = translate_statement(raw_line);
+        paren_depth += paren_delta(&translated);
         push_indent(&mut out, indent);
-        out.push_str(&translate_statement(raw_line));
-        out.push_str(";\n");
+        out.push_str(&translated);
+        if paren_depth <= 0 {
+            paren_depth = 0;
+            out.push(';');
+        }
+        out.push('\n');
     }
 
     Ok(out)
 }
 
+fn paren_delta(s: &str) -> isize {
+    let bytes = s.as_bytes();
+    let mut delta = 0isize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' | b'\'' => {
+                let q = bytes[i];
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
+                    if bytes[i] == q {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            b'(' | b'[' => delta += 1,
+            b')' | b']' => delta -= 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    delta
+}
+
 fn translate_statement(stmt: &str) -> String {
+    // Suporte a desestruturação múltipla estilo Lua: `local count, setCount = useState(0)`
     if let Some(rest) = stmt.strip_prefix("local ") {
         if let Some((lhs, rhs)) = rest.split_once('=') {
-            let var_name = strip_type_annotation(lhs.trim());
+            let lhs_trim = lhs.trim();
+            if lhs_trim.contains(',') {
+                let names: Vec<&str> = lhs_trim
+                    .split(',')
+                    .map(|p| strip_type_annotation(p.trim()))
+                    .collect();
+                return format!("let [{}] = {}", names.join(", "), translate_expr(rhs.trim()));
+            }
+            let var_name = strip_type_annotation(lhs_trim);
             return format!("let {var_name} = {}", translate_expr(rhs.trim()));
         }
         return format!("let {}", strip_type_annotation(rest.trim()));
@@ -272,6 +444,20 @@ fn translate_statement(stmt: &str) -> String {
 }
 
 fn translate_expr(expr: &str) -> String {
+    // Expressão ternária inline do Luau: `if <cond> then <a> else <b>`
+    let trimmed = expr.trim();
+    if let Some(after_if) = trimmed.strip_prefix("if ")
+        && let Some((cond, rest)) = after_if.split_once(" then ")
+        && let Some((then_branch, else_branch)) = rest.split_once(" else ")
+    {
+        return format!(
+            "({} ? {} : {})",
+            translate_expr(cond.trim()),
+            translate_expr(then_branch.trim()),
+            translate_expr(else_branch.trim())
+        );
+    }
+
     let mut out = String::with_capacity(expr.len() + 16);
     let bytes = expr.as_bytes();
     let mut i = 0usize;
@@ -297,6 +483,15 @@ fn translate_expr(expr: &str) -> String {
                 }
             }
             continue;
+        }
+
+        // Função anônima inline Lua: `function(args) body end` -> `(args) => { body }`
+        if expr[i..].starts_with("function(") {
+            if let Some((js_fn, next_i)) = extract_inline_lua_function(expr, i) {
+                out.push_str(&js_fn);
+                i = next_i;
+                continue;
+            }
         }
 
         // Converte tabelas Lua `{ ... }` em objetos ou arrays JS
@@ -368,6 +563,62 @@ fn translate_expr(expr: &str) -> String {
     }
 
     out
+}
+
+fn extract_inline_lua_function(s: &str, start: usize) -> Option<(String, usize)> {
+    let rest = &s[start + "function(".len()..];
+    let close_paren = rest.find(')')?;
+    let params = strip_param_types(&rest[..close_paren]);
+    let after_params = &rest[close_paren + 1..];
+
+    // Localiza o `end` correspondente respeitando strings e blocos aninhados
+    let bytes = after_params.as_bytes();
+    let mut depth = 1usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'"' || b == b'\'' {
+            let q = b;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == q {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let ws = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let word = &after_params[ws..i];
+            if matches!(word, "function" | "if" | "for" | "while" | "do") {
+                depth += 1;
+            } else if word == "end" {
+                depth -= 1;
+                if depth == 0 {
+                    let body_raw = after_params[..ws].trim();
+                    let body_js = if body_raw.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" {}; ", translate_statement(body_raw))
+                    };
+                    let consumed = start + "function(".len() + close_paren + 1 + i;
+                    return Some((format!("({params}) => {{{body_js}}}"), consumed));
+                }
+            }
+            continue;
+        }
+        i += 1;
+    }
+    None
 }
 
 fn translate_lua_table(inner: &str) -> String {
@@ -534,8 +785,8 @@ fn strip_type_annotation(s: &str) -> &str {
 }
 
 fn strip_param_types(params: &str) -> String {
-    params
-        .split(',')
+    split_top_level_commas(params)
+        .into_iter()
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .map(strip_type_annotation)
@@ -569,5 +820,26 @@ end
         assert!(js.contains("export function Greeting(props) {"));
         assert!(js.contains(r#"let msg = "Olá, " + props.name;"#));
         assert!(js.contains(r#"ob_jsx("div", { "class": "badge" }, [ob_jsx("span", {}, [msg])])"#));
+    }
+
+    #[test]
+    fn handles_multiline_return_export_default_and_island_hooks() {
+        let src = r#"
+local function Counter(props: { initial: number })
+    local count, setCount = useState(props.initial or 0)
+    return (
+        <button onClick={function() setCount(count + 1) end}>
+            Clicks: {count}
+        </button>
+    )
+end
+
+return Counter
+"#;
+        let js = compile_to_js(src, "counter.luax").unwrap();
+        assert!(!js.contains("return (;"), "must not emit invalid 'return (;'");
+        assert!(js.contains("let [count, setCount] = useState(props.initial || 0);"));
+        assert!(js.contains("() => { setCount(count + 1); }"));
+        assert!(js.contains("export default Counter;"));
     }
 }

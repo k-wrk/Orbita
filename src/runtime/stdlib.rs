@@ -837,6 +837,41 @@ pub fn build_html_module(lua: &Lua) -> LuaResult<Table> {
         "escape",
         lua.create_function(|_, text: String| Ok(escape_html(&text)))?,
     )?;
+    t.set(
+        "raw",
+        lua.create_function(|lua, raw_html: String| {
+            let node = lua.create_table()?;
+            node.set("__orb_vnode", true)?;
+            node.set("__orb_raw", true)?;
+            node.set("html", raw_html)?;
+            Ok(Value::Table(node))
+        })?,
+    )?;
+    t.set(
+        "island",
+        lua.create_function(
+            |lua, (name, props, fallback): (String, Option<Value>, Option<Value>)| {
+                let props_tbl = lua.create_table()?;
+                props_tbl.set("data-orb-island", name)?;
+                if let Some(p) = props {
+                    let json_val: serde_json::Value = lua.from_value(p)?;
+                    let encoded = serde_json::to_string(&json_val)
+                        .map_err(|e| mlua::Error::RuntimeError(format!("html.island props: {e}")))?;
+                    props_tbl.set("data-orb-props", encoded)?;
+                }
+                let children = lua.create_table()?;
+                if let Some(fb) = fallback {
+                    children.set(1, fb)?;
+                }
+                let node = lua.create_table()?;
+                node.set("__orb_vnode", true)?;
+                node.set("tag", "div")?;
+                node.set("props", props_tbl)?;
+                node.set("children", children)?;
+                Ok(Value::Table(node))
+            },
+        )?,
+    )?;
 
     Ok(t)
 }
@@ -884,6 +919,10 @@ pub fn render_vnode(val: &Value) -> LuaResult<String> {
                     out.push_str(&render_vnode(&item)?);
                 }
                 return Ok(out);
+            }
+
+            if tbl.get::<bool>("__orb_raw").unwrap_or(false) {
+                return Ok(tbl.get::<String>("html").unwrap_or_default());
             }
 
             let tag = tbl.get::<String>("tag").unwrap_or_default();
