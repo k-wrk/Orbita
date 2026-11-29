@@ -1,0 +1,211 @@
+/* ==========================================================================
+   Orbita (ob) — Bun-inspired Dark-First Theme for Zensical
+   ========================================================================== */
+
+:root {
+  --orb-accent: #f59e0b;
+  --orb-accent-soft: rgba(245, 158, 11, 0.14);
+  --orb-indigo: #6366f1;
+  --orb-radius: 14px;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #0b0e14;
+  --md-default-bg-color--light: #111622;
+  --md-code-bg-color: #131825;
+  --orb-card-bg: #121724;
+  --orb-card-border: rgba(255, 255, 255, 0.08);
+  --orb-card-border-hover: rgba(245, 158, 11, 0.45);
+  --orb-text-muted: #94a3b8;
+  --orb-hero-glow: radial-gradient(60% 50% at 50% 0%, rgba(99, 102, 241, 0.22) 0%, rgba(245, 158, 11, 0.08) 45%, transparent 100%);
+}
+
+[data-md-color-scheme="default"] {
+  --orb-card-bg: #ffffff;
+  --orb-card-border: rgba(15, 23, 42, 0.1);
+  --orb-card-border-hover: rgba(99, 102, 241, 0.5);
+  --orb-text-muted: #475569;
+  --orb-hero-glow: radial-gradient(60% 50% at 50% 0%, rgba(99, 102, 241, 0.12) 0%, rgba(245, 158, 11, 0.06) 45%, transparent 100%);
+}
+
+/* Header refinado */
+.md-header {
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--orb-card-border);
+}
+
+/* Hero estilo Bun */
+.orb-hero {
+  position: relative;
+  text-align: center;
+  padding: 3.5rem 1.25rem 2.5rem;
+  margin: -1rem auto 2.5rem;
+  background: var(--orb-hero-glow);
+  border-radius: 20px;
+}
+
+.orb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  background: var(--orb-accent-soft);
+  color: var(--orb-accent);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  margin-bottom: 1.25rem;
+}
+
+.orb-hero h1 {
+  font-size: clamp(2.1rem, 4.6vw, 3.4rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  margin: 0 auto 1rem;
+  max-width: 19ch;
+}
+
+.orb-hero-gradient {
+  background: linear-gradient(110deg, #fbbf24 0%, #f59e0b 45%, #818cf8 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.orb-hero p.orb-subtitle {
+  font-size: clamp(1rem, 1.8vw, 1.18rem);
+  color: var(--orb-text-muted);
+  max-width: 60ch;
+  margin: 0 auto 1.85rem;
+  line-height: 1.6;
+}
+
+.orb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.85rem;
+  margin-bottom: 2rem;
+}
+
+.orb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.72rem 1.45rem;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 0.92rem;
+  text-decoration: none !important;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.orb-btn-primary {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #0b0e14 !important;
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.25);
+}
+
+.orb-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px rgba(245, 158, 11, 0.38);
+}
+
+.orb-btn-secondary {
+  background: var(--orb-card-bg);
+  color: inherit !important;
+  border: 1px solid var(--orb-card-border);
+}
+
+.orb-btn-secondary:hover {
+  border-color: var(--orb-card-border-hover);
+  transform: translateY(-1px);
+}
+
+/* Strip de pilares */
+.orb-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.55rem;
+  margin-top: 0.5rem;
+}
+
+.orb-pill {
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 0.28rem 0.7rem;
+  border-radius: 8px;
+  background: var(--orb-card-bg);
+  border: 1px solid var(--orb-card-border);
+  color: var(--orb-text-muted);
+}
+
+/* Grid de Cards */
+.orb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1.1rem;
+  margin: 1.75rem 0 2.5rem;
+}
+
+.orb-card {
+  display: flex;
+  flex-direction: column;
+  padding: 1.35rem 1.4rem;
+  border-radius: var(--orb-radius);
+  background: var(--orb-card-bg);
+  border: 1px solid var(--orb-card-border);
+  text-decoration: none !important;
+  color: inherit !important;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.orb-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--orb-card-border-hover);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.2);
+}
+
+.orb-card-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--orb-accent);
+  margin-bottom: 0.45rem;
+}
+
+.orb-card h3 {
+  margin: 0 0 0.5rem !important;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.orb-card p {
+  margin: 0 !important;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--orb-text-muted);
+}
+
+/* Blocos de código com borda mais nítida */
+.md-typeset pre > code {
+  border-radius: 10px;
+}
+
+.orb-section-title {
+  text-align: center;
+  margin: 2.5rem 0 0.5rem !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.02em;
+}
+
+.orb-section-desc {
+  text-align: center;
+  color: var(--orb-text-muted);
+  margin: 0 auto 1.5rem !important;
+  max-width: 58ch;
+}

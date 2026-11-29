@@ -1,0 +1,83 @@
+[project]
+site_name = "Orbita (ob)"
+site_url = "https://k-wrk.github.io/Orbita/"
+site_description = "Orbita (ob) — Fast, secure, all-in-one runtime, package manager, and compiler for Lua"
+repo_url = "https://github.com/k-wrk/Orbita"
+repo_name = "k-wrk/Orbita"
+copyright = "Copyright © 2026 Orbita Contributors — Apache-2.0 License"
+
+extra_css = [
+    "stylesheets/extra.css",
+]
+
+nav = [
+    { "Home" = "index.md" },
+    { "Getting Started" = [
+        { "Installation" = "getting-started/installation.md" },
+        { "Quickstart" = "getting-started/quickstart.md" },
+        { "ob.toml Manifest" = "getting-started/manifest.md" },
+    ]},
+    { "Runtime" = [
+        { "Lua & TypeLua (.tyl)" = "runtime/typelua.md" },
+        { "Module Resolution" = "runtime/modules.md" },
+        { "Security Permissions" = "runtime/permissions.md" },
+        { "REPL, Eval & Watch" = "runtime/dx.md" },
+    ]},
+    { "Stdlib (ob:*)" = [
+        { "Overview" = "stdlib/overview.md" },
+        { "ob:http (Serve & Fetch)" = "stdlib/http.md" },
+        { "ob:fs, ob:path, ob:env & ob:process" = "stdlib/fs-and-env.md" },
+        { "ob:sqlite, ob:json & ob:crypto" = "stdlib/data.md" },
+        { "ob:embed & ob:html" = "stdlib/embed-and-html.md" },
+    ]},
+    { "Packages" = [
+        { "Package Manager" = "package-manager/packages.md" },
+    ]},
+    { "Tooling" = [
+        { "Test Runner (ob test)" = "tooling/testing.md" },
+        { "Single-File Binary & Embed" = "tooling/build-compile.md" },
+    ]},
+    { "Fullstack Web" = [
+        { "JSX in Lua (.luax)" = "fullstack/luax.md" },
+        { "Compile to JavaScript" = "fullstack/js-target.md" },
+    ]},
+]
+
+[project.theme]
+variant = "modern"
+language = "en"
+logo = "assets/logo.svg"
+favicon = "assets/logo.svg"
+
+features = [
+    "content.code.copy",
+    "content.code.annotate",
+    "content.tabs.link",
+    "navigation.footer",
+    "navigation.indexes",
+    "navigation.instant",
+    "navigation.instant.prefetch",
+    "navigation.tabs",
+    "navigation.tabs.sticky",
+    "navigation.top",
+    "navigation.tracking",
+    "search.highlight",
+    "search.suggest",
+    "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "black"
+accent = "amber"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "black"
+accent = "indigo"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to dark mode"

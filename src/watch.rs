@@ -1,0 +1,92 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use anyhow::Result;
+
+use crate::permissions::Permissions;
+use crate::runtime::OrbRuntime;
+
+/// Executa um arquivo em modo `--watch`, recarregando automaticamente ao salvar alterações.
+pub async fn run_watch(
+    project_dir: &Path,
+    entry_file: &Path,
+    permissions: Permissions,
+    script_args: Vec<String>,
+) -> Result<()> {
+    println!(
+        "[watch] Watching for changes in '{}' (Ctrl+C to stop)...",
+        project_dir.display()
+    );
+
+    let mut snapshot = take_snapshot(project_dir);
+    execute_once(project_dir, entry_file, permissions.clone(), script_args.clone()).await;
+
+    loop {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let next = take_snapshot(project_dir);
+        if next != snapshot {
+            snapshot = next;
+            println!("\n[watch] Change detected, restarting...");
+            execute_once(project_dir, entry_file, permissions.clone(), script_args.clone()).await;
+        }
+    }
+}
+
+async fn execute_once(
+    project_dir: &Path,
+    entry_file: &Path,
+    permissions: Permissions,
+    script_args: Vec<String>,
+) {
+    match OrbRuntime::new(
+        project_dir.to_path_buf(),
+        permissions,
+        None,
+        script_args,
+    ) {
+        Ok(rt) => {
+            if let Err(err) = rt.run_file(entry_file).await {
+                eprintln!("[watch] error: {err:#}");
+            }
+        }
+        Err(err) => {
+            eprintln!("[watch] failed to initialize runtime: {err:#}");
+        }
+    }
+}
+
+fn take_snapshot(root: &Path) -> HashMap<PathBuf, SystemTime> {
+    let mut map = HashMap::new();
+    scan_dir(root, &mut map);
+    map
+}
+
+fn scan_dir(dir: &Path, out: &mut HashMap<PathBuf, SystemTime>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path.is_dir() {
+            if matches!(name.as_str(), ".git" | ".ob" | "target" | "node_modules") {
+                continue;
+            }
+            scan_dir(&path, out);
+        } else if is_watched_file(&name)
+            && let Ok(meta) = entry.metadata()
+            && let Ok(mtime) = meta.modified()
+        {
+            out.insert(path, mtime);
+        }
+    }
+}
+
+fn is_watched_file(name: &str) -> bool {
+    name.ends_with(".lua")
+        || name.ends_with(".tyl")
+        || name.ends_with(".luax")
+        || name.ends_with(".tylx")
+        || name == "ob.toml"
+}

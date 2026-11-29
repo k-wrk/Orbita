@@ -1,0 +1,239 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::spec::{PackageSpec, SpecError, validate_alias};
+
+pub const MANIFEST_FILE: &str = "ob.toml";
+
+#[derive(Debug, Error)]
+pub enum ManifestError {
+    #[error("manifest '{0}' not found; run `ob init` to create a project")]
+    NotFound(PathBuf),
+
+    #[error("manifest '{0}' already exists in this directory")]
+    AlreadyExists(PathBuf),
+
+    #[error("I/O error accessing '{path}': {source}")]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+
+    #[error("failed to parse '{path}': {source}")]
+    Parse {
+        path: PathBuf,
+        #[source]
+        source: toml::de::Error,
+    },
+
+    #[error("failed to serialize '{path}': {source}")]
+    Serialize {
+        path: PathBuf,
+        #[source]
+        source: toml::ser::Error,
+    },
+
+    #[error("invalid dependency '{alias}' in ob.toml: {source}")]
+    InvalidDependency {
+        alias: String,
+        #[source]
+        source: SpecError,
+    },
+
+    #[error("dependency '{0}' not found in [dependencies] in ob.toml")]
+    DependencyNotFound(String),
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EmbedConfig {
+    #[serde(default)]
+    pub include: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Manifest {
+    pub package: PackageMeta,
+
+    #[serde(default)]
+    pub dependencies: BTreeMap<String, String>,
+
+    #[serde(default)]
+    pub scripts: BTreeMap<String, String>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embed: Option<EmbedConfig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PackageMeta {
+    pub name: String,
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
+}
+
+impl Manifest {
+    /// Cria um manifesto inicial padrão para projetos Lua/TypeLua.
+    pub fn new(name: impl Into<String>) -> Self {
+        let mut scripts = BTreeMap::new();
+        scripts.insert("dev".to_string(), "ob run src/main.tyl --watch".to_string());
+        scripts.insert("test".to_string(), "ob test".to_string());
+
+        Self {
+            package: PackageMeta {
+                name: name.into(),
+                version: "0.1.0".to_string(),
+                entry: Some("src/main.tyl".to_string()),
+            },
+            dependencies: BTreeMap::new(),
+            scripts,
+            embed: Some(EmbedConfig {
+                include: vec!["assets/**".to_string()],
+            }),
+        }
+    }
+
+    /// Caminho padrão do `orb.toml` a partir de um diretório raiz.
+    pub fn path_in(dir: &Path) -> PathBuf {
+        dir.join(MANIFEST_FILE)
+    }
+
+    /// Carrega e valida o `orb.toml` do diretório informado.
+    pub fn load(dir: &Path) -> Result<Self, ManifestError> {
+        let path = Self::path_in(dir);
+        if !path.exists() {
+            return Err(ManifestError::NotFound(path));
+        }
+
+        let content = fs::read_to_string(&path).map_err(|source| ManifestError::Io {
+            path: path.clone(),
+            source,
+        })?;
+
+        let manifest: Self = toml::from_str(&content).map_err(|source| ManifestError::Parse {
+            path: path.clone(),
+            source,
+        })?;
+
+        Ok(manifest)
+    }
+
+    /// Carrega `orb.toml` se existir; caso contrário retorna `Ok(None)`.
+    pub fn load_optional(dir: &Path) -> Result<Option<Self>, ManifestError> {
+        let path = Self::path_in(dir);
+        if !path.exists() {
+            return Ok(None);
+        }
+        Self::load(dir).map(Some)
+    }
+
+    /// Salva o `orb.toml` no diretório informado de forma formatada e determinística.
+    pub fn save(&self, dir: &Path) -> Result<PathBuf, ManifestError> {
+        let path = Self::path_in(dir);
+        let content = toml::to_string_pretty(self).map_err(|source| ManifestError::Serialize {
+            path: path.clone(),
+            source,
+        })?;
+
+        fs::write(&path, content).map_err(|source| ManifestError::Io {
+            path: path.clone(),
+            source,
+        })?;
+
+        Ok(path)
+    }
+
+    /// Valida e retorna todas as dependências declaradas em `[dependencies]`.
+    pub fn parsed_dependencies(&self) -> Result<Vec<(String, PackageSpec)>, ManifestError> {
+        let mut result = Vec::with_capacity(self.dependencies.len());
+        for (alias, raw_spec) in &self.dependencies {
+            validate_alias(alias).map_err(|source| ManifestError::InvalidDependency {
+                alias: alias.clone(),
+                source,
+            })?;
+            let spec = PackageSpec::parse(raw_spec).map_err(|source| {
+                ManifestError::InvalidDependency {
+                    alias: alias.clone(),
+                    source,
+                }
+            })?;
+            result.push((alias.clone(), spec));
+        }
+        Ok(result)
+    }
+
+    /// Insere ou atualiza uma dependência em `[dependencies]`.
+    pub fn set_dependency(&mut self, alias: String, spec: &PackageSpec) {
+        self.dependencies.insert(alias, spec.to_string());
+    }
+
+    /// Remove uma dependência de `[dependencies]`.
+    pub fn remove_dependency(&mut self, alias: &str) -> Result<String, ManifestError> {
+        self.dependencies
+            .remove(alias)
+            .ok_or_else(|| ManifestError::DependencyNotFound(alias.to_string()))
+    }
+}
+
+/// Inicializa `orb.toml` no diretório atual e adiciona `.orb/` ao `.gitignore` caso ele exista.
+pub fn init_project(dir: &Path, name: Option<String>) -> Result<(PathBuf, bool), ManifestError> {
+    let manifest_path = Manifest::path_in(dir);
+    if manifest_path.exists() {
+        return Err(ManifestError::AlreadyExists(manifest_path));
+    }
+
+    let project_name = match name {
+        Some(n) if !n.trim().is_empty() => n.trim().to_string(),
+        _ => dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("my-project")
+            .to_string(),
+    };
+
+    let manifest = Manifest::new(project_name);
+    let saved_path = manifest.save(dir)?;
+    let gitignore_updated = ensure_gitignore_entry(dir)?;
+
+    Ok((saved_path, gitignore_updated))
+}
+
+fn ensure_gitignore_entry(dir: &Path) -> Result<bool, ManifestError> {
+    let gitignore_path = dir.join(".gitignore");
+    if !gitignore_path.exists() {
+        return Ok(false);
+    }
+
+    let content = fs::read_to_string(&gitignore_path).map_err(|source| ManifestError::Io {
+        path: gitignore_path.clone(),
+        source,
+    })?;
+
+    let already_ignored = content
+        .lines()
+        .map(str::trim)
+        .any(|line| line == ".ob/" || line == ".ob" || line == "/.ob/" || line == "/.ob");
+
+    if already_ignored {
+        return Ok(false);
+    }
+
+    let mut updated = content;
+    if !updated.is_empty() && !updated.ends_with('\n') {
+        updated.push('\n');
+    }
+    updated.push_str(".ob/\n");
+
+    fs::write(&gitignore_path, updated).map_err(|source| ManifestError::Io {
+        path: gitignore_path,
+        source,
+    })?;
+
+    Ok(true)
+}

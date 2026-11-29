@@ -1,0 +1,26 @@
+# Standard Library Overview (`ob:*`)
+
+All built-in Orbita modules are implemented in **Rust**, compiled directly into the `ob` binary, and imported via `require("ob:<module>")`.
+
+## Module Catalog
+
+| Module | Purpose | Required Permission |
+| :--- | :--- | :--- |
+| [`ob:http`](http.md) | HTTP/1.1 server (`serve`) and HTTP client (`fetch`) | `--allow-net` |
+| [`ob:fs`](fs-and-env.md) | Read, write, list, and inspect files and directories | `--allow-read` / `--allow-write` |
+| [`ob:path`](fs-and-env.md) | Path helpers (`join`, `dirname`, `basename`, `ext`) | None |
+| [`ob:env`](fs-and-env.md) | Environment variables and current working directory (`cwd`) | `--allow-env` / `--allow-read` |
+| [`ob:process`](fs-and-env.md) | CLI arguments, subprocess `exec`, and `exit` | `--allow-run` (`exec` only) |
+| [`ob:sqlite`](data.md) | Bundled SQLite database (zero system dependencies) | `--allow-read` + `--allow-write` (disk files only) |
+| [`ob:json`](data.md) | Fast JSON encoding/decoding via `serde_json` | None |
+| [`ob:crypto`](data.md) | `sha256` hashing and `hex_encode` | None |
+| [`ob:embed`](embed-and-html.md) | Read files embedded in compiled binaries (Go-style) | None |
+| [`ob:html`](embed-and-html.md) | Server-side rendering engine for `.luax` (`jsx`, `render`, `escape`) | None |
+
+## Built-in Globals
+
+Every script also has access to the global `ob` table:
+
+- `ob.version` — current Orbita runtime version string.
+- `ob.args` — 1-indexed array of extra CLI arguments passed to the script.
+- `ob.jsx` / `ob_jsx` — virtual node helper used by the `.luax` transpiler.

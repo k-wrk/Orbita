@@ -1,0 +1,210 @@
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+
+use crate::permissions::Permissions;
+
+/// ob (Orbita) — All-in-one runtime, package manager, and compiler for Lua, TypeLua (.tyl), and Luax (.luax)
+#[derive(Debug, Parser)]
+#[command(name = "ob", version, about, long_about = None)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Commands,
+}
+
+/// Deno-style capability permission flags (`--allow-*` and `-A`).
+#[derive(Debug, Clone, Default, Args)]
+pub struct PermissionFlags {
+    /// Grant all permissions (read, write, net, env, run)
+    #[arg(short = 'A', long = "allow-all")]
+    pub allow_all: bool,
+
+    /// Allow filesystem read access (optionally scoped with `--allow-read=dir1,dir2`)
+    #[arg(
+        long = "allow-read",
+        value_name = "PATHS",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = ""
+    )]
+    pub allow_read: Option<String>,
+
+    /// Allow filesystem write access (optionally scoped with `--allow-write=dir1,dir2`)
+    #[arg(
+        long = "allow-write",
+        value_name = "PATHS",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = ""
+    )]
+    pub allow_write: Option<String>,
+
+    /// Allow network access (optionally scoped with `--allow-net=host1,host2`)
+    #[arg(
+        long = "allow-net",
+        value_name = "HOSTS",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = ""
+    )]
+    pub allow_net: Option<String>,
+
+    /// Allow reading environment variables (optionally scoped with `--allow-env=VAR1,VAR2`)
+    #[arg(
+        long = "allow-env",
+        value_name = "VARS",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = ""
+    )]
+    pub allow_env: Option<String>,
+
+    /// Allow running subprocesses (optionally scoped with `--allow-run=cmd1,cmd2`)
+    #[arg(
+        long = "allow-run",
+        value_name = "CMDS",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = ""
+    )]
+    pub allow_run: Option<String>,
+}
+
+impl PermissionFlags {
+    pub fn to_permissions(&self) -> Permissions {
+        let wrap = |opt: &Option<String>| -> Option<Option<String>> {
+            opt.as_ref().map(|s| {
+                if s.is_empty() {
+                    None
+                } else {
+                    Some(s.clone())
+                }
+            })
+        };
+        Permissions::from_flags(
+            self.allow_all,
+            wrap(&self.allow_read),
+            wrap(&self.allow_write),
+            wrap(&self.allow_net),
+            wrap(&self.allow_env),
+            wrap(&self.allow_run),
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum BuildTarget {
+    /// Transpile .luax/.tylx to Luau (or build a single-file binary with --compile)
+    Luau,
+    /// Compile Lua / TypeLua / Luax to modern JavaScript (Gleam-style)
+    Js,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Commands {
+    /// Initialize a new Orbita project (ob.toml + src/main.tyl)
+    Init {
+        /// Project name (defaults to the current directory name)
+        name: Option<String>,
+    },
+
+    /// Add a dependency to ob.toml and sync the project
+    Add {
+        /// Package spec in `owner/repo@version` or `alias=owner/repo@version` format
+        spec: String,
+    },
+
+    /// Remove a dependency from ob.toml, ob.lock, and .ob/packages/
+    Remove {
+        /// Dependency alias to remove
+        alias: String,
+    },
+
+    /// Sync dependencies according to ob.toml and ob.lock
+    Sync,
+
+    /// Run a file (.lua, .tyl, .luax) in the Luau runtime or a script from [scripts] in ob.toml
+    Run {
+        /// Lua/TypeLua/Luax file path or script name defined in [scripts]
+        target: String,
+
+        /// Automatically restart when project files change
+        #[arg(long)]
+        watch: bool,
+
+        #[command(flatten)]
+        perms: PermissionFlags,
+
+        /// Extra arguments passed through to the script
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+
+    /// Evaluate a Lua/TypeLua snippet directly
+    Eval {
+        /// Lua/TypeLua code to execute
+        code: String,
+
+        #[command(flatten)]
+        perms: PermissionFlags,
+    },
+
+    /// Run the test suite (*_test.lua, *_test.tyl, *.test.lua, *.test.tyl)
+    Test {
+        /// Specific test file or directory (optional)
+        path: Option<PathBuf>,
+
+        #[command(flatten)]
+        perms: PermissionFlags,
+    },
+
+    /// Start the interactive Luau / TypeLua REPL
+    Repl {
+        #[command(flatten)]
+        perms: PermissionFlags,
+    },
+
+    /// Compile to a single-file executable (--compile) or to JavaScript (--target js)
+    Build {
+        /// Entry file (.lua, .tyl, .luax, .tylx)
+        entry: PathBuf,
+
+        /// Produce a standalone single-file executable with runtime + code + embedded assets
+        #[arg(long)]
+        compile: bool,
+
+        /// Compilation target (`luau` or `js`)
+        #[arg(long, value_enum, default_value_t = BuildTarget::Luau)]
+        target: BuildTarget,
+
+        /// Output file path
+        #[arg(short = 'o', long = "output")]
+        output: Option<PathBuf>,
+
+        /// Extra glob patterns for files to embed in the executable (e.g. --embed "public/**")
+        #[arg(long = "embed")]
+        embed: Vec<String>,
+
+        #[command(flatten)]
+        perms: PermissionFlags,
+    },
+
+    /// Display the dependency tree, sync status, and SHA-256 hashes
+    Tree,
+
+    /// Manage the global package cache
+    Cache {
+        #[command(subcommand)]
+        command: CacheCommands,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CacheCommands {
+    /// Remove all packages stored in the global cache
+    Clean {
+        /// Preview cleanup and display reclaimable space without deleting files
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
