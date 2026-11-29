@@ -8,7 +8,7 @@ use mlua::{
 };
 
 use crate::runtime::prepare_source;
-use crate::runtime::stdlib::{RuntimeContext, render_vnode};
+use crate::runtime::stdlib::{RuntimeContext, render_html_template, render_vnode};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Segment {
@@ -120,12 +120,19 @@ impl RoutePattern {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+struct PairedRoute {
+    script_key: Option<String>,
+    template_key: Option<String>,
+    style_key: Option<String>,
+}
+
 enum RouteHandler {
     Programmatic(RegistryKey),
     File {
-        module_key: String,
-        layouts: Vec<String>,
-        error_page: Option<String>,
+        route: PairedRoute,
+        layouts: Vec<PairedRoute>,
+        error_page: Option<PairedRoute>,
     },
 }
 
@@ -145,8 +152,8 @@ struct RouterState {
     routes: Vec<RouteEntry>,
     middlewares: Vec<RegistryKey>,
     statics: Vec<StaticMount>,
-    not_found_file: Option<String>,
-    error_file: Option<String>,
+    not_found_file: Option<PairedRoute>,
+    error_file: Option<PairedRoute>,
     not_found_fn: Option<RegistryKey>,
     module_cache: HashMap<String, RegistryKey>,
 }
@@ -190,52 +197,91 @@ impl OrbRouter {
         let norm_dir = dir.trim_start_matches("./").trim_end_matches('/').replace('\\', "/");
         let files = collect_route_files(&st.ctx, &norm_dir)?;
 
-        let mut layouts_by_rel_dir: HashMap<String, String> = HashMap::new();
-        let mut error_by_rel_dir: HashMap<String, String> = HashMap::new();
-        let mut page_files: Vec<(String, String)> = Vec::new();
+        // Agrupa arquivos pareados pelo caminho base sem extensão (ex: index.tyl + index.html + index.css)
+        let mut grouped: HashMap<String, PairedRoute> = HashMap::new();
+        let mut ordered_bases: Vec<String> = Vec::new();
 
-        for (rel_path, module_key) in files {
+        for (rel_path, full_key) in files {
+            let rel_dir = Path::new(&rel_path)
+                .parent()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
             let file_name = Path::new(&rel_path)
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("");
             let stem = strip_route_ext(file_name);
-            let rel_dir = Path::new(&rel_path)
+            let base_key = if rel_dir.is_empty() {
+                stem.to_string()
+            } else {
+                format!("{rel_dir}/{stem}")
+            };
+
+            if !grouped.contains_key(&base_key) {
+                ordered_bases.push(base_key.clone());
+            }
+            let entry = grouped.entry(base_key).or_default();
+            if rel_path.ends_with(".html") {
+                entry.template_key = Some(full_key);
+            } else if rel_path.ends_with(".css") {
+                entry.style_key = Some(full_key);
+            } else {
+                entry.script_key = Some(full_key);
+            }
+        }
+
+        let mut layouts_by_rel_dir: HashMap<String, PairedRoute> = HashMap::new();
+        let mut error_by_rel_dir: HashMap<String, PairedRoute> = HashMap::new();
+        let mut page_routes: Vec<(String, PairedRoute)> = Vec::new();
+
+        for base_key in ordered_bases {
+            let Some(paired) = grouped.remove(&base_key) else {
+                continue;
+            };
+            // Ignora arquivos .css soltos sem .html nem .tyl correspondente
+            if paired.script_key.is_none() && paired.template_key.is_none() {
+                continue;
+            }
+
+            let file_stem = Path::new(&base_key)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("");
+            let rel_dir = Path::new(&base_key)
                 .parent()
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_default();
 
-            match stem {
+            match file_stem {
                 "_layout" => {
-                    layouts_by_rel_dir.insert(rel_dir, module_key);
+                    layouts_by_rel_dir.insert(rel_dir, paired);
                 }
                 "_404" => {
                     if rel_dir.is_empty() || st.not_found_file.is_none() {
-                        st.not_found_file = Some(module_key);
+                        st.not_found_file = Some(paired);
                     }
                 }
                 "_error" => {
-                    error_by_rel_dir.insert(rel_dir.clone(), module_key.clone());
+                    error_by_rel_dir.insert(rel_dir.clone(), paired.clone());
                     if rel_dir.is_empty() || st.error_file.is_none() {
-                        st.error_file = Some(module_key);
+                        st.error_file = Some(paired);
                     }
                 }
                 _ => {
-                    page_files.push((rel_path, module_key));
+                    page_routes.push((base_key, paired));
                 }
             }
         }
 
         let norm_prefix = prefix.trim().trim_matches('/');
 
-        for (rel_path, module_key) in page_files {
-            let route_url = file_rel_path_to_route(norm_prefix, &rel_path);
-            let rel_dir = Path::new(&rel_path)
+        for (base_key, paired) in page_routes {
+            let route_url = file_rel_path_to_route(norm_prefix, &base_key);
+            let rel_dir = Path::new(&base_key)
                 .parent()
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_default();
 
-            // Collect nested _layout files from root to deepest directory
             let mut layouts = Vec::new();
             let mut ancestors = vec![String::new()];
             if !rel_dir.is_empty() {
@@ -248,7 +294,7 @@ impl OrbRouter {
                     ancestors.push(acc.clone());
                 }
             }
-            let mut nearest_error: Option<String> = None;
+            let mut nearest_error: Option<PairedRoute> = None;
             for anc in &ancestors {
                 if let Some(l) = layouts_by_rel_dir.get(anc) {
                     layouts.push(l.clone());
@@ -262,7 +308,7 @@ impl OrbRouter {
                 method: None,
                 pattern: RoutePattern::parse(&route_url),
                 handler: RouteHandler::File {
-                    module_key,
+                    route: paired,
                     layouts,
                     error_page: nearest_error,
                 },
@@ -340,9 +386,9 @@ impl OrbRouter {
                 params: HashMap<String, String>,
             },
             File {
-                module_key: String,
-                layouts: Vec<String>,
-                error_page: Option<String>,
+                route: PairedRoute,
+                layouts: Vec<PairedRoute>,
+                error_page: Option<PairedRoute>,
                 params: HashMap<String, String>,
             },
             None,
@@ -368,11 +414,11 @@ impl OrbRouter {
                             params,
                         },
                         RouteHandler::File {
-                            module_key,
+                            route,
                             layouts,
                             error_page,
                         } => Matched::File {
-                            module_key: module_key.clone(),
+                            route: route.clone(),
                             layouts: layouts.clone(),
                             error_page: error_page.clone(),
                             params,
@@ -393,15 +439,15 @@ impl OrbRouter {
                 }
             }
             Matched::File {
-                module_key,
+                route,
                 layouts,
                 error_page,
                 params,
             } => {
                 set_ctx_params(lua, &ctx_tbl, &params)?;
-                match self.execute_file_route(lua, &module_key, &layouts, &ctx_tbl, &method) {
+                match self.execute_file_route(lua, &route, &layouts, &ctx_tbl, &method) {
                     Ok(val) => Ok(val),
-                    Err(e) => self.render_error(lua, &e.to_string(), &ctx_tbl, error_page.as_deref()),
+                    Err(e) => self.render_error(lua, &e.to_string(), &ctx_tbl, error_page.as_ref()),
                 }
             }
             Matched::None => self.render_not_found(lua, &ctx_tbl, None),
@@ -411,11 +457,92 @@ impl OrbRouter {
     fn execute_file_route(
         &self,
         lua: &Lua,
-        module_key: &str,
-        layouts: &[String],
+        route: &PairedRoute,
+        layouts: &[PairedRoute],
         ctx_tbl: &Table,
         method: &str,
     ) -> LuaResult<Value> {
+        // Caso 1: Rota baseada em template HTML (`.html` sozinho ou pareado com `.tyl` + `.css`)
+        if let Some(ref tpl_key) = route.template_key {
+            let data_tbl = lua.create_table()?;
+            data_tbl.set("ctx", ctx_tbl.clone())?;
+            data_tbl.set("path", ctx_tbl.get::<String>("path").unwrap_or_default())?;
+            data_tbl.set("params", ctx_tbl.get::<Value>("params").unwrap_or(Value::Nil))?;
+            data_tbl.set("query", ctx_tbl.get::<Value>("query").unwrap_or(Value::Nil))?;
+
+            if let Some(ref script_key) = route.script_key {
+                let exported = self.load_module(lua, script_key)?;
+                match exported {
+                    Value::Function(func) => {
+                        let res = func.call::<Value>(ctx_tbl.clone())?;
+                        if is_special_response(&res) {
+                            return Ok(res);
+                        }
+                        if let Value::Table(tbl) = res {
+                            merge_table(&data_tbl, &tbl)?;
+                        }
+                    }
+                    Value::Table(tbl) => {
+                        // Registra componentes declarados em `components = { TaskCard = ... }`
+                        if let Ok(comps) = tbl.get::<Table>("components") {
+                            merge_table(&data_tbl, &comps)?;
+                        }
+
+                        if let Ok(method_fn) = tbl.get::<Function>(method) {
+                            let res = method_fn.call::<Value>(ctx_tbl.clone())?;
+                            if is_special_response(&res) {
+                                return Ok(res);
+                            }
+                            if let Value::Table(t) = res {
+                                merge_table(&data_tbl, &t)?;
+                            }
+                        } else if method == "POST" && tbl.contains_key("action")? {
+                            let action_fn = tbl.get::<Function>("action")?;
+                            let action_res = action_fn.call::<Value>(ctx_tbl.clone())?;
+                            if is_special_response(&action_res) {
+                                return Ok(action_res);
+                            }
+                            if let Ok(load_fn) = tbl
+                                .get::<Function>("load")
+                                .or_else(|_| tbl.get::<Function>("loader"))
+                            {
+                                let lr = load_fn.call::<Value>(ctx_tbl.clone())?;
+                                if is_special_response(&lr) {
+                                    return Ok(lr);
+                                }
+                                if let Value::Table(t) = lr {
+                                    merge_table(&data_tbl, &t)?;
+                                }
+                            }
+                            if let Value::Table(t) = action_res {
+                                merge_table(&data_tbl, &t)?;
+                            }
+                        } else if let Ok(load_fn) = tbl
+                            .get::<Function>("load")
+                            .or_else(|_| tbl.get::<Function>("loader"))
+                        {
+                            let lr = load_fn.call::<Value>(ctx_tbl.clone())?;
+                            if is_special_response(&lr) {
+                                return Ok(lr);
+                            }
+                            if let Value::Table(t) = lr {
+                                merge_table(&data_tbl, &t)?;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+
+            let mut rendered = self.render_paired_template(lua, tpl_key, route.style_key.as_deref(), data_tbl)?;
+            rendered = self.apply_layouts_to_html(lua, rendered, layouts, ctx_tbl)?;
+            return build_html_response(lua, Value::String(lua.create_string(&rendered)?), 200);
+        }
+
+        // Caso 2: Rota somente script (`.luax` ou API `.tyl`)
+        let Some(ref module_key) = route.script_key else {
+            return build_text_response(lua, "Empty route", 500, "text/plain; charset=utf-8");
+        };
         let exported = self.load_module(lua, module_key)?;
 
         let result = match exported {
@@ -431,7 +558,6 @@ impl OrbRouter {
                     if is_special_response(&action_res) {
                         return Ok(action_res);
                     }
-                    // Se action retornou dados (ex: erros de validação), re-renderiza `page` com `action_data`
                     if let Ok(page_fn) = tbl.get::<Function>("page") {
                         let loader_data = if let Ok(loader_fn) = tbl.get::<Function>("loader") {
                             loader_fn.call::<Value>(ctx_tbl.clone())?
@@ -468,22 +594,96 @@ impl OrbRouter {
             other => other,
         };
 
-        // Se o resultado for um VNode .luax, embrulha nos `_layout.luax` da hierarquia (do mais interno ao mais externo)
+        // Se o resultado for um VNode .luax, embrulha nos `_layout` da hierarquia
         if is_vnode(&result) && !layouts.is_empty() {
-            let mut current = result;
-            for layout_key in layouts.iter().rev() {
-                let layout_val = self.load_module(lua, layout_key)?;
-                if let Value::Function(layout_fn) = layout_val {
-                    let props = lua.create_table()?;
-                    props.set("children", current)?;
-                    props.set("ctx", ctx_tbl.clone())?;
-                    current = layout_fn.call::<Value>(props)?;
-                }
-            }
-            return Ok(current);
+            let html = render_vnode(&result)?;
+            let wrapped = self.apply_layouts_to_html(lua, html, layouts, ctx_tbl)?;
+            return build_html_response(lua, Value::String(lua.create_string(&wrapped)?), 200);
         }
 
         Ok(result)
+    }
+
+    fn render_paired_template(
+        &self,
+        lua: &Lua,
+        tpl_key: &str,
+        style_key: Option<&str>,
+        data_tbl: Table,
+    ) -> LuaResult<String> {
+        let ctx = {
+            let st = self
+                .state
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+            st.ctx.clone()
+        };
+        let tpl_src = read_module_code(&ctx, tpl_key)?;
+        let mut html = render_html_template(lua, &tpl_src, Some(data_tbl), &format!("@{tpl_key}"))?;
+        if let Some(css_key) = style_key {
+            if let Ok(css) = read_module_code(&ctx, css_key) {
+                html = format!("<style>{css}</style>{html}");
+            }
+        }
+        Ok(html)
+    }
+
+    fn apply_layouts_to_html(
+        &self,
+        lua: &Lua,
+        mut html: String,
+        layouts: &[PairedRoute],
+        ctx_tbl: &Table,
+    ) -> LuaResult<String> {
+        for layout in layouts.iter().rev() {
+            if let Some(ref tpl_key) = layout.template_key {
+                let data_tbl = lua.create_table()?;
+                data_tbl.set("children", html.as_str())?;
+                data_tbl.set("ctx", ctx_tbl.clone())?;
+                if let Some(ref script_key) = layout.script_key {
+                    let exported = self.load_module(lua, script_key)?;
+                    match exported {
+                        Value::Function(f) => {
+                            if let Value::Table(t) = f.call::<Value>(ctx_tbl.clone())? {
+                                merge_table(&data_tbl, &t)?;
+                            }
+                        }
+                        Value::Table(tbl) => {
+                            if let Ok(comps) = tbl.get::<Table>("components") {
+                                merge_table(&data_tbl, &comps)?;
+                            }
+                            if let Ok(load_fn) = tbl
+                                .get::<Function>("load")
+                                .or_else(|_| tbl.get::<Function>("loader"))
+                            {
+                                if let Value::Table(t) = load_fn.call::<Value>(ctx_tbl.clone())? {
+                                    merge_table(&data_tbl, &t)?;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                html = self.render_paired_template(lua, tpl_key, layout.style_key.as_deref(), data_tbl)?;
+            } else if let Some(ref script_key) = layout.script_key {
+                let layout_val = self.load_module(lua, script_key)?;
+                if let Value::Function(layout_fn) = layout_val {
+                    let raw_child = lua.create_table()?;
+                    raw_child.set("__orb_vnode", true)?;
+                    raw_child.set("__orb_raw", true)?;
+                    raw_child.set("html", html.as_str())?;
+                    let props = lua.create_table()?;
+                    props.set("children", raw_child)?;
+                    props.set("ctx", ctx_tbl.clone())?;
+                    let res = layout_fn.call::<Value>(props)?;
+                    html = match res {
+                        Value::String(s) => s.to_str()?.to_string(),
+                        other => render_vnode(&other)?,
+                    };
+                }
+            }
+        }
+        Ok(html)
     }
 
     fn finalize_response(
@@ -534,13 +734,22 @@ impl OrbRouter {
             return Ok(res);
         }
 
-        if let Some(ref file_key) = nf_file {
-            if let Ok(Value::Function(func)) = self.load_module(lua, file_key) {
-                let res = func.call::<Value>(ctx_tbl.clone())?;
-                if is_vnode(&res) {
-                    return build_html_response(lua, res, 404);
+        if let Some(ref nf) = nf_file {
+            if let Some(ref tpl_key) = nf.template_key {
+                let data_tbl = lua.create_table()?;
+                data_tbl.set("ctx", ctx_tbl.clone())?;
+                data_tbl.set("path", ctx_tbl.get::<String>("path").unwrap_or_default())?;
+                if let Ok(html) = self.render_paired_template(lua, tpl_key, nf.style_key.as_deref(), data_tbl) {
+                    return build_html_response(lua, Value::String(lua.create_string(&html)?), 404);
                 }
-                return Ok(res);
+            } else if let Some(ref file_key) = nf.script_key {
+                if let Ok(Value::Function(func)) = self.load_module(lua, file_key) {
+                    let res = func.call::<Value>(ctx_tbl.clone())?;
+                    if is_vnode(&res) {
+                        return build_html_response(lua, res, 404);
+                    }
+                    return Ok(res);
+                }
             }
         }
 
@@ -558,7 +767,7 @@ impl OrbRouter {
         lua: &Lua,
         err_msg: &str,
         ctx_tbl: &Table,
-        route_error_file: Option<&str>,
+        route_error_file: Option<&PairedRoute>,
     ) -> LuaResult<Value> {
         let global_error = {
             let st = self
@@ -568,20 +777,28 @@ impl OrbRouter {
             st.error_file.clone()
         };
 
-        let chosen = route_error_file
-            .map(|s| s.to_string())
-            .or(global_error);
+        let chosen = route_error_file.cloned().or(global_error);
 
-        if let Some(ref file_key) = chosen {
-            if let Ok(Value::Function(func)) = self.load_module(lua, file_key) {
-                let props = lua.create_table()?;
-                props.set("error", err_msg)?;
-                props.set("ctx", ctx_tbl.clone())?;
-                if let Ok(res) = func.call::<Value>(props) {
-                    if is_vnode(&res) {
-                        return build_html_response(lua, res, 500);
+        if let Some(ref err_route) = chosen {
+            if let Some(ref tpl_key) = err_route.template_key {
+                let data_tbl = lua.create_table()?;
+                data_tbl.set("error", err_msg)?;
+                data_tbl.set("ctx", ctx_tbl.clone())?;
+                data_tbl.set("path", ctx_tbl.get::<String>("path").unwrap_or_default())?;
+                if let Ok(html) = self.render_paired_template(lua, tpl_key, err_route.style_key.as_deref(), data_tbl) {
+                    return build_html_response(lua, Value::String(lua.create_string(&html)?), 500);
+                }
+            } else if let Some(ref file_key) = err_route.script_key {
+                if let Ok(Value::Function(func)) = self.load_module(lua, file_key) {
+                    let props = lua.create_table()?;
+                    props.set("error", err_msg)?;
+                    props.set("ctx", ctx_tbl.clone())?;
+                    if let Ok(res) = func.call::<Value>(props) {
+                        if is_vnode(&res) {
+                            return build_html_response(lua, res, 500);
+                        }
+                        return Ok(res);
                     }
-                    return Ok(res);
                 }
             }
         }
@@ -1287,11 +1504,21 @@ fn parse_form_to_table(lua: &Lua, body: &str) -> LuaResult<Table> {
     Ok(tbl)
 }
 
+fn merge_table(target: &Table, src: &Table) -> LuaResult<()> {
+    for pair in src.pairs::<Value, Value>() {
+        let (k, v) = pair?;
+        target.set(k, v)?;
+    }
+    Ok(())
+}
+
 fn is_route_file(path: &str) -> bool {
     (path.ends_with(".luax")
         || path.ends_with(".tylx")
         || path.ends_with(".tyl")
-        || path.ends_with(".lua"))
+        || path.ends_with(".lua")
+        || path.ends_with(".html")
+        || path.ends_with(".css"))
         && !path.ends_with("_test.tyl")
         && !path.ends_with("_test.lua")
         && !path.ends_with(".test.tyl")
@@ -1299,7 +1526,7 @@ fn is_route_file(path: &str) -> bool {
 }
 
 fn strip_route_ext(name: &str) -> &str {
-    for ext in [".luax", ".tylx", ".tyl", ".lua"] {
+    for ext in [".luax", ".tylx", ".tyl", ".lua", ".html", ".css"] {
         if let Some(s) = name.strip_suffix(ext) {
             return s;
         }

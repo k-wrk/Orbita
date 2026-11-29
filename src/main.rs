@@ -11,6 +11,7 @@ mod repl;
 mod runner;
 mod runtime;
 mod spec;
+mod template;
 mod test_runner;
 mod watch;
 

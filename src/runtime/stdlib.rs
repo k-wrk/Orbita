@@ -32,7 +32,7 @@ pub fn load_builtin_module(lua: &Lua, name: &str, ctx: &RuntimeContext) -> LuaRe
         "ob:router" => crate::runtime::router::build_router_module(lua, ctx.clone())?,
         "ob:sqlite" => build_sqlite_module(lua, ctx.clone())?,
         "ob:embed" => build_embed_module(lua, ctx.clone())?,
-        "ob:html" => build_html_module(lua)?,
+        "ob:html" => build_html_module(lua, ctx.clone())?,
         "ob:crypto" => build_crypto_module(lua)?,
         "ob:path" => build_path_module(lua)?,
         "ob:process" => build_process_module(lua, ctx.clone())?,
@@ -825,7 +825,7 @@ fn build_embed_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 // orb:html (SSR para .luax / JSX em Lua)
 // ============================================================================
 
-pub fn build_html_module(lua: &Lua) -> LuaResult<Table> {
+pub fn build_html_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     let t = lua.create_table()?;
 
     t.set("jsx", create_jsx_fn(lua)?)?;
@@ -845,6 +845,46 @@ pub fn build_html_module(lua: &Lua) -> LuaResult<Table> {
             node.set("__orb_raw", true)?;
             node.set("html", raw_html)?;
             Ok(Value::Table(node))
+        })?,
+    )?;
+    t.set(
+        "render_template",
+        lua.create_function(|lua, (raw_tpl, data): (String, Option<Table>)| {
+            render_html_template(lua, &raw_tpl, data, "@inline_template")
+        })?,
+    )?;
+
+    let embedded = ctx.embedded_files.clone();
+    let project_dir = ctx.project_dir.clone();
+    t.set(
+        "template",
+        lua.create_function(move |lua, (rel_path, data): (String, Option<Table>)| {
+            let norm = rel_path.trim_start_matches("./").replace('\\', "/");
+            let tpl_src = if let Some(ref map) = embedded {
+                let candidates = [
+                    norm.clone(),
+                    format!("src/{norm}"),
+                    format!("__embed__/{norm}"),
+                ];
+                let mut found = None;
+                for c in &candidates {
+                    if let Some(bytes) = map.get(c) {
+                        found = Some(String::from_utf8_lossy(bytes).to_string());
+                        break;
+                    }
+                }
+                found.ok_or_else(|| {
+                    mlua::Error::RuntimeError(format!("html.template('{rel_path}') not found in bundle"))
+                })?
+            } else {
+                let p1 = project_dir.join(&norm);
+                let p2 = project_dir.join("src").join(&norm);
+                let target = if p1.is_file() { p1 } else { p2 };
+                std::fs::read_to_string(&target).map_err(|e| {
+                    mlua::Error::RuntimeError(format!("html.template('{rel_path}'): {e}"))
+                })?
+            };
+            render_html_template(lua, &tpl_src, data, &format!("@{norm}"))
         })?,
     )?;
     t.set(
@@ -1021,6 +1061,73 @@ pub fn escape_html(input: &str) -> String {
         }
     }
     out
+}
+
+pub fn render_html_template(
+    lua: &Lua,
+    template_src: &str,
+    data: Option<Table>,
+    chunk_name: &str,
+) -> LuaResult<String> {
+    let compiled = crate::template::compile_template(template_src)
+        .map_err(|e| mlua::Error::RuntimeError(format!("template '{chunk_name}': {e}")))?;
+
+    let env = lua.create_table()?;
+    let mt = lua.create_table()?;
+    mt.set("__index", lua.globals())?;
+    env.set_metatable(Some(mt));
+
+    if let Some(d) = data {
+        for pair in d.pairs::<Value, Value>() {
+            let (k, v) = pair?;
+            env.set(k, v)?;
+        }
+    }
+
+    env.set(
+        "__escape",
+        lua.create_function(|_, val: Value| match val {
+            Value::Nil => Ok(String::new()),
+            Value::Boolean(b) => Ok(b.to_string()),
+            Value::Integer(n) => Ok(n.to_string()),
+            Value::Number(f) => Ok(f.to_string()),
+            Value::String(s) => Ok(escape_html(&s.to_str()?)),
+            other => Ok(escape_html(&format!("{other:?}"))),
+        })?,
+    )?;
+
+    env.set(
+        "__attr",
+        lua.create_function(|_, (name, val): (String, Value)| match val {
+            Value::Nil | Value::Boolean(false) => Ok(String::new()),
+            Value::Boolean(true) => Ok(format!(" {name}")),
+            Value::Integer(n) => Ok(format!(" {name}=\"{n}\"")),
+            Value::Number(f) => Ok(format!(" {name}=\"{f}\"")),
+            Value::String(s) => Ok(format!(" {name}=\"{}\"", escape_html(&s.to_str()?))),
+            other => Ok(format!(" {name}=\"{}\"", escape_html(&format!("{other:?}")))),
+        })?,
+    )?;
+
+    env.set(
+        "__render_comp",
+        lua.create_function(|_, (comp, props): (Value, Table)| match comp {
+            Value::Function(func) => {
+                let res = func.call::<Value>(props)?;
+                match res {
+                    Value::String(s) => Ok(s.to_str()?.to_string()),
+                    other => render_vnode(&other),
+                }
+            }
+            other => Err(mlua::Error::RuntimeError(format!(
+                "template component is not callable: {other:?}"
+            ))),
+        })?,
+    )?;
+
+    lua.load(&compiled)
+        .set_name(chunk_name)
+        .set_environment(env)
+        .eval::<String>()
 }
 
 // ============================================================================

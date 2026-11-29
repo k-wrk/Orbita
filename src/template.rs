@@ -1,0 +1,589 @@
+use anyhow::{Result, bail};
+
+/// Compila um template HTML estilo Angular 17+ (`@if`, `@else`, `@for`, `@empty`, `{{ expr }}`,
+/// `{{{ raw }}}`, `[attr]="expr"`, `:attr="expr"`, `<slot />`, `<Component [prop]="expr" />`)
+/// para código Luau executável de alta performance.
+pub fn compile_template(source: &str) -> Result<String> {
+    let mut compiler = TemplateCompiler::new(source);
+    let body = compiler.compile_block(false)?;
+
+    let mut out = String::with_capacity(body.len() + 128);
+    out.push_str("local __out = {}\n");
+    out.push_str(&body);
+    out.push_str("return table.concat(__out)\n");
+    Ok(out)
+}
+
+struct TemplateCompiler<'a> {
+    src: &'a str,
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> TemplateCompiler<'a> {
+    fn new(src: &'a str) -> Self {
+        Self {
+            src,
+            bytes: src.as_bytes(),
+            pos: 0,
+        }
+    }
+
+    fn rest(&self) -> &'a str {
+        &self.src[self.pos..]
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn skip_ws(&mut self) {
+        while let Some(b) = self.peek() {
+            if b.is_ascii_whitespace() {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn compile_block(&mut self, stop_at_brace: bool) -> Result<String> {
+        let mut out = String::new();
+        let mut text_buf = String::new();
+
+        while self.pos < self.bytes.len() {
+            if stop_at_brace && self.peek() == Some(b'}') {
+                self.pos += 1;
+                flush_text(&mut out, &mut text_buf);
+                return Ok(out);
+            }
+
+            // Comentário HTML: <!-- ... -->
+            if self.rest().starts_with("<!--") {
+                if let Some(end_rel) = self.rest().find("-->") {
+                    self.pos += end_rel + 3;
+                    continue;
+                }
+            }
+
+            // Raw interpolation: {{{ expr }}}
+            if self.rest().starts_with("{{{") {
+                flush_text(&mut out, &mut text_buf);
+                self.pos += 3;
+                let Some(end_rel) = self.rest().find("}}}") else {
+                    bail!("unclosed '{{{{{{' raw interpolation at offset {}", self.pos);
+                };
+                let expr = self.rest()[..end_rel].trim();
+                self.pos += end_rel + 3;
+                out.push_str(&format!(
+                    "table.insert(__out, tostring(({expr}) or \"\"))\n"
+                ));
+                continue;
+            }
+
+            // Escaped interpolation: {{ expr }}
+            if self.rest().starts_with("{{") {
+                flush_text(&mut out, &mut text_buf);
+                self.pos += 2;
+                let Some(end_rel) = self.rest().find("}}") else {
+                    bail!("unclosed '{{{{' interpolation at offset {}", self.pos);
+                };
+                let expr = self.rest()[..end_rel].trim();
+                self.pos += end_rel + 2;
+                out.push_str(&format!("table.insert(__out, __escape({expr}))\n"));
+                continue;
+            }
+
+            // Controle de fluxo Angular: @if (...) { ... } / @for (...) { ... }
+            if self.rest().starts_with("@if") && self.is_directive_boundary(3) {
+                flush_text(&mut out, &mut text_buf);
+                self.compile_if(&mut out)?;
+                continue;
+            }
+
+            if self.rest().starts_with("@for") && self.is_directive_boundary(4) {
+                flush_text(&mut out, &mut text_buf);
+                self.compile_for(&mut out)?;
+                continue;
+            }
+
+            // <slot /> ou <slot></slot>
+            if self.rest().starts_with("<slot") && self.is_tag_boundary(5) {
+                if let Some(consumed) = self.try_consume_slot() {
+                    flush_text(&mut out, &mut text_buf);
+                    self.pos += consumed;
+                    out.push_str("table.insert(__out, tostring(children or \"\"))\n");
+                    continue;
+                }
+            }
+
+            // Componente com inicial maiúscula: <TaskCard [task]="task" />
+            if self.peek() == Some(b'<')
+                && self.bytes.get(self.pos + 1).is_some_and(u8::is_ascii_uppercase)
+            {
+                flush_text(&mut out, &mut text_buf);
+                self.compile_component_tag(&mut out)?;
+                continue;
+            }
+
+            // Tag HTML normal que possa conter atributos dinâmicos [attr]="expr" ou :attr="expr"
+            if self.peek() == Some(b'<')
+                && self.bytes.get(self.pos + 1).is_some_and(u8::is_ascii_lowercase)
+            {
+                flush_text(&mut out, &mut text_buf);
+                self.compile_html_open_tag(&mut out)?;
+                continue;
+            }
+
+            let ch = self.rest().chars().next().unwrap();
+            text_buf.push(ch);
+            self.pos += ch.len_utf8();
+        }
+
+        if stop_at_brace {
+            bail!("unexpected end of template: missing closing '}}'");
+        }
+
+        flush_text(&mut out, &mut text_buf);
+        Ok(out)
+    }
+
+    fn is_directive_boundary(&self, len: usize) -> bool {
+        let mut idx = self.pos + len;
+        while let Some(&b) = self.bytes.get(idx) {
+            if b.is_ascii_whitespace() {
+                idx += 1;
+            } else {
+                return b == b'(';
+            }
+        }
+        false
+    }
+
+    fn is_tag_boundary(&self, len: usize) -> bool {
+        match self.bytes.get(self.pos + len) {
+            Some(b) => b.is_ascii_whitespace() || *b == b'/' || *b == b'>',
+            None => false,
+        }
+    }
+
+    fn try_consume_slot(&self) -> Option<usize> {
+        let rest = self.rest();
+        if let Some(gt) = rest.find('>') {
+            let tag_inner = &rest[..=gt];
+            if tag_inner.ends_with("/>") {
+                return Some(gt + 1);
+            }
+            let after = &rest[gt + 1..];
+            let trimmed = after.trim_start();
+            if trimmed.starts_with("</slot>") {
+                let ws_len = after.len() - trimmed.len();
+                return Some(gt + 1 + ws_len + "</slot>".len());
+            }
+        }
+        None
+    }
+
+    fn read_paren_expr(&mut self) -> Result<String> {
+        self.skip_ws();
+        if self.peek() != Some(b'(') {
+            bail!("expected '(' after control-flow directive at offset {}", self.pos);
+        }
+        self.pos += 1;
+        let start = self.pos;
+        let mut depth = 1usize;
+        while self.pos < self.bytes.len() {
+            let b = self.bytes[self.pos];
+            if b == b'"' || b == b'\'' {
+                let q = b;
+                self.pos += 1;
+                while self.pos < self.bytes.len() {
+                    if self.bytes[self.pos] == b'\\' {
+                        self.pos += 2;
+                        continue;
+                    }
+                    if self.bytes[self.pos] == q {
+                        self.pos += 1;
+                        break;
+                    }
+                    self.pos += 1;
+                }
+                continue;
+            }
+            if b == b'(' {
+                depth += 1;
+            } else if b == b')' {
+                depth -= 1;
+                if depth == 0 {
+                    let expr = self.src[start..self.pos].trim().to_string();
+                    self.pos += 1;
+                    return Ok(expr);
+                }
+            }
+            self.pos += 1;
+        }
+        bail!("unclosed '(' in control-flow directive")
+    }
+
+    fn expect_open_brace(&mut self) -> Result<()> {
+        self.skip_ws();
+        if self.peek() != Some(b'{') {
+            bail!("expected '{{' to open block at offset {}", self.pos);
+        }
+        self.pos += 1;
+        Ok(())
+    }
+
+    fn compile_if(&mut self, out: &mut String) -> Result<()> {
+        self.pos += 3; // "@if"
+        let cond = self.read_paren_expr()?;
+        self.expect_open_brace()?;
+        let then_body = self.compile_block(true)?;
+
+        out.push_str(&format!("if ({cond}) then\n{then_body}"));
+
+        loop {
+            let saved = self.pos;
+            self.skip_ws();
+            if self.rest().starts_with("@else") {
+                self.pos += 5;
+                self.skip_ws();
+                if self.rest().starts_with("if") && self.is_directive_boundary(2) {
+                    self.pos += 2;
+                    let elif_cond = self.read_paren_expr()?;
+                    self.expect_open_brace()?;
+                    let elif_body = self.compile_block(true)?;
+                    out.push_str(&format!("elseif ({elif_cond}) then\n{elif_body}"));
+                    continue;
+                } else {
+                    self.expect_open_brace()?;
+                    let else_body = self.compile_block(true)?;
+                    out.push_str(&format!("else\n{else_body}"));
+                    break;
+                }
+            } else {
+                self.pos = saved;
+                break;
+            }
+        }
+
+        out.push_str("end\n");
+        Ok(())
+    }
+
+    fn compile_for(&mut self, out: &mut String) -> Result<()> {
+        self.pos += 4; // "@for"
+        let header = self.read_paren_expr()?;
+        self.expect_open_brace()?;
+        let loop_body = self.compile_block(true)?;
+
+        // Suporta `item in list`, `item of list`, ou `idx, item in list`
+        let (vars_part, list_expr) = if let Some((l, r)) = header.split_once(" in ") {
+            (l.trim(), r.trim())
+        } else if let Some((l, r)) = header.split_once(" of ") {
+            (l.trim(), r.trim())
+        } else {
+            bail!("invalid @for syntax '{header}': expected 'item in list' or 'item of list'");
+        };
+
+        let (idx_var, item_var) = if let Some((i, v)) = vars_part.split_once(',') {
+            (i.trim(), v.trim())
+        } else {
+            ("_i", vars_part)
+        };
+
+        // Verifica se há bloco `@empty { ... }` logo em seguida
+        let saved = self.pos;
+        self.skip_ws();
+        let empty_body = if self.rest().starts_with("@empty") {
+            self.pos += 6;
+            self.expect_open_brace()?;
+            Some(self.compile_block(true)?)
+        } else {
+            self.pos = saved;
+            None
+        };
+
+        out.push_str(&format!("do\nlocal __list = ({list_expr}) or {{}}\n"));
+        if let Some(empty) = empty_body {
+            out.push_str(&format!(
+                "if #__list == 0 then\n{empty}else\nfor {idx_var}, {item_var} in ipairs(__list) do\n{loop_body}end\nend\n"
+            ));
+        } else {
+            out.push_str(&format!(
+                "for {idx_var}, {item_var} in ipairs(__list) do\n{loop_body}end\n"
+            ));
+        }
+        out.push_str("end\n");
+        Ok(())
+    }
+
+    fn compile_html_open_tag(&mut self, out: &mut String) -> Result<()> {
+        // Lê a tag inteira `<tag ...>` respeitando aspas
+        let start = self.pos;
+        self.pos += 1; // '<'
+        let name_start = self.pos;
+        while let Some(b) = self.peek() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_') {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let tag_name = &self.src[name_start..self.pos];
+
+        let mut static_buf = format!("<{tag_name}");
+
+        while self.pos < self.bytes.len() {
+            // Espaços antes do atributo ou fechamento
+            let ws_start = self.pos;
+            self.skip_ws();
+            let ws = &self.src[ws_start..self.pos];
+
+            if self.rest().starts_with("/>") {
+                static_buf.push_str(ws);
+                static_buf.push_str("/>");
+                self.pos += 2;
+                flush_text(out, &mut static_buf);
+                return Ok(());
+            }
+            if self.peek() == Some(b'>') {
+                static_buf.push('>');
+                self.pos += 1;
+                flush_text(out, &mut static_buf);
+                return Ok(());
+            }
+
+            // Atributo dinâmico: [attr]="expr" ou :attr="expr"
+            if self.peek() == Some(b'[') || self.peek() == Some(b':') {
+                let is_bracket = self.peek() == Some(b'[');
+                self.pos += 1;
+                let attr_start = self.pos;
+                while let Some(b) = self.peek() {
+                    if is_bracket && b == b']' {
+                        break;
+                    }
+                    if !is_bracket && (b == b'=' || b.is_ascii_whitespace() || b == b'>') {
+                        break;
+                    }
+                    self.pos += 1;
+                }
+                let attr_name = &self.src[attr_start..self.pos];
+                if is_bracket && self.peek() == Some(b']') {
+                    self.pos += 1;
+                }
+                self.skip_ws();
+                if self.peek() == Some(b'=') {
+                    self.pos += 1;
+                    self.skip_ws();
+                    let expr = self.read_quoted_value()?;
+                    flush_text(out, &mut static_buf);
+                    out.push_str(&format!(
+                        "table.insert(__out, __attr({}, ({})))\n",
+                        lua_string_literal(attr_name),
+                        expr
+                    ));
+                    continue;
+                }
+            }
+
+            // Atributo estático normal: name="val" ou booleano
+            static_buf.push_str(ws);
+            let attr_start = self.pos;
+            while let Some(b) = self.peek() {
+                if b.is_ascii_whitespace() || b == b'=' || b == b'>' || b == b'/' {
+                    break;
+                }
+                self.pos += 1;
+            }
+            static_buf.push_str(&self.src[attr_start..self.pos]);
+            self.skip_ws();
+            if self.peek() == Some(b'=') {
+                self.pos += 1;
+                static_buf.push('=');
+                self.skip_ws();
+                if let Some(q @ (b'"' | b'\'')) = self.peek() {
+                    let val = self.read_quoted_value()?;
+                    // Permite interpolação {{ expr }} dentro de atributos estáticos também!
+                    if val.contains("{{") {
+                        static_buf.push(q as char);
+                        flush_text(out, &mut static_buf);
+                        let mut sub = TemplateCompiler::new(&val);
+                        let sub_code = sub.compile_block(false)?;
+                        out.push_str(&sub_code);
+                        static_buf.push(q as char);
+                    } else {
+                        static_buf.push(q as char);
+                        static_buf.push_str(&val);
+                        static_buf.push(q as char);
+                    }
+                }
+            }
+        }
+
+        bail!("unclosed HTML tag '<{tag_name}' starting at offset {start}")
+    }
+
+    fn compile_component_tag(&mut self, out: &mut String) -> Result<()> {
+        let start = self.pos;
+        self.pos += 1; // '<'
+        let name_start = self.pos;
+        while let Some(b) = self.peek() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.') {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let comp_name = self.src[name_start..self.pos].to_string();
+
+        let mut props: Vec<(String, String)> = Vec::new();
+        let mut self_closing = false;
+
+        while self.pos < self.bytes.len() {
+            self.skip_ws();
+            if self.rest().starts_with("/>") {
+                self.pos += 2;
+                self_closing = true;
+                break;
+            }
+            if self.peek() == Some(b'>') {
+                self.pos += 1;
+                break;
+            }
+
+            let is_dynamic = self.peek() == Some(b'[') || self.peek() == Some(b':');
+            let is_bracket = self.peek() == Some(b'[');
+            if is_dynamic {
+                self.pos += 1;
+            }
+            let attr_start = self.pos;
+            while let Some(b) = self.peek() {
+                if is_bracket && b == b']' {
+                    break;
+                }
+                if !is_bracket && (b == b'=' || b.is_ascii_whitespace() || b == b'>' || b == b'/') {
+                    break;
+                }
+                self.pos += 1;
+            }
+            let prop_name = self.src[attr_start..self.pos].to_string();
+            if is_bracket && self.peek() == Some(b']') {
+                self.pos += 1;
+            }
+            self.skip_ws();
+
+            if self.peek() == Some(b'=') {
+                self.pos += 1;
+                self.skip_ws();
+                let raw_val = self.read_quoted_value()?;
+                if is_dynamic {
+                    props.push((prop_name, format!("({raw_val})")));
+                } else {
+                    props.push((prop_name, lua_string_literal(&raw_val)));
+                }
+            } else if !prop_name.is_empty() {
+                props.push((prop_name, "true".to_string()));
+            }
+        }
+
+        let mut props_entries: Vec<String> = props
+            .into_iter()
+            .map(|(k, v)| format!("[{}] = {v}", lua_string_literal(&k)))
+            .collect();
+
+        if !self_closing {
+            let close_tag = format!("</{comp_name}>");
+            let Some(close_rel) = self.rest().find(&close_tag) else {
+                bail!(
+                    "unclosed component tag '<{comp_name}>' starting at offset {start}"
+                );
+            };
+            let inner_html = &self.rest()[..close_rel];
+            self.pos += close_rel + close_tag.len();
+            let mut inner_compiler = TemplateCompiler::new(inner_html);
+            let inner_code = inner_compiler.compile_block(false)?;
+            props_entries.push(format!(
+                "[\"children\"] = (function() local __out = {{}}\n{inner_code}return table.concat(__out) end)()"
+            ));
+        }
+
+        out.push_str(&format!(
+            "table.insert(__out, __render_comp({comp_name}, {{ {} }}))\n",
+            props_entries.join(", ")
+        ));
+        Ok(())
+    }
+
+    fn read_quoted_value(&mut self) -> Result<String> {
+        let Some(q @ (b'"' | b'\'')) = self.peek() else {
+            bail!("expected quoted attribute value at offset {}", self.pos);
+        };
+        self.pos += 1;
+        let start = self.pos;
+        while self.pos < self.bytes.len() {
+            if self.bytes[self.pos] == q {
+                let val = self.src[start..self.pos].to_string();
+                self.pos += 1;
+                return Ok(val);
+            }
+            self.pos += 1;
+        }
+        bail!("unclosed quoted attribute value")
+    }
+}
+
+fn flush_text(out: &mut String, buf: &mut String) {
+    if !buf.is_empty() {
+        out.push_str(&format!(
+            "table.insert(__out, {})\n",
+            lua_string_literal(buf)
+        ));
+        buf.clear();
+    }
+}
+
+fn lua_string_literal(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compiles_angular_control_flow_and_bindings() {
+        let tpl = r#"
+<h1 [class]="active and 'on' or 'off'">{{ title }}</h1>
+@for (item in items) {
+  <p>{{ item }}</p>
+} @empty {
+  <p>Vazio</p>
+}
+@if (show) {
+  <TaskCard [task]="current" />
+} @else {
+  <span>Nada</span>
+}
+"#;
+        let lua = compile_template(tpl).unwrap();
+        assert!(lua.contains("__attr(\"class\", (active and 'on' or 'off'))"));
+        assert!(lua.contains("__escape(title)"));
+        assert!(lua.contains("if #__list == 0 then"));
+        assert!(lua.contains("for _i, item in ipairs(__list) do"));
+        assert!(lua.contains("__render_comp(TaskCard, { [\"task\"] = (current) })"));
+    }
+}

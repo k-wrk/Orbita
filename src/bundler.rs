@@ -263,6 +263,8 @@ fn is_lua_source(name: &str) -> bool {
         || name.ends_with(".tyl")
         || name.ends_with(".luax")
         || name.ends_with(".tylx")
+        || name.ends_with(".html")
+        || name.ends_with(".css")
 }
 
 fn resolve_embed_pattern(project_root: &Path, pattern: &str) -> Vec<PathBuf> {
