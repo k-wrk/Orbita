@@ -1,3 +1,4 @@
+pub mod router;
 pub mod stdlib;
 
 use std::collections::HashMap;

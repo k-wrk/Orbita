@@ -29,6 +29,7 @@ pub fn load_builtin_module(lua: &Lua, name: &str, ctx: &RuntimeContext) -> LuaRe
         "ob:json" => build_json_module(lua)?,
         "ob:env" => build_env_module(lua, ctx.clone())?,
         "ob:http" => build_http_module(lua, ctx.clone())?,
+        "ob:router" => crate::runtime::router::build_router_module(lua, ctx.clone())?,
         "ob:sqlite" => build_sqlite_module(lua, ctx.clone())?,
         "ob:embed" => build_embed_module(lua, ctx.clone())?,
         "ob:html" => build_html_module(lua)?,
@@ -372,15 +373,20 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                         mlua::Error::RuntimeError(format!("http.serve accept: {e}"))
                     })?;
 
-                    if let Err(e) = handle_http_connection(&lua, stream, &handler).await {
-                        eprintln!("HTTP request error: {e}");
-                    }
+                    let lua_conn = lua.clone();
+                    let handler_conn = handler.clone();
+                    let task = tokio::spawn(async move {
+                        if let Err(e) = handle_http_connection(lua_conn, stream, handler_conn).await {
+                            eprintln!("HTTP request error: {e}");
+                        }
+                    });
 
                     served += 1;
-                    if let Some(limit) = max_requests
-                        && served >= limit
-                    {
-                        break;
+                    if let Some(limit) = max_requests {
+                        let _ = task.await;
+                        if served >= limit {
+                            break;
+                        }
                     }
                 }
 
@@ -393,9 +399,9 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 }
 
 async fn handle_http_connection(
-    lua: &Lua,
+    lua: Lua,
     stream: tokio::net::TcpStream,
-    handler: &Function,
+    handler: Function,
 ) -> LuaResult<()> {
     let (read_half, mut write_half) = stream.into_split();
     let mut reader = BufReader::new(read_half);
@@ -475,28 +481,37 @@ async fn handle_http_connection(
         204 => "No Content",
         301 => "Moved Permanently",
         302 => "Found",
+        303 => "See Other",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
+        405 => "Method Not Allowed",
+        409 => "Conflict",
+        422 => "Unprocessable Entity",
         500 => "Internal Server Error",
         _ => "OK",
     };
 
-    let mut response = format!(
+    let mut head = format!(
         "HTTP/1.1 {status} {status_text}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n",
         resp_body.len()
     );
     for (k, v) in extra_headers {
-        response.push_str(&format!("{k}: {v}\r\n"));
+        head.push_str(&format!("{k}: {v}\r\n"));
     }
-    response.push_str("\r\n");
-    response.push_str(&resp_body);
+    head.push_str("\r\n");
 
     write_half
-        .write_all(response.as_bytes())
+        .write_all(head.as_bytes())
         .await
         .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+    if !resp_body.is_empty() {
+        write_half
+            .write_all(&resp_body)
+            .await
+            .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+    }
     write_half
         .flush()
         .await
@@ -505,61 +520,92 @@ async fn handle_http_connection(
     Ok(())
 }
 
+fn prepend_doctype_if_html(html: String) -> String {
+    let trimmed = html.trim_start();
+    if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("<html") {
+        format!("<!DOCTYPE html>{html}")
+    } else {
+        html
+    }
+}
+
 fn extract_http_response(
     val: Value,
-) -> LuaResult<(u16, String, Vec<(String, String)>, String)> {
+) -> LuaResult<(u16, String, Vec<(String, String)>, Vec<u8>)> {
     match val {
         Value::String(s) => {
-            let text = s.to_str()?.to_string();
-            let ct = if text.trim_start().starts_with('<') {
+            let bytes = s.as_bytes().to_vec();
+            let ct = if let Ok(text) = std::str::from_utf8(&bytes)
+                && text.trim_start().starts_with('<')
+            {
                 "text/html; charset=utf-8"
             } else {
                 "text/plain; charset=utf-8"
             };
-            Ok((200, ct.to_string(), Vec::new(), text))
+            Ok((200, ct.to_string(), Vec::new(), bytes))
         }
         Value::Table(tbl) => {
-            // Se retornou diretamente um VNode de .luax / orb:html!
+            // Se retornou diretamente um VNode de .luax / ob:html
             if tbl.get::<bool>("__orb_vnode").unwrap_or(false) {
-                let html = render_vnode(&Value::Table(tbl))?;
-                return Ok((200, "text/html; charset=utf-8".to_string(), Vec::new(), html));
+                let html = prepend_doctype_if_html(render_vnode(&Value::Table(tbl))?);
+                return Ok((
+                    200,
+                    "text/html; charset=utf-8".to_string(),
+                    Vec::new(),
+                    html.into_bytes(),
+                ));
             }
 
             let status = tbl.get::<u16>("status").unwrap_or(200);
             let mut content_type = "text/plain; charset=utf-8".to_string();
             let mut extra = Vec::new();
             if let Ok(hdrs) = tbl.get::<Table>("headers") {
-                for pair in hdrs.pairs::<String, String>() {
+                for pair in hdrs.pairs::<String, Value>() {
                     let (k, v) = pair?;
-                    if k.eq_ignore_ascii_case("content-type") {
-                        content_type = v;
-                    } else {
-                        extra.push((k, v));
+                    match v {
+                        Value::String(s) => {
+                            let sv = s.to_str()?.to_string();
+                            if k.eq_ignore_ascii_case("content-type") {
+                                content_type = sv;
+                            } else {
+                                extra.push((k, sv));
+                            }
+                        }
+                        Value::Table(arr) => {
+                            // Suporte a múltiplos headers com mesmo nome (ex: Set-Cookie)
+                            let len = arr.raw_len();
+                            for i in 1..=len {
+                                if let Ok(s) = arr.raw_get::<String>(i) {
+                                    extra.push((k.clone(), s));
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
 
             let body_val = tbl.get::<Value>("body").unwrap_or(Value::Nil);
             let body = match body_val {
-                Value::String(s) => s.to_str()?.to_string(),
+                Value::String(s) => s.as_bytes().to_vec(),
                 Value::Table(bt) if bt.get::<bool>("__orb_vnode").unwrap_or(false) => {
                     if content_type == "text/plain; charset=utf-8" {
                         content_type = "text/html; charset=utf-8".to_string();
                     }
-                    render_vnode(&Value::Table(bt))?
+                    prepend_doctype_if_html(render_vnode(&Value::Table(bt))?).into_bytes()
                 }
-                Value::Nil => String::new(),
-                other => format!("{other:?}"),
+                Value::Nil => Vec::new(),
+                other => format!("{other:?}").into_bytes(),
             };
 
             Ok((status, content_type, extra, body))
         }
-        Value::Nil => Ok((204, "text/plain; charset=utf-8".to_string(), Vec::new(), String::new())),
+        Value::Nil => Ok((204, "text/plain; charset=utf-8".to_string(), Vec::new(), Vec::new())),
         other => Ok((
             200,
             "text/plain; charset=utf-8".to_string(),
             Vec::new(),
-            format!("{other:?}"),
+            format!("{other:?}").into_bytes(),
         )),
     }
 }

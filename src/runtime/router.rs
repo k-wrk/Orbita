@@ -1,0 +1,1571 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use mlua::{
+    AnyUserData, Function, Lua, LuaSerdeExt, MultiValue, RegistryKey, Result as LuaResult, Table,
+    UserData, UserDataMethods, Value,
+};
+
+use crate::runtime::prepare_source;
+use crate::runtime::stdlib::{RuntimeContext, render_vnode};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Segment {
+    Static(String),
+    Param(String),
+    CatchAll(String),
+}
+
+#[derive(Debug, Clone)]
+struct RoutePattern {
+    raw: String,
+    segments: Vec<Segment>,
+}
+
+impl RoutePattern {
+    fn parse(pattern: &str) -> Self {
+        let trimmed = pattern.trim().trim_matches('/');
+        if trimmed.is_empty() {
+            return Self {
+                raw: "/".to_string(),
+                segments: Vec::new(),
+            };
+        }
+        let mut segments = Vec::new();
+        for part in trimmed.split('/') {
+            if part.is_empty() {
+                continue;
+            }
+            if let Some(rest) = part.strip_prefix("[...").and_then(|s| s.strip_suffix(']')) {
+                segments.push(Segment::CatchAll(rest.to_string()));
+            } else if let Some(rest) = part.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                segments.push(Segment::Param(rest.to_string()));
+            } else if let Some(rest) = part.strip_prefix('*') {
+                segments.push(Segment::CatchAll(rest.to_string()));
+            } else if let Some(rest) = part.strip_prefix(':') {
+                segments.push(Segment::Param(rest.to_string()));
+            } else {
+                segments.push(Segment::Static(part.to_string()));
+            }
+        }
+        Self {
+            raw: format!("/{trimmed}"),
+            segments,
+        }
+    }
+
+    /// Priority score: higher is more specific (static > param > catchall).
+    fn specificity(&self) -> (u8, usize, usize) {
+        let has_catchall = self
+            .segments
+            .iter()
+            .any(|s| matches!(s, Segment::CatchAll(_)));
+        let static_count = self
+            .segments
+            .iter()
+            .filter(|s| matches!(s, Segment::Static(_)))
+            .count();
+        let total_len = self.segments.len();
+        (if has_catchall { 0 } else { 1 }, static_count, total_len)
+    }
+
+    fn matches(&self, path: &str) -> Option<HashMap<String, String>> {
+        let path_trimmed = path.trim_matches('/');
+        let path_parts: Vec<&str> = if path_trimmed.is_empty() {
+            Vec::new()
+        } else {
+            path_trimmed.split('/').collect()
+        };
+
+        let mut params = HashMap::new();
+        let mut pi = 0usize;
+
+        for (si, seg) in self.segments.iter().enumerate() {
+            match seg {
+                Segment::Static(expected) => {
+                    if pi >= path_parts.len() || path_parts[pi] != expected {
+                        return None;
+                    }
+                    pi += 1;
+                }
+                Segment::Param(name) => {
+                    if pi >= path_parts.len() {
+                        return None;
+                    }
+                    params.insert(name.clone(), path_parts[pi].to_string());
+                    pi += 1;
+                }
+                Segment::CatchAll(name) => {
+                    let rest = if pi < path_parts.len() {
+                        path_parts[pi..].join("/")
+                    } else {
+                        String::new()
+                    };
+                    params.insert(name.clone(), rest);
+                    return if si == self.segments.len() - 1 {
+                        Some(params)
+                    } else {
+                        None
+                    };
+                }
+            }
+        }
+
+        if pi == path_parts.len() {
+            Some(params)
+        } else {
+            None
+        }
+    }
+}
+
+enum RouteHandler {
+    Programmatic(RegistryKey),
+    File {
+        module_key: String,
+        layouts: Vec<String>,
+        error_page: Option<String>,
+    },
+}
+
+struct RouteEntry {
+    method: Option<String>,
+    pattern: RoutePattern,
+    handler: RouteHandler,
+}
+
+struct StaticMount {
+    prefix: String,
+    dir: String,
+}
+
+struct RouterState {
+    ctx: RuntimeContext,
+    routes: Vec<RouteEntry>,
+    middlewares: Vec<RegistryKey>,
+    statics: Vec<StaticMount>,
+    not_found_file: Option<String>,
+    error_file: Option<String>,
+    not_found_fn: Option<RegistryKey>,
+    module_cache: HashMap<String, RegistryKey>,
+}
+
+#[derive(Clone)]
+struct OrbRouter {
+    state: Arc<Mutex<RouterState>>,
+}
+
+impl OrbRouter {
+    fn new(ctx: RuntimeContext) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(RouterState {
+                ctx,
+                routes: Vec::new(),
+                middlewares: Vec::new(),
+                statics: Vec::new(),
+                not_found_file: None,
+                error_file: None,
+                not_found_fn: None,
+                module_cache: HashMap::new(),
+            })),
+        }
+    }
+
+    fn sort_routes(routes: &mut [RouteEntry]) {
+        routes.sort_by(|a, b| {
+            b.pattern
+                .specificity()
+                .cmp(&a.pattern.specificity())
+                .then_with(|| a.pattern.raw.cmp(&b.pattern.raw))
+        });
+    }
+
+    fn mount_directory(&self, prefix: &str, dir: &str) -> LuaResult<()> {
+        let mut st = self
+            .state
+            .lock()
+            .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+
+        let norm_dir = dir.trim_start_matches("./").trim_end_matches('/').replace('\\', "/");
+        let files = collect_route_files(&st.ctx, &norm_dir)?;
+
+        let mut layouts_by_rel_dir: HashMap<String, String> = HashMap::new();
+        let mut error_by_rel_dir: HashMap<String, String> = HashMap::new();
+        let mut page_files: Vec<(String, String)> = Vec::new();
+
+        for (rel_path, module_key) in files {
+            let file_name = Path::new(&rel_path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("");
+            let stem = strip_route_ext(file_name);
+            let rel_dir = Path::new(&rel_path)
+                .parent()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+
+            match stem {
+                "_layout" => {
+                    layouts_by_rel_dir.insert(rel_dir, module_key);
+                }
+                "_404" => {
+                    if rel_dir.is_empty() || st.not_found_file.is_none() {
+                        st.not_found_file = Some(module_key);
+                    }
+                }
+                "_error" => {
+                    error_by_rel_dir.insert(rel_dir.clone(), module_key.clone());
+                    if rel_dir.is_empty() || st.error_file.is_none() {
+                        st.error_file = Some(module_key);
+                    }
+                }
+                _ => {
+                    page_files.push((rel_path, module_key));
+                }
+            }
+        }
+
+        let norm_prefix = prefix.trim().trim_matches('/');
+
+        for (rel_path, module_key) in page_files {
+            let route_url = file_rel_path_to_route(norm_prefix, &rel_path);
+            let rel_dir = Path::new(&rel_path)
+                .parent()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+
+            // Collect nested _layout files from root to deepest directory
+            let mut layouts = Vec::new();
+            let mut ancestors = vec![String::new()];
+            if !rel_dir.is_empty() {
+                let mut acc = String::new();
+                for part in rel_dir.split('/') {
+                    if !acc.is_empty() {
+                        acc.push('/');
+                    }
+                    acc.push_str(part);
+                    ancestors.push(acc.clone());
+                }
+            }
+            let mut nearest_error: Option<String> = None;
+            for anc in &ancestors {
+                if let Some(l) = layouts_by_rel_dir.get(anc) {
+                    layouts.push(l.clone());
+                }
+                if let Some(e) = error_by_rel_dir.get(anc) {
+                    nearest_error = Some(e.clone());
+                }
+            }
+
+            st.routes.push(RouteEntry {
+                method: None,
+                pattern: RoutePattern::parse(&route_url),
+                handler: RouteHandler::File {
+                    module_key,
+                    layouts,
+                    error_page: nearest_error,
+                },
+            });
+        }
+
+        Self::sort_routes(&mut st.routes);
+        Ok(())
+    }
+
+    fn handle_request(&self, lua: &Lua, req: Table) -> LuaResult<Value> {
+        let method = req
+            .get::<String>("method")
+            .unwrap_or_else(|_| "GET".to_string())
+            .to_ascii_uppercase();
+        let raw_path = req
+            .get::<String>("path")
+            .unwrap_or_else(|_| "/".to_string());
+        let decoded_path = url_decode(&raw_path);
+
+        // 1. Check static mounts first for GET/HEAD
+        if method == "GET" || method == "HEAD" {
+            if let Some(static_resp) = self.try_serve_static(lua, &decoded_path)? {
+                return Ok(static_resp);
+            }
+        }
+
+        // 2. Build enriched ctx table
+        let ctx_tbl = build_request_ctx(lua, &req, &method, &raw_path, &decoded_path)?;
+
+        // 3. Snapshot middlewares
+        let mw_keys: Vec<Function> = {
+            let st = self
+                .state
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+            let mut out = Vec::with_capacity(st.middlewares.len());
+            for key in &st.middlewares {
+                out.push(lua.registry_value::<Function>(key)?);
+            }
+            out
+        };
+
+        // 4. Run middleware chain wrapping core dispatch
+        let router_clone = self.clone();
+        let core_dispatch = lua.create_function(move |lua, ()| {
+            router_clone.dispatch_matched(lua, ctx_tbl.clone())
+        })?;
+
+        let mut next_fn = core_dispatch;
+        for mw in mw_keys.into_iter().rev() {
+            let ctx_for_mw = build_request_ctx(lua, &req, &method, &raw_path, &decoded_path)?;
+            let captured_next = next_fn;
+            next_fn = lua.create_function(move |_, ()| {
+                mw.call::<Value>((ctx_for_mw.clone(), captured_next.clone()))
+            })?;
+        }
+
+        let res = next_fn.call::<Value>(())?;
+        self.finalize_response(lua, res, &req, &method, &raw_path, &decoded_path)
+    }
+
+    fn dispatch_matched(&self, lua: &Lua, ctx_tbl: Table) -> LuaResult<Value> {
+        let method = ctx_tbl
+            .get::<String>("method")
+            .unwrap_or_else(|_| "GET".to_string());
+        let decoded_path = ctx_tbl
+            .get::<String>("path")
+            .unwrap_or_else(|_| "/".to_string());
+
+        // Find matching route
+        enum Matched {
+            Programmatic {
+                func: Function,
+                params: HashMap<String, String>,
+            },
+            File {
+                module_key: String,
+                layouts: Vec<String>,
+                error_page: Option<String>,
+                params: HashMap<String, String>,
+            },
+            None,
+        }
+
+        let matched = {
+            let st = self
+                .state
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+
+            let mut found = Matched::None;
+            for entry in &st.routes {
+                if let Some(ref m) = entry.method {
+                    if m != &method {
+                        continue;
+                    }
+                }
+                if let Some(params) = entry.pattern.matches(&decoded_path) {
+                    found = match &entry.handler {
+                        RouteHandler::Programmatic(key) => Matched::Programmatic {
+                            func: lua.registry_value::<Function>(key)?,
+                            params,
+                        },
+                        RouteHandler::File {
+                            module_key,
+                            layouts,
+                            error_page,
+                        } => Matched::File {
+                            module_key: module_key.clone(),
+                            layouts: layouts.clone(),
+                            error_page: error_page.clone(),
+                            params,
+                        },
+                    };
+                    break;
+                }
+            }
+            found
+        };
+
+        match matched {
+            Matched::Programmatic { func, params } => {
+                set_ctx_params(lua, &ctx_tbl, &params)?;
+                match func.call::<Value>(ctx_tbl.clone()) {
+                    Ok(val) => Ok(val),
+                    Err(e) => self.render_error(lua, &e.to_string(), &ctx_tbl, None),
+                }
+            }
+            Matched::File {
+                module_key,
+                layouts,
+                error_page,
+                params,
+            } => {
+                set_ctx_params(lua, &ctx_tbl, &params)?;
+                match self.execute_file_route(lua, &module_key, &layouts, &ctx_tbl, &method) {
+                    Ok(val) => Ok(val),
+                    Err(e) => self.render_error(lua, &e.to_string(), &ctx_tbl, error_page.as_deref()),
+                }
+            }
+            Matched::None => self.render_not_found(lua, &ctx_tbl, None),
+        }
+    }
+
+    fn execute_file_route(
+        &self,
+        lua: &Lua,
+        module_key: &str,
+        layouts: &[String],
+        ctx_tbl: &Table,
+        method: &str,
+    ) -> LuaResult<Value> {
+        let exported = self.load_module(lua, module_key)?;
+
+        let result = match exported {
+            // Estilo Astro: `return function(ctx) ... end`
+            Value::Function(func) => func.call::<Value>(ctx_tbl.clone())?,
+            // Tabela: API route (`GET`/`POST`/...) ou Fullstack (`loader`/`action`/`page`)
+            Value::Table(tbl) => {
+                if let Ok(method_fn) = tbl.get::<Function>(method) {
+                    method_fn.call::<Value>(ctx_tbl.clone())?
+                } else if method == "POST" && tbl.contains_key("action")? {
+                    let action_fn = tbl.get::<Function>("action")?;
+                    let action_res = action_fn.call::<Value>(ctx_tbl.clone())?;
+                    if is_special_response(&action_res) {
+                        return Ok(action_res);
+                    }
+                    // Se action retornou dados (ex: erros de validação), re-renderiza `page` com `action_data`
+                    if let Ok(page_fn) = tbl.get::<Function>("page") {
+                        let loader_data = if let Ok(loader_fn) = tbl.get::<Function>("loader") {
+                            loader_fn.call::<Value>(ctx_tbl.clone())?
+                        } else {
+                            Value::Nil
+                        };
+                        let props = lua.create_table()?;
+                        props.set("data", loader_data)?;
+                        props.set("action_data", action_res)?;
+                        props.set("ctx", ctx_tbl.clone())?;
+                        page_fn.call::<Value>(props)?
+                    } else {
+                        action_res
+                    }
+                } else if (method == "GET" || method == "HEAD") && tbl.contains_key("page")? {
+                    let loader_data = if let Ok(loader_fn) = tbl.get::<Function>("loader") {
+                        let lr = loader_fn.call::<Value>(ctx_tbl.clone())?;
+                        if is_special_response(&lr) {
+                            return Ok(lr);
+                        }
+                        lr
+                    } else {
+                        Value::Nil
+                    };
+                    let page_fn = tbl.get::<Function>("page")?;
+                    let props = lua.create_table()?;
+                    props.set("data", loader_data)?;
+                    props.set("ctx", ctx_tbl.clone())?;
+                    page_fn.call::<Value>(props)?
+                } else {
+                    return build_text_response(lua, "Method Not Allowed", 405, "text/plain; charset=utf-8");
+                }
+            }
+            other => other,
+        };
+
+        // Se o resultado for um VNode .luax, embrulha nos `_layout.luax` da hierarquia (do mais interno ao mais externo)
+        if is_vnode(&result) && !layouts.is_empty() {
+            let mut current = result;
+            for layout_key in layouts.iter().rev() {
+                let layout_val = self.load_module(lua, layout_key)?;
+                if let Value::Function(layout_fn) = layout_val {
+                    let props = lua.create_table()?;
+                    props.set("children", current)?;
+                    props.set("ctx", ctx_tbl.clone())?;
+                    current = layout_fn.call::<Value>(props)?;
+                }
+            }
+            return Ok(current);
+        }
+
+        Ok(result)
+    }
+
+    fn finalize_response(
+        &self,
+        lua: &Lua,
+        val: Value,
+        req: &Table,
+        method: &str,
+        raw_path: &str,
+        decoded_path: &str,
+    ) -> LuaResult<Value> {
+        if let Value::Table(ref tbl) = val {
+            if tbl.get::<bool>("__orb_not_found").unwrap_or(false) {
+                let custom_msg = tbl.get::<String>("body").ok();
+                let ctx_tbl = build_request_ctx(lua, req, method, raw_path, decoded_path)?;
+                return self.render_not_found(lua, &ctx_tbl, custom_msg.as_deref());
+            }
+            if tbl.get::<bool>("__orb_vnode").unwrap_or(false) {
+                return build_html_response(lua, val, 200);
+            }
+        }
+        Ok(val)
+    }
+
+    fn render_not_found(
+        &self,
+        lua: &Lua,
+        ctx_tbl: &Table,
+        custom_msg: Option<&str>,
+    ) -> LuaResult<Value> {
+        let (nf_fn, nf_file) = {
+            let st = self
+                .state
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+            let f = match &st.not_found_fn {
+                Some(k) => Some(lua.registry_value::<Function>(k)?),
+                None => None,
+            };
+            (f, st.not_found_file.clone())
+        };
+
+        if let Some(func) = nf_fn {
+            let res = func.call::<Value>(ctx_tbl.clone())?;
+            if is_vnode(&res) {
+                return build_html_response(lua, res, 404);
+            }
+            return Ok(res);
+        }
+
+        if let Some(ref file_key) = nf_file {
+            if let Ok(Value::Function(func)) = self.load_module(lua, file_key) {
+                let res = func.call::<Value>(ctx_tbl.clone())?;
+                if is_vnode(&res) {
+                    return build_html_response(lua, res, 404);
+                }
+                return Ok(res);
+            }
+        }
+
+        let path = ctx_tbl
+            .get::<String>("path")
+            .unwrap_or_else(|_| "/".to_string());
+        let msg = custom_msg
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| format!("404 Not Found: {path}"));
+        build_text_response(lua, &msg, 404, "text/plain; charset=utf-8")
+    }
+
+    fn render_error(
+        &self,
+        lua: &Lua,
+        err_msg: &str,
+        ctx_tbl: &Table,
+        route_error_file: Option<&str>,
+    ) -> LuaResult<Value> {
+        let global_error = {
+            let st = self
+                .state
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+            st.error_file.clone()
+        };
+
+        let chosen = route_error_file
+            .map(|s| s.to_string())
+            .or(global_error);
+
+        if let Some(ref file_key) = chosen {
+            if let Ok(Value::Function(func)) = self.load_module(lua, file_key) {
+                let props = lua.create_table()?;
+                props.set("error", err_msg)?;
+                props.set("ctx", ctx_tbl.clone())?;
+                if let Ok(res) = func.call::<Value>(props) {
+                    if is_vnode(&res) {
+                        return build_html_response(lua, res, 500);
+                    }
+                    return Ok(res);
+                }
+            }
+        }
+
+        build_text_response(
+            lua,
+            &format!("Internal Server Error: {err_msg}"),
+            500,
+            "text/plain; charset=utf-8",
+        )
+    }
+
+    fn try_serve_static(&self, lua: &Lua, decoded_path: &str) -> LuaResult<Option<Value>> {
+        let (mounts, ctx) = {
+            let st = self
+                .state
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+            let list: Vec<(String, String)> = st
+                .statics
+                .iter()
+                .map(|m| (m.prefix.clone(), m.dir.clone()))
+                .collect();
+            (list, st.ctx.clone())
+        };
+
+        for (prefix, dir) in mounts {
+            let norm_prefix = format!("/{}", prefix.trim_matches('/'));
+            let rel = if norm_prefix == "/" {
+                decoded_path.trim_start_matches('/')
+            } else if let Some(rest) = decoded_path.strip_prefix(&format!("{norm_prefix}/")) {
+                rest
+            } else {
+                continue;
+            };
+
+            if rel.is_empty() || rel.contains("..") {
+                continue;
+            }
+
+            let norm_dir = dir.trim_start_matches("./").trim_end_matches('/').replace('\\', "/");
+            let asset_rel = format!("{norm_dir}/{rel}");
+
+            // 1. Embedded bundle first (binary-safe)
+            if let Some(ref embedded) = ctx.embedded_files {
+                let key = format!("__embed__/{asset_rel}");
+                if let Some(bytes) = embedded.get(&key).or_else(|| embedded.get(&asset_rel)) {
+                    let mime = guess_mime(rel);
+                    return Ok(Some(build_bytes_response(lua, bytes, 200, mime)?));
+                }
+            }
+
+            // 2. Filesystem fallback (binary-safe)
+            let full_path = ctx.project_dir.join(&asset_rel);
+            if full_path.is_file() {
+                if let Ok(bytes) = std::fs::read(&full_path) {
+                    let mime = guess_mime(rel);
+                    return Ok(Some(build_bytes_response(lua, &bytes, 200, mime)?));
+                }
+            }
+        }
+
+        Ok(None)
+    }
+
+    fn load_module(&self, lua: &Lua, module_key: &str) -> LuaResult<Value> {
+        {
+            let st = self
+                .state
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+            if let Some(key) = st.module_cache.get(module_key) {
+                return lua.registry_value::<Value>(key);
+            }
+        }
+
+        let ctx = {
+            let st = self
+                .state
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+            st.ctx.clone()
+        };
+
+        let raw_code = read_module_code(&ctx, module_key)?;
+        let prepared = prepare_source(&raw_code, module_key)
+            .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+
+        let val: Value = lua
+            .load(&prepared)
+            .set_name(&format!("@{module_key}"))
+            .eval()?;
+
+        let reg_key = lua.create_registry_value(val.clone())?;
+        let mut st = self
+            .state
+            .lock()
+            .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+        st.module_cache.insert(module_key.to_string(), reg_key);
+        Ok(val)
+    }
+}
+
+impl UserData for OrbRouter {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        // Fluent: app:mount(prefix, dir) -> app
+        methods.add_function(
+            "mount",
+            |_, (ud, prefix, dir): (AnyUserData, String, String)| {
+                let router = ud.borrow::<OrbRouter>()?.clone();
+                router.mount_directory(&prefix, &dir)?;
+                Ok(ud)
+            },
+        );
+
+        // Fluent: app:static(prefix, dir) -> app
+        methods.add_function(
+            "static",
+            |_, (ud, prefix, dir): (AnyUserData, String, String)| {
+                let router = ud.borrow::<OrbRouter>()?.clone();
+                let mut st = router
+                    .state
+                    .lock()
+                    .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+                st.statics.push(StaticMount { prefix, dir });
+                Ok(ud)
+            },
+        );
+
+        // Fluent: app:use(middleware_fn) -> app
+        methods.add_function("use", |lua, (ud, mw): (AnyUserData, Function)| {
+            let router = ud.borrow::<OrbRouter>()?.clone();
+            let key = lua.create_registry_value(mw)?;
+            let mut st = router
+                .state
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+            st.middlewares.push(key);
+            Ok(ud)
+        });
+
+        // Fluent HTTP methods: get, post, put, patch, delete
+        for (lua_name, http_method) in [
+            ("get", "GET"),
+            ("post", "POST"),
+            ("put", "PUT"),
+            ("patch", "PATCH"),
+            ("delete", "DELETE"),
+        ] {
+            methods.add_function(
+                lua_name,
+                move |lua, (ud, pattern, handler): (AnyUserData, String, Function)| {
+                    let router = ud.borrow::<OrbRouter>()?.clone();
+                    let key = lua.create_registry_value(handler)?;
+                    let mut st = router
+                        .state
+                        .lock()
+                        .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+                    st.routes.push(RouteEntry {
+                        method: Some(http_method.to_string()),
+                        pattern: RoutePattern::parse(&pattern),
+                        handler: RouteHandler::Programmatic(key),
+                    });
+                    OrbRouter::sort_routes(&mut st.routes);
+                    Ok(ud)
+                },
+            );
+        }
+
+        // Fluent: app:not_found(fn) -> app
+        methods.add_function("not_found", |lua, (ud, handler): (AnyUserData, Function)| {
+            let router = ud.borrow::<OrbRouter>()?.clone();
+            let key = lua.create_registry_value(handler)?;
+            let mut st = router
+                .state
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+            st.not_found_fn = Some(key);
+            Ok(ud)
+        });
+
+        // app:handle(req) -> response
+        methods.add_method("handle", |lua, this, req: Table| {
+            this.handle_request(lua, req)
+        });
+
+        // app:handler() -> function(req) suitable for http.serve
+        methods.add_method("handler", |lua, this, ()| {
+            let router = this.clone();
+            lua.create_function(move |lua, req: Table| router.handle_request(lua, req))
+        });
+
+        // app:routes() -> list of registered route patterns (for diagnostics)
+        methods.add_method("routes", |lua, this, ()| {
+            let st = this
+                .state
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+            let list = lua.create_table()?;
+            for (i, entry) in st.routes.iter().enumerate() {
+                let item = lua.create_table()?;
+                item.set("method", entry.method.as_deref().unwrap_or("ANY"))?;
+                item.set("pattern", entry.pattern.raw.as_str())?;
+                list.set(i + 1, item)?;
+            }
+            Ok(list)
+        });
+    }
+}
+
+pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
+    let t = lua.create_table()?;
+
+    let ctx_new = ctx.clone();
+    t.set(
+        "new",
+        lua.create_function(move |lua, opts: Option<Table>| {
+            let router = OrbRouter::new(ctx_new.clone());
+            if let Some(tbl) = opts {
+                if let Ok(routes_dir) = tbl.get::<String>("routes_dir") {
+                    router.mount_directory("/", &routes_dir)?;
+                }
+                if let Ok(static_dir) = tbl.get::<String>("static_dir") {
+                    let prefix = tbl
+                        .get::<String>("static_prefix")
+                        .unwrap_or_else(|_| "/assets".to_string());
+                    let mut st = router
+                        .state
+                        .lock()
+                        .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+                    st.statics.push(StaticMount {
+                        prefix,
+                        dir: static_dir,
+                    });
+                }
+            }
+            lua.create_userdata(router)
+        })?,
+    )?;
+
+    t.set(
+        "html",
+        lua.create_function(|lua, (val, status): (Value, Option<u16>)| {
+            build_html_response(lua, val, status.unwrap_or(200))
+        })?,
+    )?;
+
+    t.set(
+        "json",
+        lua.create_function(|lua, (val, status): (Value, Option<u16>)| {
+            build_json_response(lua, val, status.unwrap_or(200))
+        })?,
+    )?;
+
+    t.set(
+        "redirect",
+        lua.create_function(|lua, (location, status): (String, Option<u16>)| {
+            build_redirect_response(lua, &location, status.unwrap_or(302))
+        })?,
+    )?;
+
+    t.set(
+        "text",
+        lua.create_function(
+            |lua, (body, status, ct): (String, Option<u16>, Option<String>)| {
+                build_text_response(
+                    lua,
+                    &body,
+                    status.unwrap_or(200),
+                    ct.as_deref().unwrap_or("text/plain; charset=utf-8"),
+                )
+            },
+        )?,
+    )?;
+
+    t.set(
+        "not_found",
+        lua.create_function(|lua, body: Option<String>| build_not_found_marker(lua, body))?,
+    )?;
+
+    t.set(
+        "url_decode",
+        lua.create_function(|_, s: String| Ok(url_decode(&s)))?,
+    )?;
+
+    t.set(
+        "parse_form",
+        lua.create_function(|lua, body: String| parse_form_to_table(lua, &body))?,
+    )?;
+
+    Ok(t)
+}
+
+// ============================================================================
+// Request context (ctx) & Laravel-style validation
+// ============================================================================
+
+fn build_request_ctx(
+    lua: &Lua,
+    req: &Table,
+    method: &str,
+    raw_path: &str,
+    decoded_path: &str,
+) -> LuaResult<Table> {
+    let ctx = lua.create_table()?;
+    ctx.set("method", method)?;
+    ctx.set("path", decoded_path)?;
+    ctx.set("raw_path", raw_path)?;
+    ctx.set(
+        "query_string",
+        req.get::<String>("query_string").unwrap_or_default(),
+    )?;
+
+    // URL-decoded query table
+    let decoded_query = lua.create_table()?;
+    if let Ok(q) = req.get::<Table>("query") {
+        for pair in q.pairs::<String, String>() {
+            let (k, v) = pair?;
+            decoded_query.set(url_decode(&k), url_decode(&v))?;
+        }
+    }
+    ctx.set("query", decoded_query)?;
+
+    let headers = match req.get::<Table>("headers") {
+        Ok(h) => h,
+        Err(_) => lua.create_table()?,
+    };
+    let content_type = headers
+        .get::<String>("content-type")
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    ctx.set("headers", headers)?;
+
+    let body = req.get::<String>("body").unwrap_or_default();
+    ctx.set("body", body.clone())?;
+    ctx.set("params", lua.create_table()?)?;
+
+    // ctx:form()
+    let body_for_form = body.clone();
+    ctx.set(
+        "form",
+        lua.create_function(move |lua, _self: Value| parse_form_to_table(lua, &body_for_form))?,
+    )?;
+
+    // ctx:json_body() -> (val, err)
+    let body_for_json = body.clone();
+    ctx.set(
+        "json_body",
+        lua.create_function(move |lua, _self: Value| {
+            if body_for_json.trim().is_empty() {
+                return Ok(MultiValue::from_vec(vec![
+                    Value::Nil,
+                    Value::String(lua.create_string("empty body")?),
+                ]));
+            }
+            match serde_json::from_str::<serde_json::Value>(&body_for_json) {
+                Ok(v) => Ok(MultiValue::from_vec(vec![lua.to_value(&v)?, Value::Nil])),
+                Err(e) => Ok(MultiValue::from_vec(vec![
+                    Value::Nil,
+                    Value::String(lua.create_string(&e.to_string())?),
+                ])),
+            }
+        })?,
+    )?;
+
+    // ctx:validate(rules) -> (data, errors)
+    let body_for_val = body;
+    let method_for_val = method.to_string();
+    let ct_for_val = content_type;
+    ctx.set(
+        "validate",
+        lua.create_function(move |lua, (this, rules): (Table, Table)| {
+            let input_tbl = if ct_for_val.contains("application/json") {
+                match serde_json::from_str::<serde_json::Value>(&body_for_val) {
+                    Ok(serde_json::Value::Object(map)) => {
+                        let t = lua.create_table()?;
+                        for (k, v) in map {
+                            t.set(k, lua.to_value(&v)?)?;
+                        }
+                        t
+                    }
+                    _ => lua.create_table()?,
+                }
+            } else if matches!(method_for_val.as_str(), "POST" | "PUT" | "PATCH") {
+                parse_form_to_table(lua, &body_for_val)?
+            } else {
+                this.get::<Table>("query").unwrap_or_else(|_| lua.create_table().unwrap())
+            };
+
+            validate_input(lua, &input_tbl, &rules)
+        })?,
+    )?;
+
+    // Fluent response helpers on ctx
+    ctx.set(
+        "html",
+        lua.create_function(|lua, (_self, val, status): (Value, Value, Option<u16>)| {
+            build_html_response(lua, val, status.unwrap_or(200))
+        })?,
+    )?;
+    ctx.set(
+        "json",
+        lua.create_function(|lua, (_self, val, status): (Value, Value, Option<u16>)| {
+            build_json_response(lua, val, status.unwrap_or(200))
+        })?,
+    )?;
+    ctx.set(
+        "redirect",
+        lua.create_function(|lua, (_self, loc, status): (Value, String, Option<u16>)| {
+            build_redirect_response(lua, &loc, status.unwrap_or(302))
+        })?,
+    )?;
+    ctx.set(
+        "text",
+        lua.create_function(
+            |lua, (_self, body, status, ct): (Value, String, Option<u16>, Option<String>)| {
+                build_text_response(
+                    lua,
+                    &body,
+                    status.unwrap_or(200),
+                    ct.as_deref().unwrap_or("text/plain; charset=utf-8"),
+                )
+            },
+        )?,
+    )?;
+    ctx.set(
+        "not_found",
+        lua.create_function(|lua, (_self, body): (Value, Option<String>)| {
+            build_not_found_marker(lua, body)
+        })?,
+    )?;
+    ctx.set(
+        "status",
+        lua.create_function(|lua, (_self, code, body): (Value, u16, Option<String>)| {
+            build_text_response(
+                lua,
+                body.as_deref().unwrap_or(""),
+                code,
+                "text/plain; charset=utf-8",
+            )
+        })?,
+    )?;
+
+    Ok(ctx)
+}
+
+fn validate_input(lua: &Lua, input: &Table, rules: &Table) -> LuaResult<MultiValue> {
+    let validated = lua.create_table()?;
+    let errors = lua.create_table()?;
+    let mut has_errors = false;
+
+    for pair in rules.pairs::<String, String>() {
+        let (field, rule_str) = pair?;
+        let raw_val = input.get::<Value>(field.as_str()).unwrap_or(Value::Nil);
+        let str_val = match &raw_val {
+            Value::Nil => None,
+            Value::String(s) => Some(s.to_str()?.trim().to_string()),
+            Value::Integer(n) => Some(n.to_string()),
+            Value::Number(f) => Some(f.to_string()),
+            Value::Boolean(b) => Some(b.to_string()),
+            _ => None,
+        };
+
+        let mut field_err: Option<String> = None;
+        let is_empty = str_val.as_deref().map(|s| s.is_empty()).unwrap_or(true);
+
+        for rule in rule_str.split('|').map(str::trim).filter(|r| !r.is_empty()) {
+            if rule == "required" {
+                if is_empty {
+                    field_err = Some(format!("O campo '{field}' é obrigatório"));
+                    break;
+                }
+            } else if is_empty {
+                // Optional field with no value: skip remaining rules
+                continue;
+            } else if let Some(min_str) = rule.strip_prefix("min:") {
+                if let Ok(min) = min_str.parse::<usize>() {
+                    let s = str_val.as_deref().unwrap_or("");
+                    if s.chars().count() < min {
+                        field_err = Some(format!("O campo '{field}' deve ter no mínimo {min} caracteres"));
+                        break;
+                    }
+                }
+            } else if let Some(max_str) = rule.strip_prefix("max:") {
+                if let Ok(max) = max_str.parse::<usize>() {
+                    let s = str_val.as_deref().unwrap_or("");
+                    if s.chars().count() > max {
+                        field_err = Some(format!("O campo '{field}' deve ter no máximo {max} caracteres"));
+                        break;
+                    }
+                }
+            } else if let Some(allowed) = rule.strip_prefix("in:") {
+                let s = str_val.as_deref().unwrap_or("");
+                let list: Vec<&str> = allowed.split(',').map(str::trim).collect();
+                if !list.contains(&s) {
+                    field_err = Some(format!(
+                        "O campo '{field}' deve ser um de: {}",
+                        list.join(", ")
+                    ));
+                    break;
+                }
+            } else if rule == "number" {
+                let s = str_val.as_deref().unwrap_or("");
+                if s.parse::<f64>().is_err() {
+                    field_err = Some(format!("O campo '{field}' deve ser numérico"));
+                    break;
+                }
+            } else if rule == "integer" {
+                let s = str_val.as_deref().unwrap_or("");
+                if s.parse::<i64>().is_err() {
+                    field_err = Some(format!("O campo '{field}' deve ser um número inteiro"));
+                    break;
+                }
+            } else if rule == "email" {
+                let s = str_val.as_deref().unwrap_or("");
+                let valid = s
+                    .split_once('@')
+                    .map(|(u, d)| !u.is_empty() && d.contains('.') && !d.ends_with('.'))
+                    .unwrap_or(false);
+                if !valid {
+                    field_err = Some(format!("O campo '{field}' deve ser um e-mail válido"));
+                    break;
+                }
+            }
+        }
+
+        if let Some(err) = field_err {
+            has_errors = true;
+            errors.set(field, err)?;
+        } else if let Some(sv) = str_val {
+            validated.set(field, sv)?;
+        }
+    }
+
+    if has_errors {
+        Ok(MultiValue::from_vec(vec![Value::Nil, Value::Table(errors)]))
+    } else {
+        Ok(MultiValue::from_vec(vec![
+            Value::Table(validated),
+            Value::Nil,
+        ]))
+    }
+}
+
+fn set_ctx_params(lua: &Lua, ctx: &Table, params: &HashMap<String, String>) -> LuaResult<()> {
+    let tbl = lua.create_table()?;
+    for (k, v) in params {
+        tbl.set(k.as_str(), v.as_str())?;
+    }
+    ctx.set("params", tbl)?;
+    Ok(())
+}
+
+// ============================================================================
+// Response builders
+// ============================================================================
+
+fn build_html_response(lua: &Lua, val: Value, status: u16) -> LuaResult<Value> {
+    let mut html = match val {
+        Value::String(s) => s.to_str()?.to_string(),
+        other => render_vnode(&other)?,
+    };
+    let trimmed = html.trim_start();
+    if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("<html") {
+        html = format!("<!DOCTYPE html>{html}");
+    }
+    let resp = lua.create_table()?;
+    resp.set("__orb_response", true)?;
+    resp.set("status", status)?;
+    let hdrs = lua.create_table()?;
+    hdrs.set("Content-Type", "text/html; charset=utf-8")?;
+    resp.set("headers", hdrs)?;
+    resp.set("body", html)?;
+    Ok(Value::Table(resp))
+}
+
+fn build_json_response(lua: &Lua, val: Value, status: u16) -> LuaResult<Value> {
+    let json_val: serde_json::Value = lua.from_value(val)?;
+    let encoded = serde_json::to_string(&json_val)
+        .map_err(|e| mlua::Error::RuntimeError(format!("router.json: {e}")))?;
+    let resp = lua.create_table()?;
+    resp.set("__orb_response", true)?;
+    resp.set("status", status)?;
+    let hdrs = lua.create_table()?;
+    hdrs.set("Content-Type", "application/json; charset=utf-8")?;
+    resp.set("headers", hdrs)?;
+    resp.set("body", encoded)?;
+    Ok(Value::Table(resp))
+}
+
+fn build_redirect_response(lua: &Lua, location: &str, status: u16) -> LuaResult<Value> {
+    let resp = lua.create_table()?;
+    resp.set("__orb_response", true)?;
+    resp.set("status", status)?;
+    let hdrs = lua.create_table()?;
+    hdrs.set("Location", location)?;
+    resp.set("headers", hdrs)?;
+    resp.set("body", "")?;
+    Ok(Value::Table(resp))
+}
+
+fn build_bytes_response(lua: &Lua, body: &[u8], status: u16, content_type: &str) -> LuaResult<Value> {
+    let resp = lua.create_table()?;
+    resp.set("__orb_response", true)?;
+    resp.set("status", status)?;
+    let hdrs = lua.create_table()?;
+    hdrs.set("Content-Type", content_type)?;
+    resp.set("headers", hdrs)?;
+    resp.set("body", lua.create_string(body)?)?;
+    Ok(Value::Table(resp))
+}
+
+fn build_text_response(lua: &Lua, body: &str, status: u16, content_type: &str) -> LuaResult<Value> {
+    let resp = lua.create_table()?;
+    resp.set("__orb_response", true)?;
+    resp.set("status", status)?;
+    let hdrs = lua.create_table()?;
+    hdrs.set("Content-Type", content_type)?;
+    resp.set("headers", hdrs)?;
+    resp.set("body", body)?;
+    Ok(Value::Table(resp))
+}
+
+fn build_not_found_marker(lua: &Lua, body: Option<String>) -> LuaResult<Value> {
+    let resp = lua.create_table()?;
+    resp.set("__orb_not_found", true)?;
+    if let Some(b) = body {
+        resp.set("body", b)?;
+    }
+    Ok(Value::Table(resp))
+}
+
+fn is_vnode(val: &Value) -> bool {
+    matches!(val, Value::Table(t) if t.get::<bool>("__orb_vnode").unwrap_or(false))
+}
+
+fn is_special_response(val: &Value) -> bool {
+    matches!(
+        val,
+        Value::Table(t)
+            if t.get::<bool>("__orb_response").unwrap_or(false)
+                || t.get::<bool>("__orb_not_found").unwrap_or(false)
+                || t.contains_key("status").unwrap_or(false)
+    )
+}
+
+// ============================================================================
+// URL decoding, Form parsing, File discovery & MIME types
+// ============================================================================
+
+pub fn url_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                    out.push((h << 4) | l);
+                    i += 3;
+                } else {
+                    out.push(b'%');
+                    i += 1;
+                }
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn parse_form_to_table(lua: &Lua, body: &str) -> LuaResult<Table> {
+    let tbl = lua.create_table()?;
+    if body.is_empty() {
+        return Ok(tbl);
+    }
+    for pair in body.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = pair.split_once('=') {
+            tbl.set(url_decode(k), url_decode(v))?;
+        } else {
+            tbl.set(url_decode(pair), "")?;
+        }
+    }
+    Ok(tbl)
+}
+
+fn is_route_file(path: &str) -> bool {
+    (path.ends_with(".luax")
+        || path.ends_with(".tylx")
+        || path.ends_with(".tyl")
+        || path.ends_with(".lua"))
+        && !path.ends_with("_test.tyl")
+        && !path.ends_with("_test.lua")
+        && !path.ends_with(".test.tyl")
+        && !path.ends_with(".test.lua")
+}
+
+fn strip_route_ext(name: &str) -> &str {
+    for ext in [".luax", ".tylx", ".tyl", ".lua"] {
+        if let Some(s) = name.strip_suffix(ext) {
+            return s;
+        }
+    }
+    name
+}
+
+fn file_rel_path_to_route(prefix: &str, rel_path: &str) -> String {
+    let p = Path::new(rel_path);
+    let mut parts: Vec<String> = Vec::new();
+    if !prefix.is_empty() {
+        for seg in prefix.split('/').filter(|s| !s.is_empty()) {
+            parts.push(seg.to_string());
+        }
+    }
+    if let Some(parent) = p.parent() {
+        for comp in parent.components() {
+            let s = comp.as_os_str().to_string_lossy();
+            if !s.is_empty() && s != "." {
+                parts.push(s.to_string());
+            }
+        }
+    }
+    if let Some(file_name) = p.file_name().and_then(|f| f.to_str()) {
+        let stem = strip_route_ext(file_name);
+        if stem != "index" {
+            parts.push(stem.to_string());
+        }
+    }
+
+    if parts.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}", parts.join("/"))
+    }
+}
+
+fn collect_route_files(ctx: &RuntimeContext, norm_dir: &str) -> LuaResult<Vec<(String, String)>> {
+    let mut results: Vec<(String, String)> = Vec::new();
+
+    // A) Embedded bundle
+    if let Some(ref embedded) = ctx.embedded_files {
+        let dir_prefix = format!("{norm_dir}/");
+        for key in embedded.keys() {
+            if let Some(rel) = key.strip_prefix(&dir_prefix) {
+                if is_route_file(rel) {
+                    results.push((rel.to_string(), key.clone()));
+                }
+            }
+        }
+        if !results.is_empty() {
+            results.sort_by(|a, b| a.0.cmp(&b.0));
+            return Ok(results);
+        }
+    }
+
+    // B) Filesystem
+    let base_dir = ctx.project_dir.join(norm_dir);
+    if !base_dir.is_dir() {
+        return Err(mlua::Error::RuntimeError(format!(
+            "ob:router mount directory '{}' not found",
+            base_dir.display()
+        )));
+    }
+    walk_route_dir(&base_dir, &base_dir, norm_dir, &mut results)?;
+    results.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(results)
+}
+
+fn walk_route_dir(
+    root: &Path,
+    dir: &Path,
+    norm_dir: &str,
+    out: &mut Vec<(String, String)>,
+) -> LuaResult<()> {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| mlua::Error::RuntimeError(format!("read_dir '{}': {e}", dir.display())))?;
+    for entry in entries.flatten() {
+        let path: PathBuf = entry.path();
+        if path.is_dir() {
+            walk_route_dir(root, &path, norm_dir, out)?;
+        } else if path.is_file() {
+            if let Ok(rel) = path.strip_prefix(root) {
+                let rel_str = rel.to_string_lossy().replace('\\', "/");
+                if is_route_file(&rel_str) {
+                    let module_key = format!("{norm_dir}/{rel_str}");
+                    out.push((rel_str, module_key));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn read_module_code(ctx: &RuntimeContext, module_key: &str) -> LuaResult<String> {
+    if let Some(ref embedded) = ctx.embedded_files {
+        if let Some(bytes) = embedded.get(module_key) {
+            return Ok(String::from_utf8_lossy(bytes).to_string());
+        }
+    }
+    let full = ctx.project_dir.join(module_key);
+    std::fs::read_to_string(&full)
+        .map_err(|e| mlua::Error::RuntimeError(format!("failed to read route '{module_key}': {e}")))
+}
+
+fn guess_mime(path: &str) -> &'static str {
+    match Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("css") => "text/css; charset=utf-8",
+        Some("js" | "mjs") => "application/javascript; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        Some("html" | "htm") => "text/html; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("ico") => "image/x-icon",
+        Some("woff") => "font/woff",
+        Some("woff2") => "font/woff2",
+        Some("pdf") => "application/pdf",
+        Some("wasm") => "application/wasm",
+        Some("xml") => "application/xml; charset=utf-8",
+        Some("txt") => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn route_pattern_matching_and_precedence() {
+        let static_r = RoutePattern::parse("/tasks/new");
+        let param_r = RoutePattern::parse("/tasks/[id]");
+        let catch_r = RoutePattern::parse("/tasks/[...slug]");
+
+        assert!(static_r.specificity() > param_r.specificity());
+        assert!(param_r.specificity() > catch_r.specificity());
+
+        assert!(static_r.matches("/tasks/new").is_some());
+        assert!(static_r.matches("/tasks/42").is_none());
+
+        let p = param_r.matches("/tasks/42").unwrap();
+        assert_eq!(p.get("id").map(String::as_str), Some("42"));
+
+        let c = catch_r.matches("/tasks/a/b/c").unwrap();
+        assert_eq!(c.get("slug").map(String::as_str), Some("a/b/c"));
+    }
+
+    #[test]
+    fn file_path_maps_to_routes() {
+        assert_eq!(file_rel_path_to_route("", "index.luax"), "/");
+        assert_eq!(file_rel_path_to_route("", "about.luax"), "/about");
+        assert_eq!(file_rel_path_to_route("", "tasks/[id].luax"), "/tasks/[id]");
+        assert_eq!(file_rel_path_to_route("tasks", "index.luax"), "/tasks");
+        assert_eq!(file_rel_path_to_route("tasks", "[id].luax"), "/tasks/[id]");
+        assert_eq!(
+            file_rel_path_to_route("api/tasks", "index.tyl"),
+            "/api/tasks"
+        );
+    }
+
+    #[test]
+    fn url_decoding_handles_plus_and_utf8() {
+        assert_eq!(url_decode("ol%C3%A1+mundo%21"), "olá mundo!");
+        assert_eq!(url_decode("a%20b%26c"), "a b&c");
+    }
+
+    #[tokio::test]
+    async fn router_end_to_end_embedded_file_based_and_validation() {
+        use crate::permissions::Permissions;
+        use crate::runtime::OrbRuntime;
+
+        let mut embedded = HashMap::new();
+        embedded.insert(
+            "src/apps/tasks/routes/_layout.luax".to_string(),
+            br#"return function(props)
+                return <html lang="pt-BR"><body><main>{props.children}</main></body></html>
+            end"#
+                .to_vec(),
+        );
+        embedded.insert(
+            "src/apps/tasks/routes/_404.luax".to_string(),
+            br#"return function(ctx)
+                return <p>Not found: {ctx.path}</p>
+            end"#
+                .to_vec(),
+        );
+        embedded.insert(
+            "src/apps/tasks/routes/index.luax".to_string(),
+            br#"return function(ctx)
+                if ctx.method == "POST" then
+                    local data, errs = ctx:validate({
+                        title = "required|min:3",
+                        priority = "in:low,medium,high",
+                    })
+                    if errs then
+                        return ctx:json({ errors = errs }, 422)
+                    end
+                    return ctx:json({ ok = true, title = data.title }, 201)
+                end
+                return <h1>Home {ctx.query.q or ""}</h1>
+            end"#
+                .to_vec(),
+        );
+        embedded.insert(
+            "src/apps/tasks/routes/tasks/[id].luax".to_string(),
+            br#"return function(ctx)
+                if ctx.params.id == "999" then
+                    return ctx:not_found()
+                end
+                return <h2>Task #{ctx.params.id}</h2>
+            end"#
+                .to_vec(),
+        );
+        embedded.insert(
+            "__embed__/assets/app.css".to_string(),
+            b"body { color: white; }".to_vec(),
+        );
+
+        let rt = OrbRuntime::new(
+            PathBuf::from("."),
+            Permissions::default(),
+            Some(embedded),
+            Vec::new(),
+        )
+        .unwrap();
+
+        let script = r#"
+            local router = require("ob:router")
+            local app = router.new()
+                :static("/assets", "assets")
+                :mount("/", "src/apps/tasks/routes")
+
+            local r1 = app:handle({ method = "GET", path = "/", query = { q = "ol%C3%A1+orbita" } })
+            assert(r1.status == 200, "expected 200")
+            assert(string.find(r1.body, "^<!DOCTYPE html><html") ~= nil, "expected doctype")
+            assert(string.find(r1.body, "Home olá orbita") ~= nil, "expected decoded query")
+
+            local r2 = app:handle({ method = "GET", path = "/tasks/42", query = {} })
+            assert(r2.status == 200)
+            assert(string.find(r2.body, "Task #42") ~= nil)
+
+            local r3 = app:handle({ method = "GET", path = "/tasks/999", query = {} })
+            assert(r3.status == 404, "expected 404 from ctx:not_found()")
+            assert(string.find(r3.body, "Not found: /tasks/999") ~= nil)
+
+            local r4 = app:handle({ method = "POST", path = "/", body = "title=ab&priority=invalid", query = {} })
+            assert(r4.status == 422, "expected 422 validation error")
+
+            local r5 = app:handle({ method = "POST", path = "/", body = "title=Valid+Task&priority=high", query = {} })
+            assert(r5.status == 201, "expected 201 created")
+
+            local r6 = app:handle({ method = "GET", path = "/assets/app.css", query = {} })
+            assert(r6.status == 200)
+            assert(r6.headers["Content-Type"] == "text/css; charset=utf-8")
+        "#;
+
+        rt.eval_source(script, "@router_integration_test")
+            .await
+            .unwrap();
+    }
+}
