@@ -354,7 +354,38 @@ impl<'a> TemplateCompiler<'a> {
                 return Ok(());
             }
 
-            // Atributo dinâmico: [attr]="expr" ou :attr="expr"
+            // Evento estilo Vue: @click="toggle" ou @submit.prevent="save"
+            if self.peek() == Some(b'@') {
+                self.pos += 1;
+                let ev_start = self.pos;
+                while let Some(b) = self.peek() {
+                    if b == b'=' || b.is_ascii_whitespace() || b == b'>' || b == b'/' {
+                        break;
+                    }
+                    self.pos += 1;
+                }
+                let ev_full = &self.src[ev_start..self.pos];
+                self.skip_ws();
+                if self.peek() == Some(b'=') {
+                    self.pos += 1;
+                    self.skip_ws();
+                    let action_name = self.read_quoted_value()?;
+                    let mut parts = ev_full.split('.');
+                    let ev_name = parts.next().unwrap_or(ev_full);
+                    let mods: Vec<&str> = parts.collect();
+
+                    static_buf.push_str(&format!(" data-ob-on-{ev_name}=\"{action_name}\""));
+                    if !mods.is_empty() {
+                        static_buf.push_str(&format!(
+                            " data-ob-mod-{ev_name}=\"{}\"",
+                            mods.join(",")
+                        ));
+                    }
+                    continue;
+                }
+            }
+
+            // Atributo dinâmico: :attr="expr" (ou [attr]="expr")
             if self.peek() == Some(b'[') || self.peek() == Some(b':') {
                 let is_bracket = self.peek() == Some(b'[');
                 self.pos += 1;
@@ -585,5 +616,19 @@ mod tests {
         assert!(lua.contains("if #__list == 0 then"));
         assert!(lua.contains("for _i, item in ipairs(__list) do"));
         assert!(lua.contains("__render_comp(TaskCard, { [\"task\"] = (current) })"));
+    }
+
+    #[test]
+    fn compiles_vue_style_events_and_colon_binds() {
+        let tpl = r#"
+<button :disabled="busy" @click="toggle">Click</button>
+<form @submit.prevent="save"><input value="{{ title }}" /></form>
+"#;
+        let lua = compile_template(tpl).unwrap();
+        assert!(lua.contains("__attr(\"disabled\", (busy))"));
+        assert!(lua.contains("data-ob-on-click=\\\"toggle\\\""));
+        assert!(lua.contains("data-ob-on-submit=\\\"save\\\""));
+        assert!(lua.contains("data-ob-mod-submit=\\\"prevent\\\""));
+        assert!(lua.contains("__escape(title)"));
     }
 }

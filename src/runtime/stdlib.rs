@@ -1151,7 +1151,111 @@ fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
         lua.create_function(|_, data: String| Ok(hex::encode(data.as_bytes())))?,
     )?;
 
+    t.set(
+        "random_hex",
+        lua.create_function(|_, len: Option<usize>| {
+            let n = len.unwrap_or(32).clamp(1, 256);
+            let bytes = generate_random_bytes(n);
+            Ok(hex::encode(bytes))
+        })?,
+    )?;
+
+    t.set(
+        "hash_password",
+        lua.create_function(|_, password: String| {
+            let salt = generate_random_bytes(16);
+            let rounds: u32 = 100_000;
+            let digest = derive_password_hash(password.as_bytes(), &salt, rounds);
+            Ok(format!(
+                "ob_sha256${rounds}${}${}",
+                hex::encode(&salt),
+                hex::encode(&digest)
+            ))
+        })?,
+    )?;
+
+    t.set(
+        "verify_password",
+        lua.create_function(|_, (password, stored): (String, String)| {
+            let parts: Vec<&str> = stored.split('$').collect();
+            if parts.len() != 4 || parts[0] != "ob_sha256" {
+                return Ok(false);
+            }
+            let Ok(rounds) = parts[1].parse::<u32>() else {
+                return Ok(false);
+            };
+            let Ok(salt) = hex::decode(parts[2]) else {
+                return Ok(false);
+            };
+            let Ok(expected) = hex::decode(parts[3]) else {
+                return Ok(false);
+            };
+            let actual = derive_password_hash(password.as_bytes(), &salt, rounds);
+            if actual.len() != expected.len() {
+                return Ok(false);
+            }
+            let mut diff = 0u8;
+            for (a, b) in actual.iter().zip(expected.iter()) {
+                diff |= a ^ b;
+            }
+            Ok(diff == 0)
+        })?,
+    )?;
+
     Ok(t)
+}
+
+fn generate_random_bytes(len: usize) -> Vec<u8> {
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+            let mut buf = vec![0u8; len];
+            if f.read_exact(&mut buf).is_ok() {
+                return buf;
+            }
+        }
+    }
+    // Fallback multiplataforma usando RandomState + SystemTime + SHA-256
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let mut out = Vec::with_capacity(len);
+    let mut counter = 0u64;
+    while out.len() < len {
+        let mut h = RandomState::new().build_hasher();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        h.write_u128(nanos);
+        h.write_u64(counter);
+        let seed = h.finish().to_le_bytes();
+        let mut sha = Sha256::new();
+        sha.update(seed);
+        sha.update(counter.to_le_bytes());
+        out.extend_from_slice(&sha.finalize());
+        counter += 1;
+    }
+    out.truncate(len);
+    out
+}
+
+fn derive_password_hash(password: &[u8], salt: &[u8], rounds: u32) -> [u8; 32] {
+    let mut digest = [0u8; 32];
+    let mut h = Sha256::new();
+    h.update(salt);
+    h.update(password);
+    digest.copy_from_slice(&h.finalize());
+    for _ in 1..rounds {
+        let mut r = Sha256::new();
+        r.update(digest);
+        r.update(salt);
+        r.update(password);
+        digest.copy_from_slice(&r.finalize());
+    }
+    digest
 }
 
 // ============================================================================

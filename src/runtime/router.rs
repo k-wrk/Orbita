@@ -352,15 +352,16 @@ impl OrbRouter {
             out
         };
 
-        // 4. Run middleware chain wrapping core dispatch
+        // 4. Run middleware chain wrapping core dispatch — sharing ONE ctx_tbl across all middlewares & handler!
         let router_clone = self.clone();
+        let ctx_for_dispatch = ctx_tbl.clone();
         let core_dispatch = lua.create_function(move |lua, ()| {
-            router_clone.dispatch_matched(lua, ctx_tbl.clone())
+            router_clone.dispatch_matched(lua, ctx_for_dispatch.clone())
         })?;
 
         let mut next_fn = core_dispatch;
         for mw in mw_keys.into_iter().rev() {
-            let ctx_for_mw = build_request_ctx(lua, &req, &method, &raw_path, &decoded_path)?;
+            let ctx_for_mw = ctx_tbl.clone();
             let captured_next = next_fn;
             next_fn = lua.create_function(move |_, ()| {
                 mw.call::<Value>((ctx_for_mw.clone(), captured_next.clone()))
@@ -368,7 +369,7 @@ impl OrbRouter {
         }
 
         let res = next_fn.call::<Value>(())?;
-        self.finalize_response(lua, res, &req, &method, &raw_path, &decoded_path)
+        self.finalize_response(lua, res, &ctx_tbl)
     }
 
     fn dispatch_matched(&self, lua: &Lua, ctx_tbl: Table) -> LuaResult<Value> {
@@ -690,22 +691,52 @@ impl OrbRouter {
         &self,
         lua: &Lua,
         val: Value,
-        req: &Table,
-        method: &str,
-        raw_path: &str,
-        decoded_path: &str,
+        ctx_tbl: &Table,
     ) -> LuaResult<Value> {
-        if let Value::Table(ref tbl) = val {
-            if tbl.get::<bool>("__orb_not_found").unwrap_or(false) {
+        let mut resp = match val {
+            Value::Table(ref tbl) if tbl.get::<bool>("__orb_not_found").unwrap_or(false) => {
                 let custom_msg = tbl.get::<String>("body").ok();
-                let ctx_tbl = build_request_ctx(lua, req, method, raw_path, decoded_path)?;
-                return self.render_not_found(lua, &ctx_tbl, custom_msg.as_deref());
+                self.render_not_found(lua, ctx_tbl, custom_msg.as_deref())?
             }
-            if tbl.get::<bool>("__orb_vnode").unwrap_or(false) {
-                return build_html_response(lua, val, 200);
+            Value::Table(ref tbl) if tbl.get::<bool>("__orb_vnode").unwrap_or(false) => {
+                build_html_response(lua, val, 200)?
+            }
+            other => other,
+        };
+
+        // Anexa automaticamente quaisquer cookies definidos via `ctx:set_cookie` / `ctx:clear_cookie`
+        if let Ok(pending) = ctx_tbl.get::<Table>("__set_cookies") {
+            let count = pending.raw_len();
+            if count > 0 {
+                if let Value::Table(ref resp_tbl) = resp {
+                    let hdrs = match resp_tbl.get::<Table>("headers") {
+                        Ok(h) => h,
+                        Err(_) => {
+                            let h = lua.create_table()?;
+                            resp_tbl.set("headers", h.clone())?;
+                            h
+                        }
+                    };
+                    let cookies_arr = lua.create_table()?;
+                    for i in 1..=count {
+                        if let Ok(c) = pending.raw_get::<String>(i) {
+                            cookies_arr.set(i, c)?;
+                        }
+                    }
+                    hdrs.set("Set-Cookie", cookies_arr)?;
+                } else {
+                    let wrapped = build_text_response(lua, "", 200, "text/plain; charset=utf-8")?;
+                    if let Value::Table(ref resp_tbl) = wrapped {
+                        if let Ok(hdrs) = resp_tbl.get::<Table>("headers") {
+                            hdrs.set("Set-Cookie", pending)?;
+                        }
+                    }
+                    resp = wrapped;
+                }
             }
         }
-        Ok(val)
+
+        Ok(resp)
     }
 
     fn render_not_found(
@@ -1130,7 +1161,79 @@ fn build_request_ctx(
         .get::<String>("content-type")
         .unwrap_or_default()
         .to_ascii_lowercase();
+    let raw_cookie = headers.get::<String>("cookie").unwrap_or_default();
     ctx.set("headers", headers)?;
+
+    // Parse `Cookie` header into `ctx.cookies` table
+    let cookies_tbl = lua.create_table()?;
+    if !raw_cookie.is_empty() {
+        for part in raw_cookie.split(';') {
+            let trimmed = part.trim();
+            if let Some((k, v)) = trimmed.split_once('=') {
+                cookies_tbl.set(k.trim(), v.trim())?;
+            }
+        }
+    }
+    ctx.set("cookies", cookies_tbl)?;
+    ctx.set("__set_cookies", lua.create_table()?)?;
+
+    // ctx:set_cookie(name, value, opts?)
+    ctx.set(
+        "set_cookie",
+        lua.create_function(
+            |_, (this, name, value, opts): (Table, String, String, Option<Table>)| {
+                let mut parts = vec![format!("{name}={value}")];
+                let path = opts
+                    .as_ref()
+                    .and_then(|o| o.get::<String>("path").ok())
+                    .unwrap_or_else(|| "/".to_string());
+                parts.push(format!("Path={path}"));
+
+                let http_only = opts
+                    .as_ref()
+                    .and_then(|o| o.get::<bool>("http_only").ok())
+                    .unwrap_or(true);
+                if http_only {
+                    parts.push("HttpOnly".to_string());
+                }
+
+                let same_site = opts
+                    .as_ref()
+                    .and_then(|o| o.get::<String>("same_site").ok())
+                    .unwrap_or_else(|| "Lax".to_string());
+                parts.push(format!("SameSite={same_site}"));
+
+                if let Some(ref o) = opts {
+                    if let Ok(max_age) = o.get::<i64>("max_age") {
+                        parts.push(format!("Max-Age={max_age}"));
+                    }
+                    if o.get::<bool>("secure").unwrap_or(false) {
+                        parts.push("Secure".to_string());
+                    }
+                }
+
+                if let Ok(arr) = this.get::<Table>("__set_cookies") {
+                    let next_idx = arr.raw_len() + 1;
+                    arr.set(next_idx, parts.join("; "))?;
+                }
+                Ok(())
+            },
+        )?,
+    )?;
+
+    // ctx:clear_cookie(name, path?)
+    ctx.set(
+        "clear_cookie",
+        lua.create_function(|_, (this, name, path): (Table, String, Option<String>)| {
+            let p = path.unwrap_or_else(|| "/".to_string());
+            let cookie = format!("{name}=; Path={p}; Max-Age=0; HttpOnly; SameSite=Lax");
+            if let Ok(arr) = this.get::<Table>("__set_cookies") {
+                let next_idx = arr.raw_len() + 1;
+                arr.set(next_idx, cookie)?;
+            }
+            Ok(())
+        })?,
+    )?;
 
     let body = req.get::<String>("body").unwrap_or_default();
     ctx.set("body", body.clone())?;
