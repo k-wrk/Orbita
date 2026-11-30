@@ -11,11 +11,16 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+argon2 = "0.5"
+bytes = "1"
 clap = { version = "4", features = ["derive"] }
 dirs = "6"
 flate2 = "1"
 glob = "0.3"
 hex = "0.4"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "http2", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "http1", "http2", "server-auto", "server-graceful"] }
 mlua = { version = "0.10", features = ["luau", "async", "serialize", "send"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots", "stream"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -24,7 +29,7 @@ serde_json = "1"
 sha2 = "0.10"
 tar = "0.4"
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "net", "io-util", "time", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "net", "io-util", "time", "sync", "signal"] }
 toml = "0.8"
 
 [profile.release]

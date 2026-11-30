@@ -1,14 +1,30 @@
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use argon2::{
+    Argon2,
+    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+};
+use bytes::Bytes;
+use flate2::{Compression, write::GzEncoder};
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::body::Incoming;
+use hyper::header::{HeaderName, HeaderValue};
+use hyper::service::service_fn;
+use hyper::{Request, Response, StatusCode};
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::server::conn::auto::Builder as AutoServerBuilder;
+use hyper_util::server::graceful::GracefulShutdown;
 use mlua::{
     Function, Lua, LuaSerdeExt, MultiValue, Result as LuaResult, Table, UserData, UserDataMethods,
     Value,
 };
 use rusqlite::{Connection, types::Value as SqlValue};
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 
 use crate::permissions::Permissions;
@@ -353,18 +369,21 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     }
                 };
 
-                let (host, port, max_requests) = match opts {
-                    Value::Integer(p) => (app_cfg.server.host, p as u16, None),
-                    Value::Number(p) => (app_cfg.server.host, p as u16, None),
+                let (host, port, max_requests, max_body_size) = match opts {
+                    Value::Integer(p) => (app_cfg.server.host, p as u16, None, 10 * 1024 * 1024),
+                    Value::Number(p) => (app_cfg.server.host, p as u16, None, 10 * 1024 * 1024),
                     Value::Table(tbl) => {
                         let h = tbl
                             .get::<String>("host")
                             .unwrap_or_else(|_| app_cfg.server.host.clone());
                         let p = tbl.get::<u16>("port").unwrap_or(app_cfg.server.port);
                         let max = tbl.get::<usize>("max_requests").ok();
-                        (h, p, max)
+                        let max_body = tbl
+                            .get::<usize>("max_body_size")
+                            .unwrap_or(10 * 1024 * 1024);
+                        (h, p, max, max_body)
                     }
-                    _ => (app_cfg.server.host, app_cfg.server.port, None),
+                    _ => (app_cfg.server.host, app_cfg.server.port, None, 10 * 1024 * 1024),
                 };
 
                 let bind_addr = format!("{host}:{port}");
@@ -382,29 +401,69 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     .unwrap_or_else(|_| bind_addr.clone());
                 println!("Orbita HTTP server listening on http://{local_addr}");
 
-                let mut served = 0usize;
-                loop {
-                    let (stream, _) = listener.accept().await.map_err(|e| {
-                        mlua::Error::RuntimeError(format!("http.serve accept: {e}"))
-                    })?;
+                let graceful = GracefulShutdown::new();
+                let served = Arc::new(AtomicUsize::new(0));
+                let mut ctrl_c = std::pin::pin!(tokio::signal::ctrl_c());
 
+                loop {
+                    let accept_res = tokio::select! {
+                        res = listener.accept() => res,
+                        _ = &mut ctrl_c => {
+                            println!("\nOrbita HTTP server shutting down gracefully...");
+                            break;
+                        }
+                    };
+
+                    let (stream, _) = match accept_res {
+                        Ok(pair) => pair,
+                        Err(e) => {
+                            eprintln!("HTTP accept error: {e}");
+                            continue;
+                        }
+                    };
+
+                    let io = TokioIo::new(stream);
                     let lua_conn = lua.clone();
                     let handler_conn = handler.clone();
-                    let task = tokio::spawn(async move {
-                        if let Err(e) = handle_http_connection(lua_conn, stream, handler_conn).await {
-                            eprintln!("HTTP request error: {e}");
+                    let served_conn = served.clone();
+
+                    let service = service_fn(move |req: Request<Incoming>| {
+                        let lua_req = lua_conn.clone();
+                        let handler_req = handler_conn.clone();
+                        let served_req = served_conn.clone();
+                        async move {
+                            served_req.fetch_add(1, Ordering::Relaxed);
+                            Ok::<_, std::convert::Infallible>(
+                                handle_hyper_request(lua_req, req, handler_req, max_body_size).await,
+                            )
                         }
                     });
 
-                    served += 1;
+                    let builder = AutoServerBuilder::new(TokioExecutor::new());
+                    let conn = builder
+                        .serve_connection_with_upgrades(io, service)
+                        .into_owned();
+                    let watched = graceful.watch(conn);
+
+                    let handle = tokio::spawn(async move {
+                        if let Err(e) = watched.await {
+                            let msg = e.to_string();
+                            if !msg.contains("connection closed before message completed") {
+                                eprintln!("HTTP connection error: {msg}");
+                            }
+                        }
+                    });
+
                     if let Some(limit) = max_requests {
-                        let _ = task.await;
-                        if served >= limit {
+                        let _ = handle.await;
+                        if served.load(Ordering::Relaxed) >= limit {
                             break;
                         }
                     }
                 }
 
+                // Drena conexões em andamento por até 5 segundos no shutdown
+                let _ = tokio::time::timeout(Duration::from_secs(5), graceful.shutdown()).await;
                 Ok(())
             }
         })?,
@@ -413,126 +472,130 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     Ok(t)
 }
 
-async fn handle_http_connection(
+async fn handle_hyper_request(
     lua: Lua,
-    stream: tokio::net::TcpStream,
+    req: Request<Incoming>,
     handler: Function,
-) -> LuaResult<()> {
-    let (read_half, mut write_half) = stream.into_split();
-    let mut reader = BufReader::new(read_half);
+    max_body_size: usize,
+) -> Response<Full<Bytes>> {
+    let method = req.method().as_str().to_string();
+    let path = req.uri().path().to_string();
+    let query_str = req.uri().query().unwrap_or("").to_string();
 
-    let mut request_line = String::new();
-    let n = reader
-        .read_line(&mut request_line)
-        .await
-        .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-    if n == 0 {
-        return Ok(());
-    }
-
-    let mut parts = request_line.trim().split_whitespace();
-    let method = parts.next().unwrap_or("GET").to_string();
-    let raw_target = parts.next().unwrap_or("/");
-    let (path, query_str) = match raw_target.split_once('?') {
-        Some((p, q)) => (p.to_string(), q.to_string()),
-        None => (raw_target.to_string(), String::new()),
+    let mut accepts_gzip = false;
+    let headers_tbl = match lua.create_table() {
+        Ok(t) => t,
+        Err(e) => return plain_error_response(500, &e.to_string()),
     };
 
-    let headers_tbl = lua.create_table()?;
-    let mut content_length = 0usize;
-    loop {
-        let mut line = String::new();
-        let read = reader
-            .read_line(&mut line)
-            .await
-            .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-        if read == 0 || line == "\r\n" || line == "\n" {
-            break;
-        }
-        if let Some((k, v)) = line.split_once(':') {
-            let key = k.trim().to_ascii_lowercase();
-            let val = v.trim().to_string();
-            if key == "content-length" {
-                content_length = val.parse().unwrap_or(0);
+    for (k, v) in req.headers() {
+        let key = k.as_str().to_ascii_lowercase();
+        if let Ok(val) = v.to_str() {
+            if key == "accept-encoding" && val.to_ascii_lowercase().contains("gzip") {
+                accepts_gzip = true;
             }
-            headers_tbl.set(key, val)?;
+            let _ = headers_tbl.set(key, val);
         }
     }
 
-    let mut body_bytes = vec![0u8; content_length];
-    if content_length > 0 {
-        reader
-            .read_exact(&mut body_bytes)
-            .await
-            .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-    }
+    // Lê body com limite de tamanho (proteção contra DoS / OOM)
+    let limited_body = Limited::new(req.into_body(), max_body_size);
+    let body_bytes = match limited_body.collect().await {
+        Ok(collected) => collected.to_bytes(),
+        Err(_) => return plain_error_response(413, "Payload Too Large"),
+    };
     let body = String::from_utf8_lossy(&body_bytes).to_string();
 
-    let query_tbl = lua.create_table()?;
+    let query_tbl = match lua.create_table() {
+        Ok(t) => t,
+        Err(e) => return plain_error_response(500, &e.to_string()),
+    };
     if !query_str.is_empty() {
         for pair in query_str.split('&') {
             if let Some((k, v)) = pair.split_once('=') {
-                query_tbl.set(k, v)?;
+                let _ = query_tbl.set(k, v);
             } else if !pair.is_empty() {
-                query_tbl.set(pair, "")?;
+                let _ = query_tbl.set(pair, "");
             }
         }
     }
 
-    let req_tbl = lua.create_table()?;
-    req_tbl.set("method", method)?;
-    req_tbl.set("path", path)?;
-    req_tbl.set("query_string", query_str)?;
-    req_tbl.set("query", query_tbl)?;
-    req_tbl.set("headers", headers_tbl)?;
-    req_tbl.set("body", body)?;
+    let req_tbl = match lua.create_table() {
+        Ok(t) => t,
+        Err(e) => return plain_error_response(500, &e.to_string()),
+    };
+    let _ = req_tbl.set("method", method);
+    let _ = req_tbl.set("path", path);
+    let _ = req_tbl.set("query_string", query_str);
+    let _ = req_tbl.set("query", query_tbl);
+    let _ = req_tbl.set("headers", headers_tbl);
+    let _ = req_tbl.set("body", body);
 
-    let res_val = handler.call_async::<Value>(req_tbl).await?;
-    let (status, content_type, extra_headers, resp_body) = extract_http_response(res_val)?;
-
-    let status_text = match status {
-        200 => "OK",
-        201 => "Created",
-        204 => "No Content",
-        301 => "Moved Permanently",
-        302 => "Found",
-        303 => "See Other",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        403 => "Forbidden",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        409 => "Conflict",
-        422 => "Unprocessable Entity",
-        500 => "Internal Server Error",
-        _ => "OK",
+    let res_val = match handler.call_async::<Value>(req_tbl).await {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("HTTP handler error: {e}");
+            return plain_error_response(500, &format!("Internal Server Error: {e}"));
+        }
     };
 
-    let mut head = format!(
-        "HTTP/1.1 {status} {status_text}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n",
-        resp_body.len()
-    );
+    let (status, content_type, extra_headers, mut resp_body) = match extract_http_response(res_val) {
+        Ok(tuple) => tuple,
+        Err(e) => return plain_error_response(500, &format!("Response error: {e}")),
+    };
+
+    let mut gzipped = false;
+    if accepts_gzip && resp_body.len() >= 1024 && is_compressible_mime(&content_type) {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        if encoder.write_all(&resp_body).is_ok()
+            && let Ok(compressed) = encoder.finish()
+            && compressed.len() < resp_body.len()
+        {
+            resp_body = compressed;
+            gzipped = true;
+        }
+    }
+
+    let status_code = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
+    let mut builder = Response::builder()
+        .status(status_code)
+        .header(hyper::header::CONTENT_TYPE, content_type);
+
+    if gzipped {
+        builder = builder
+            .header(hyper::header::CONTENT_ENCODING, "gzip")
+            .header(hyper::header::VARY, "Accept-Encoding");
+    }
+
     for (k, v) in extra_headers {
-        head.push_str(&format!("{k}: {v}\r\n"));
+        if let (Ok(name), Ok(val)) = (
+            HeaderName::from_bytes(k.as_bytes()),
+            HeaderValue::from_str(&v),
+        ) {
+            builder = builder.header(name, val);
+        }
     }
-    head.push_str("\r\n");
 
-    write_half
-        .write_all(head.as_bytes())
-        .await
-        .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-    if !resp_body.is_empty() {
-        write_half
-            .write_all(&resp_body)
-            .await
-            .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-    }
-    write_half
-        .flush()
-        .await
-        .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+    builder
+        .body(Full::new(Bytes::from(resp_body)))
+        .unwrap_or_else(|_| plain_error_response(500, "Failed to build HTTP response"))
+}
 
-    Ok(())
+fn is_compressible_mime(ct: &str) -> bool {
+    let lower = ct.to_ascii_lowercase();
+    lower.starts_with("text/")
+        || lower.contains("application/json")
+        || lower.contains("application/javascript")
+        || lower.contains("image/svg+xml")
+        || lower.contains("application/xml")
+}
+
+fn plain_error_response(status: u16, msg: &str) -> Response<Full<Bytes>> {
+    Response::builder()
+        .status(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR))
+        .header(hyper::header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .body(Full::new(Bytes::from(msg.to_string())))
+        .unwrap()
 }
 
 fn prepend_doctype_if_html(html: String) -> String {
@@ -1178,20 +1241,30 @@ fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
     t.set(
         "hash_password",
         lua.create_function(|_, password: String| {
-            let salt = generate_random_bytes(16);
-            let rounds: u32 = 100_000;
-            let digest = derive_password_hash(password.as_bytes(), &salt, rounds);
-            Ok(format!(
-                "ob_sha256${rounds}${}${}",
-                hex::encode(&salt),
-                hex::encode(&digest)
-            ))
+            let salt_bytes = generate_random_bytes(16);
+            let salt = SaltString::encode_b64(&salt_bytes)
+                .map_err(|e| mlua::Error::RuntimeError(format!("crypto.hash_password salt: {e}")))?;
+            let hash = Argon2::default()
+                .hash_password(password.as_bytes(), &salt)
+                .map_err(|e| mlua::Error::RuntimeError(format!("crypto.hash_password: {e}")))?;
+            Ok(hash.to_string())
         })?,
     )?;
 
     t.set(
         "verify_password",
         lua.create_function(|_, (password, stored): (String, String)| {
+            // Padrão Argon2id (PHC format `$argon2id$...`)
+            if stored.starts_with("$argon2") {
+                let Ok(parsed) = PasswordHash::new(&stored) else {
+                    return Ok(false);
+                };
+                return Ok(Argon2::default()
+                    .verify_password(password.as_bytes(), &parsed)
+                    .is_ok());
+            }
+
+            // Retrocompatibilidade com hashes legados `ob_sha256$...`
             let parts: Vec<&str> = stored.split('$').collect();
             if parts.len() != 4 || parts[0] != "ob_sha256" {
                 return Ok(false);
