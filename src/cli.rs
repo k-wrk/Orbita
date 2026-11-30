@@ -102,10 +102,21 @@ pub enum BuildTarget {
 
 #[derive(Debug, Subcommand)]
 pub enum Commands {
-    /// Initialize a new Orbita project (ob.toml + src/main.tyl)
+    /// Initialize a new Orbita project (ob.toml + src/main.tyl, or --web for fullstack template)
     Init {
         /// Project name (defaults to the current directory name)
         name: Option<String>,
+
+        /// Scaffold a fullstack web project (ob:router + .tyl/.html/.css apps)
+        #[arg(long)]
+        web: bool,
+    },
+
+    /// Generate apps, routes, or components (Rails/Angular-style scaffolding)
+    #[command(alias = "g")]
+    Generate {
+        #[command(subcommand)]
+        kind: GenerateKind,
     },
 
     /// Add a dependency to ob.toml and sync the project
@@ -196,6 +207,25 @@ pub enum Commands {
     Cache {
         #[command(subcommand)]
         command: CacheCommands,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum GenerateKind {
+    /// Generate a modular app in src/apps/<name>/
+    App {
+        /// App name (e.g. billing, users)
+        name: String,
+    },
+    /// Generate a paired route (.tyl + .html) in src/apps/<app>/routes/<path>
+    Route {
+        /// Target in `<app>/<path>` format (e.g. tasks/archive or tasks/[id])
+        spec: String,
+    },
+    /// Generate a separated component (.tyl + .html + .css) in src/apps/<app>/components/<name>/
+    Component {
+        /// Target in `<app>/<name>` format (e.g. tasks/badge)
+        spec: String,
     },
 }
 

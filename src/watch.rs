@@ -1,11 +1,19 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
 
 use crate::permissions::Permissions;
 use crate::runtime::OrbRuntime;
+
+/// 0 quando fora de `--watch`; incrementa (1, 2, 3...) a cada reinício no modo `--watch`.
+static WATCH_BOOT_ID: AtomicU64 = AtomicU64::new(0);
+
+pub fn watch_boot_id() -> u64 {
+    WATCH_BOOT_ID.load(Ordering::Relaxed)
+}
 
 /// Executa um arquivo em modo `--watch`, recarregando automaticamente ao salvar alterações.
 /// Suporta tanto scripts pontuais quanto servidores HTTP de longa duração (`http.serve`).
@@ -23,6 +31,7 @@ pub async fn run_watch(
     let mut snapshot = take_snapshot(project_dir);
 
     loop {
+        WATCH_BOOT_ID.fetch_add(1, Ordering::Relaxed);
         let mut run_fut = std::pin::pin!(execute_once(
             project_dir,
             entry_file,

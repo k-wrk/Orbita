@@ -329,6 +329,29 @@ impl OrbRouter {
             .unwrap_or_else(|_| "/".to_string());
         let decoded_path = url_decode(&raw_path);
 
+        // 0. Built-in Orbita client runtime & Live Reload endpoints
+        if method == "GET" {
+            if decoded_path == "/__orbita/live" {
+                let boot_id = crate::watch::watch_boot_id().to_string();
+                let resp = build_text_response(lua, &boot_id, 200, "text/plain; charset=utf-8")?;
+                if let Value::Table(ref t) = resp
+                    && let Ok(h) = t.get::<Table>("headers")
+                {
+                    h.set("Cache-Control", "no-store")?;
+                }
+                return Ok(resp);
+            }
+            if decoded_path == "/__orbita/client.js" {
+                let script = build_orbita_client_js();
+                return build_text_response(
+                    lua,
+                    &script,
+                    200,
+                    "application/javascript; charset=utf-8",
+                );
+            }
+        }
+
         // 1. Check static mounts first for GET/HEAD
         if method == "GET" || method == "HEAD" {
             if let Some(static_resp) = self.try_serve_static(lua, &decoded_path)? {
@@ -470,6 +493,8 @@ impl OrbRouter {
             data_tbl.set("path", ctx_tbl.get::<String>("path").unwrap_or_default())?;
             data_tbl.set("params", ctx_tbl.get::<Value>("params").unwrap_or(Value::Nil))?;
             data_tbl.set("query", ctx_tbl.get::<Value>("query").unwrap_or(Value::Nil))?;
+            data_tbl.set("flash", ctx_tbl.get::<Value>("flash_messages").unwrap_or(Value::Nil))?;
+            data_tbl.set("csrf_token", ctx_tbl.get::<Value>("csrf_token").unwrap_or(Value::Nil))?;
 
             if let Some(ref script_key) = route.script_key {
                 let exported = self.load_module(lua, script_key)?;
@@ -641,6 +666,8 @@ impl OrbRouter {
                 let data_tbl = lua.create_table()?;
                 data_tbl.set("children", html.as_str())?;
                 data_tbl.set("ctx", ctx_tbl.clone())?;
+                data_tbl.set("flash", ctx_tbl.get::<Value>("flash_messages").unwrap_or(Value::Nil))?;
+                data_tbl.set("csrf_token", ctx_tbl.get::<Value>("csrf_token").unwrap_or(Value::Nil))?;
                 if let Some(ref script_key) = layout.script_key {
                     let exported = self.load_module(lua, script_key)?;
                     match exported {
@@ -1120,6 +1147,61 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
         lua.create_function(|lua, body: String| parse_form_to_table(lua, &body))?,
     )?;
 
+    // Middleware embutido de proteção CSRF (double-submit cookie)
+    t.set(
+        "csrf",
+        lua.create_function(|lua, ()| {
+            lua.create_function(|lua, (ctx, next): (Table, Function)| {
+                let cookies = ctx.get::<Table>("cookies")?;
+                let existing = cookies.get::<String>("ob_csrf").ok();
+                let token = match existing {
+                    Some(t) if !t.is_empty() => t,
+                    _ => {
+                        let new_tok = hex::encode(crate::runtime::stdlib::generate_random_bytes(24));
+                        if let Ok(arr) = ctx.get::<Table>("__set_cookies") {
+                            let idx = arr.raw_len() + 1;
+                            arr.set(
+                                idx,
+                                format!("ob_csrf={new_tok}; Path=/; HttpOnly; SameSite=Lax"),
+                            )?;
+                        }
+                        new_tok
+                    }
+                };
+                ctx.set("csrf_token", token.as_str())?;
+
+                let method = ctx
+                    .get::<String>("method")
+                    .unwrap_or_else(|_| "GET".to_string());
+                if matches!(method.as_str(), "POST" | "PUT" | "PATCH" | "DELETE") {
+                    let headers = ctx.get::<Table>("headers")?;
+                    let ct = headers
+                        .get::<String>("content-type")
+                        .unwrap_or_default()
+                        .to_ascii_lowercase();
+                    // APIs JSON com header explícito ou token via `x-csrf-token`
+                    if !ct.contains("application/json") {
+                        let hdr_tok = headers.get::<String>("x-csrf-token").ok();
+                        let body = ctx.get::<String>("body").unwrap_or_default();
+                        let form_tbl = parse_form_to_table(lua, &body)?;
+                        let form_tok = form_tbl.get::<String>("_csrf").ok();
+                        let provided = hdr_tok.or(form_tok).unwrap_or_default();
+                        if provided != token {
+                            return build_text_response(
+                                lua,
+                                "403 Forbidden: invalid CSRF token",
+                                403,
+                                "text/plain; charset=utf-8",
+                            );
+                        }
+                    }
+                }
+
+                next.call::<Value>(())
+            })
+        })?,
+    )?;
+
     Ok(t)
 }
 
@@ -1174,8 +1256,59 @@ fn build_request_ctx(
             }
         }
     }
-    ctx.set("cookies", cookies_tbl)?;
-    ctx.set("__set_cookies", lua.create_table()?)?;
+    ctx.set("cookies", cookies_tbl.clone())?;
+    let set_cookies_tbl = lua.create_table()?;
+
+    // Flash messages one-shot: lê `ob_flash` se existir e já agenda remoção do cookie!
+    let flash_tbl = lua.create_table()?;
+    if let Ok(raw_flash) = cookies_tbl.get::<String>("ob_flash")
+        && !raw_flash.is_empty()
+    {
+        let decoded = url_decode(&raw_flash);
+        if let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(&decoded) {
+            for (k, v) in map {
+                if let Some(s) = v.as_str() {
+                    flash_tbl.set(k, s)?;
+                }
+            }
+        }
+        set_cookies_tbl.set(
+            1,
+            "ob_flash=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+        )?;
+    }
+    ctx.set("flash_messages", flash_tbl)?;
+    ctx.set("__set_cookies", set_cookies_tbl)?;
+
+    // ctx:flash(kind, message) — grava mensagem one-shot para a próxima requisição (após redirect)
+    ctx.set(
+        "flash",
+        lua.create_function(|_, (this, kind, message): (Table, String, String)| {
+            let mut map = serde_json::Map::new();
+            map.insert(kind, serde_json::Value::String(message));
+            let json = serde_json::Value::Object(map).to_string();
+            let encoded = url_encode(&json);
+            let cookie = format!("ob_flash={encoded}; Path=/; Max-Age=60; HttpOnly; SameSite=Lax");
+            if let Ok(arr) = this.get::<Table>("__set_cookies") {
+                // Substitui eventual clear de ob_flash anterior
+                let mut replaced = false;
+                let len = arr.raw_len();
+                for i in 1..=len {
+                    if let Ok(existing) = arr.raw_get::<String>(i)
+                        && existing.starts_with("ob_flash=")
+                    {
+                        arr.set(i, cookie.clone())?;
+                        replaced = true;
+                        break;
+                    }
+                }
+                if !replaced {
+                    arr.set(len + 1, cookie)?;
+                }
+            }
+            Ok(())
+        })?,
+    )?;
 
     // ctx:set_cookie(name, value, opts?)
     ctx.set(
@@ -1468,6 +1601,14 @@ fn build_html_response(lua: &Lua, val: Value, status: u16) -> LuaResult<Value> {
     if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("<html") {
         html = format!("<!DOCTYPE html>{html}");
     }
+    // Em modo `--watch`, injeta automaticamente o client de Live Reload antes de `</body>`
+    if crate::watch::watch_boot_id() > 0 && html.contains("</body>") && !html.contains("/__orbita/client.js") {
+        html = html.replacen(
+            "</body>",
+            "<script src=\"/__orbita/client.js\" defer></script></body>",
+            1,
+        );
+    }
     let resp = lua.create_table()?;
     resp.set("__orb_response", true)?;
     resp.set("status", status)?;
@@ -1476,6 +1617,59 @@ fn build_html_response(lua: &Lua, val: Value, status: u16) -> LuaResult<Value> {
     resp.set("headers", hdrs)?;
     resp.set("body", html)?;
     Ok(Value::Table(resp))
+}
+
+fn build_orbita_client_js() -> String {
+    let boot = crate::watch::watch_boot_id();
+    format!(
+        r#"// Orbita client micro-runtime (Live Reload + declarative actions)
+(() => {{
+  const INITIAL_BOOT = "{boot}";
+  if (INITIAL_BOOT !== "0") {{
+    let down = false;
+    setInterval(async () => {{
+      try {{
+        const res = await fetch("/__orbita/live", {{ cache: "no-store" }});
+        if (!res.ok) return;
+        const id = (await res.text()).trim();
+        if (down || (id && id !== "0" && id !== INITIAL_BOOT)) {{
+          window.location.reload();
+        }}
+      }} catch {{
+        down = true;
+      }}
+    }}, 400);
+  }}
+
+  document.addEventListener("click", async (e) => {{
+    const el = e.target.closest("[data-ob-post], [data-ob-delete]");
+    if (!el) return;
+    e.preventDefault();
+    const isDelete = el.hasAttribute("data-ob-delete");
+    const url = el.getAttribute(isDelete ? "data-ob-delete" : "data-ob-post");
+    if (!url) return;
+    const res = await fetch(url, {{ method: isDelete ? "DELETE" : "POST" }});
+    if (res.ok || res.redirected) {{
+      window.location.reload();
+    }}
+  }});
+}})();
+"#
+    )
+}
+
+fn url_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() * 2);
+    for b in input.as_bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*b as char);
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 fn build_json_response(lua: &Lua, val: Value, status: u16) -> LuaResult<Value> {

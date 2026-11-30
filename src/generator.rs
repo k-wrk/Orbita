@@ -1,0 +1,427 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+
+/// Inicializa um projeto web completo no padrão Orbita Meta-Framework
+/// (`ob.toml`, `src/server.tyl`, `assets/styles.css`, `src/apps/home/`).
+pub fn init_web_project(project_dir: &Path, name: Option<String>) -> Result<Vec<PathBuf>> {
+    let pkg_name = name.unwrap_or_else(|| {
+        project_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("orbita-web")
+            .to_string()
+    });
+
+    let mut created = Vec::new();
+
+    write_if_missing(
+        &project_dir.join("ob.toml"),
+        &format!(
+            r#"[package]
+name = "{pkg_name}"
+version = "0.1.0"
+entry = "src/server.tyl"
+
+[dependencies]
+
+[scripts]
+dev = "ob run --watch --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT src/server.tyl"
+start = "ob run --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT src/server.tyl"
+compile = "ob build src/server.tyl --compile --embed 'assets/**' --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT -o dist/{pkg_name}"
+test = "ob test --allow-read=."
+
+[embed]
+include = ["assets/**"]
+"#
+        ),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/server.tyl"),
+        r#"local http = require("ob:http")
+local router = require("ob:router")
+local env = require("ob:env")
+
+local app = router.new()
+    :static("/assets", "assets")
+    :use(router.csrf())
+    :mount("/", "src/apps/home/routes")
+
+local port = 3000
+local ok_port, env_port = pcall(env.get, "PORT")
+if ok_port and env_port and tonumber(env_port) then
+    port = tonumber(env_port) :: number
+end
+
+http.serve({ host = "127.0.0.1", port = port }, app:handler())
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("assets/styles.css"),
+        r#":root {
+  --blue: #2563eb;
+  --text: #1e293b;
+  --muted: #64748b;
+  --border: #e2e8f0;
+}
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  background: #ffffff;
+}
+.container {
+  max-width: 780px;
+  margin: 48px auto;
+  padding: 0 20px;
+}
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/apps/home/routes/_layout.tyl"),
+        r#"return {
+    load = function()
+        return { version = ob.version }
+    end,
+}
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/apps/home/routes/_layout.html"),
+        &format!(
+            r#"<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pkg_name}</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <main class="container">
+      @if (flash and flash.success) {{
+        <div class="flash-success">{{{{ flash.success }}}}</div>
+      }}
+      <slot />
+    </main>
+  </body>
+</html>
+"#
+        ),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/apps/home/routes/_404.html"),
+        r#"<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>404 — Não encontrado</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <main class="container">
+      <h1>404</h1>
+      <p>Rota não encontrada: <code>{{ path }}</code></p>
+      <p><a href="/">Voltar ao início</a></p>
+    </main>
+  </body>
+</html>
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/apps/home/routes/index.tyl"),
+        &format!(
+            r#"return {{
+    load = function()
+        return {{
+            title = "Bem-vindo ao {pkg_name}",
+            subtitle = "Criado com Orbita Meta-Framework",
+        }}
+    end,
+}}
+"#
+        ),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/apps/home/routes/index.html"),
+        r#"<h1>{{ title }}</h1>
+<p>{{ subtitle }}</p>
+"#,
+        &mut created,
+    )?;
+
+    Ok(created)
+}
+
+/// Gera um novo App modular (estilo Django): `src/apps/<name>/`
+pub fn generate_app(project_dir: &Path, raw_name: &str) -> Result<Vec<PathBuf>> {
+    let name = sanitize_ident(raw_name)?;
+    let app_dir = project_dir.join("src/apps").join(&name);
+    let mut created = Vec::new();
+
+    write_if_missing(
+        &app_dir.join("model.tyl"),
+        &format!(
+            r#"-- Model do app `{name}`
+local sqlite = require("ob:sqlite")
+
+local M = {{}}
+
+function M.items()
+    return {{
+        {{ id = 1, title = "Primeiro item de {name}" }},
+    }}
+end
+
+return M
+"#
+        ),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &app_dir.join("routes/index.tyl"),
+        &format!(
+            r#"-- Rota principal do app `{name}`
+local model = require("apps/{name}/model")
+
+return {{
+    load = function()
+        return {{
+            heading = "{name}",
+            items = model.items(),
+        }}
+    end,
+}}
+"#
+        ),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &app_dir.join("routes/index.html"),
+        r#"<header class="view-header">
+  <h1 class="view-title">{{ heading }}</h1>
+</header>
+
+<section>
+  @for (item in items) {
+    <p>{{ item.title }}</p>
+  } @empty {
+    <p>Nenhum item encontrado.</p>
+  }
+</section>
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &app_dir.join(format!("{name}_test.tyl")),
+        &format!(
+            r#"local router = require("ob:router")
+
+local app = router.new()
+    :mount("/{name}", "src/apps/{name}/routes")
+
+describe("App {name}", function()
+    test("renderiza GET /{name}", function()
+        local res = app:handle({{ method = "GET", path = "/{name}", query = {{}} }})
+        expect(res.status).to_be(200)
+        expect(string.find(res.body, "{name}") ~= nil).to_be(true)
+    end)
+end)
+"#
+        ),
+        &mut created,
+    )?;
+
+    Ok(created)
+}
+
+/// Gera uma rota pareada (`.tyl` + `.html`) em `src/apps/<app>/routes/<route_path>`
+/// Formato de `spec`: `<app>/<route_path>` (ex: `tasks/archive` ou `tasks/[id]`)
+pub fn generate_route(project_dir: &Path, spec: &str) -> Result<Vec<PathBuf>> {
+    let norm = spec.trim().trim_matches('/').replace('\\', "/");
+    let Some((app_name, route_rel)) = norm.split_once('/') else {
+        bail!("formato inválido '{spec}': use '<app>/<rota>' (ex: 'tasks/archive' ou 'tasks/[id]')");
+    };
+    let app = sanitize_ident(app_name)?;
+    let route_clean = route_rel.trim_matches('/');
+    if route_clean.is_empty() || route_clean.contains("..") {
+        bail!("caminho de rota inválido: '{route_rel}'");
+    }
+
+    let base = project_dir
+        .join("src/apps")
+        .join(&app)
+        .join("routes")
+        .join(route_clean);
+    let mut created = Vec::new();
+
+    write_if_missing(
+        &base.with_extension("tyl"),
+        &format!(
+            r#"-- Rota `{app}/{route_clean}`
+return {{
+    load = function(ctx)
+        return {{
+            title = "{route_clean}",
+            params = ctx.params,
+        }}
+    end,
+
+    action = function(ctx)
+        return ctx:redirect(ctx.path, 303)
+    end,
+}}
+"#
+        ),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &base.with_extension("html"),
+        r#"<header class="view-header">
+  <h1 class="view-title">{{ title }}</h1>
+</header>
+
+<section class="panel">
+  <p>Template gerado automaticamente pelo Orbita.</p>
+</section>
+"#,
+        &mut created,
+    )?;
+
+    Ok(created)
+}
+
+/// Gera um componente separado estilo Angular (`.tyl` + `.html` + `.css`)
+/// Formato de `spec`: `<app>/<component_name>` (ex: `tasks/badge`)
+pub fn generate_component(project_dir: &Path, spec: &str) -> Result<Vec<PathBuf>> {
+    let norm = spec.trim().trim_matches('/').replace('\\', "/");
+    let Some((app_name, comp_raw)) = norm.split_once('/') else {
+        bail!("formato inválido '{spec}': use '<app>/<componente>' (ex: 'tasks/badge')");
+    };
+    let app = sanitize_ident(app_name)?;
+    let comp = sanitize_ident(comp_raw)?;
+
+    let comp_dir = project_dir
+        .join("src/apps")
+        .join(&app)
+        .join("components")
+        .join(&comp);
+    let mut created = Vec::new();
+
+    write_if_missing(
+        &comp_dir.join(format!("{comp}.tyl")),
+        &format!(
+            r#"-- Componente `{comp}` (pareado com {comp}.html)
+local html = require("ob:html")
+
+return function(props: {{ label: string? }})
+    return html.template("apps/{app}/components/{comp}/{comp}.html", {{
+        label = props.label or "{comp}",
+    }})
+end
+"#
+        ),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &comp_dir.join(format!("{comp}.html")),
+        &format!(
+            r#"<div class="ob-{comp}">
+  <span>{{{{ label }}}}</span>
+</div>
+"#
+        ),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &comp_dir.join(format!("{comp}.css")),
+        &format!(
+            r#".ob-{comp} {{
+  display: inline-flex;
+  align-items: center;
+}}
+"#
+        ),
+        &mut created,
+    )?;
+
+    Ok(created)
+}
+
+fn sanitize_ident(raw: &str) -> Result<String> {
+    let s = raw.trim().to_ascii_lowercase().replace('-', "_");
+    if s.is_empty()
+        || !s
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        bail!("nome inválido '{raw}': use apenas letras, números, '_' ou '-'");
+    }
+    Ok(s)
+}
+
+fn write_if_missing(path: &Path, content: &str, created: &mut Vec<PathBuf>) -> Result<()> {
+    if path.exists() {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create directory '{}'", parent.display()))?;
+    }
+    fs::write(path, content)
+        .with_context(|| format!("failed to write '{}'", path.display()))?;
+    created.push(path.to_path_buf());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generates_app_route_and_component() {
+        let tmp = std::env::temp_dir().join(format!(
+            "orbita_gen_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let app_files = generate_app(&tmp, "billing").unwrap();
+        assert_eq!(app_files.len(), 4);
+        assert!(tmp.join("src/apps/billing/routes/index.tyl").is_file());
+        assert!(tmp.join("src/apps/billing/routes/index.html").is_file());
+
+        let route_files = generate_route(&tmp, "billing/invoices/[id]").unwrap();
+        assert_eq!(route_files.len(), 2);
+        assert!(tmp.join("src/apps/billing/routes/invoices/[id].tyl").is_file());
+        assert!(tmp.join("src/apps/billing/routes/invoices/[id].html").is_file());
+
+        let comp_files = generate_component(&tmp, "billing/status_badge").unwrap();
+        assert_eq!(comp_files.len(), 3);
+        assert!(tmp.join("src/apps/billing/components/status_badge/status_badge.tyl").is_file());
+        assert!(tmp.join("src/apps/billing/components/status_badge/status_badge.html").is_file());
+        assert!(tmp.join("src/apps/billing/components/status_badge/status_badge.css").is_file());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

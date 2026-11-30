@@ -2,6 +2,7 @@ mod bundler;
 mod cache;
 mod cli;
 mod fetcher;
+mod generator;
 mod js_compiler;
 mod lockfile;
 mod luax;
@@ -27,7 +28,7 @@ use tokio::task::JoinSet;
 use crate::cache::{
     GlobalCache, format_bytes, materialize_package, prune_materialized, remove_materialized,
 };
-use crate::cli::{BuildTarget, CacheCommands, Cli, Commands};
+use crate::cli::{BuildTarget, CacheCommands, Cli, Commands, GenerateKind};
 use crate::fetcher::Fetcher;
 use crate::lockfile::{LockedPackage, Lockfile};
 use crate::manifest::{Manifest, init_project};
@@ -60,9 +61,48 @@ async fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Init { name } => {
-            cmd_init(&cwd, name)?;
+        Commands::Init { name, web } => {
+            if web {
+                let files = generator::init_web_project(&cwd, name)?;
+                println!("Initialized Orbita web project ({} file(s)):", files.len());
+                for f in files {
+                    let rel = f.strip_prefix(&cwd).unwrap_or(&f);
+                    println!("  + {}", rel.display());
+                }
+                println!("\nRun `ob run dev` to start the server with live reload.");
+            } else {
+                cmd_init(&cwd, name)?;
+            }
         }
+        Commands::Generate { kind } => match kind {
+            GenerateKind::App { name } => {
+                let files = generator::generate_app(&cwd, &name)?;
+                println!("Generated app '{name}' ({} file(s)):", files.len());
+                for f in files {
+                    let rel = f.strip_prefix(&cwd).unwrap_or(&f);
+                    println!("  + {}", rel.display());
+                }
+                println!(
+                    "\nMount it in src/server.tyl:\n  :mount(\"/{name}\", \"src/apps/{name}/routes\")"
+                );
+            }
+            GenerateKind::Route { spec } => {
+                let files = generator::generate_route(&cwd, &spec)?;
+                println!("Generated route '{spec}' ({} file(s)):", files.len());
+                for f in files {
+                    let rel = f.strip_prefix(&cwd).unwrap_or(&f);
+                    println!("  + {}", rel.display());
+                }
+            }
+            GenerateKind::Component { spec } => {
+                let files = generator::generate_component(&cwd, &spec)?;
+                println!("Generated component '{spec}' ({} file(s)):", files.len());
+                for f in files {
+                    let rel = f.strip_prefix(&cwd).unwrap_or(&f);
+                    println!("  + {}", rel.display());
+                }
+            }
+        },
         Commands::Add { spec } => {
             cmd_add(&cwd, &spec).await?;
         }

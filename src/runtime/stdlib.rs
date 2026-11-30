@@ -1205,7 +1205,7 @@ fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
     Ok(t)
 }
 
-fn generate_random_bytes(len: usize) -> Vec<u8> {
+pub(crate) fn generate_random_bytes(len: usize) -> Vec<u8> {
     #[cfg(unix)]
     {
         use std::io::Read;
