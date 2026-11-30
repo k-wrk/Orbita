@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://k-wrk.github.io/Orbita/"><img src="https://img.shields.io/badge/docs-k--wrk.github.io%2FOrbita-6366f1?style=flat-square" alt="Documentation" /></a>
-    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/version-v0.1.0-f59e0b?style=flat-square" alt="Version v0.1.0" /></a>
+    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/version-v0.2.0-f59e0b?style=flat-square" alt="Version v0.2.0" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/docs.yml?label=docs&style=flat-square" alt="Docs Workflow" /></a>
     <img src="https://img.shields.io/badge/rust-2024%20edition-dea584?style=flat-square" alt="Rust 2024" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache-2.0 License" /></a>
@@ -181,8 +181,10 @@ ob build src/card.luax --target js -o dist/card.js
 
 | Command | Description |
 | :--- | :--- |
-| `ob init [name]` | Initialize a new project (`ob.toml` + `src/main.tyl`). |
-| `ob run <file\|script> [--watch] [perms]` | Run a `.lua`, `.tyl`, or `.luax` file in the Luau runtime, or execute a script from `[scripts]` in `ob.toml`. |
+| `ob init [name] [--web]` | Initialize a new project (`--web` scaffolds a fullstack web app). |
+| `ob g <app\|route\|component\|migration> <target>` | Generate modular apps, paired `.tyl`/`.html` routes, components, or SQL migrations. |
+| `ob db <migrate\|status>` | Apply pending SQL migrations in `migrations/` or inspect status. |
+| `ob run <file\|script> [--watch] [perms]` | Run a `.lua`, `.tyl`, or `.luax` file in the Luau runtime (with browser Live Reload in `--watch`). |
 | `ob eval <code> [perms]` | Evaluate a Lua / TypeLua snippet directly. |
 | `ob repl [perms]` | Start the interactive Luau / TypeLua REPL. |
 | `ob test [path] [perms]` | Discover and run `*_test.{lua,tyl}` and `*.test.{lua,tyl}` suites. |
@@ -202,7 +204,10 @@ Import native Rust modules with `require("ob:<module>")`:
 
 | Module | Description | Permission |
 | :--- | :--- | :--- |
-| [`ob:http`](https://k-wrk.github.io/Orbita/stdlib/http/) | HTTP/1.1 server (`serve`) and client (`fetch`) | `--allow-net` |
+| [`ob:http`](https://k-wrk.github.io/Orbita/stdlib/http/) | Hyper HTTP/1.1 & HTTP/2 server (Keep-Alive, Gzip, graceful shutdown) and client (`fetch`) | `--allow-net` |
+| [`ob:router`](https://k-wrk.github.io/Orbita/fullstack/meta-framework/) | File-based router, apps, `.tyl`/`.html`/`.css` pairing, validation, cookies, flash, multipart, CSRF, CORS, rate limit | None |
+| [`ob:db`](https://k-wrk.github.io/Orbita/stdlib/db/) | Declarative Table schema, fluent SQL DSL (`:join`, `:where`), ActiveRecord/Django shortcuts, transactions | `--allow-read` + `--allow-write` (disk) |
+| [`ob:config`](https://k-wrk.github.io/Orbita/stdlib/db/) | 12-Factor runtime config (`ENV` > `config.toml` > defaults) | None |
 | [`ob:fs`](https://k-wrk.github.io/Orbita/stdlib/fs-and-env/) | Read, write, list, and inspect files & directories | `--allow-read` / `--allow-write` |
 | [`ob:path`](https://k-wrk.github.io/Orbita/stdlib/fs-and-env/) | Cross-platform path helpers (`join`, `dirname`, `basename`, `ext`) | None |
 | [`ob:env`](https://k-wrk.github.io/Orbita/stdlib/fs-and-env/) | Environment variables and `cwd` | `--allow-env` / `--allow-read` |

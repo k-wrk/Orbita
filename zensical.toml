@@ -26,6 +26,7 @@ nav = [
     { "Stdlib (ob:*)" = [
         { "Overview" = "stdlib/overview.md" },
         { "ob:http (Serve & Fetch)" = "stdlib/http.md" },
+        { "ob:db & Migrations" = "stdlib/db.md" },
         { "ob:fs, ob:path, ob:env & ob:process" = "stdlib/fs-and-env.md" },
         { "ob:sqlite, ob:json & ob:crypto" = "stdlib/data.md" },
         { "ob:embed & ob:html" = "stdlib/embed-and-html.md" },
@@ -38,8 +39,14 @@ nav = [
         { "Single-File Binary & Embed" = "tooling/build-compile.md" },
     ]},
     { "Fullstack Web" = [
+        { "Meta-Framework (ob:router)" = "fullstack/meta-framework.md" },
         { "JSX in Lua (.luax)" = "fullstack/luax.md" },
         { "Compile to JavaScript" = "fullstack/js-target.md" },
+    ]},
+    { "Blog" = [
+        { "All Posts" = "blog/index.md" },
+        { "Orbita v0.2.0 — Meta-Framework" = "blog/v0.2.0.md" },
+        { "Orbita v0.1.0 — Initial Release" = "blog/v0.1.0.md" },
     ]},
 ]
 

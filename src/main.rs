@@ -8,6 +8,7 @@ mod js_compiler;
 mod lockfile;
 mod luax;
 mod manifest;
+mod migrations;
 mod permissions;
 mod repl;
 mod runner;
@@ -29,7 +30,7 @@ use tokio::task::JoinSet;
 use crate::cache::{
     GlobalCache, format_bytes, materialize_package, prune_materialized, remove_materialized,
 };
-use crate::cli::{BuildTarget, CacheCommands, Cli, Commands, GenerateKind};
+use crate::cli::{BuildTarget, CacheCommands, Cli, Commands, DbCommands, GenerateKind};
 use crate::fetcher::Fetcher;
 use crate::lockfile::{LockedPackage, Lockfile};
 use crate::manifest::{Manifest, init_project};
@@ -101,6 +102,35 @@ async fn run() -> Result<ExitCode> {
                 for f in files {
                     let rel = f.strip_prefix(&cwd).unwrap_or(&f);
                     println!("  + {}", rel.display());
+                }
+            }
+            GenerateKind::Migration { name } => {
+                let path = migrations::generate_migration(&cwd, &name)?;
+                let rel = path.strip_prefix(&cwd).unwrap_or(&path);
+                println!("Generated migration:\n  + {}", rel.display());
+            }
+        },
+        Commands::Db { command } => match command {
+            DbCommands::Migrate => {
+                let applied = migrations::run_migrations(&cwd)?;
+                if applied.is_empty() {
+                    println!("Database is up to date (no pending migrations).");
+                } else {
+                    println!("Applied {} migration(s):", applied.len());
+                    for name in applied {
+                        println!("  [OK] {name}");
+                    }
+                }
+            }
+            DbCommands::Status => {
+                let list = migrations::migration_status(&cwd)?;
+                if list.is_empty() {
+                    println!("No migrations found in migrations/.");
+                } else {
+                    for m in list {
+                        let tag = if m.applied { "applied" } else { "pending" };
+                        println!("  [{tag}] {}", m.name);
+                    }
                 }
             }
         },

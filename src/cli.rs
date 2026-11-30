@@ -203,6 +203,12 @@ pub enum Commands {
     /// Display the dependency tree, sync status, and SHA-256 hashes
     Tree,
 
+    /// Manage SQLite database migrations (`ob db migrate`, `ob db status`)
+    Db {
+        #[command(subcommand)]
+        command: DbCommands,
+    },
+
     /// Manage the global package cache
     Cache {
         #[command(subcommand)]
@@ -227,6 +233,19 @@ pub enum GenerateKind {
         /// Target in `<app>/<name>` format (e.g. tasks/badge)
         spec: String,
     },
+    /// Generate a sequential SQL migration in migrations/
+    Migration {
+        /// Migration name (e.g. add_due_date_to_tasks)
+        name: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DbCommands {
+    /// Apply all pending SQL migrations in migrations/
+    Migrate,
+    /// Show applied and pending migrations
+    Status,
 }
 
 #[derive(Debug, Subcommand)]

@@ -502,6 +502,7 @@ impl UserData for OrbTable {
                     db: this.db.clone(),
                     table: this.name.clone(),
                     columns: Vec::new(),
+                    joins: Vec::new(),
                     wheres,
                     params,
                     order_by: Vec::new(),
@@ -511,14 +512,14 @@ impl UserData for OrbTable {
             })
         });
 
-        // DSL: Tasks:select({ "id", "title" }?) -> QueryBuilder
+        // DSL: Tasks:select({ "tasks.id", "users.name as author" }?) -> QueryBuilder
         methods.add_method("select", |lua, this, cols: Option<Table>| {
             let mut col_list = Vec::new();
             if let Some(tbl) = cols {
                 let len = tbl.raw_len();
                 for i in 1..=len {
                     let c: String = tbl.raw_get(i)?;
-                    validate_ident(&c)?;
+                    validate_select_col(&c)?;
                     col_list.push(c);
                 }
             }
@@ -527,6 +528,7 @@ impl UserData for OrbTable {
                     db: this.db.clone(),
                     table: this.name.clone(),
                     columns: col_list,
+                    joins: Vec::new(),
                     wheres: Vec::new(),
                     params: Vec::new(),
                     order_by: Vec::new(),
@@ -621,6 +623,7 @@ struct QueryState {
     db: OrbDb,
     table: String,
     columns: Vec<String>,
+    joins: Vec<String>,
     wheres: Vec<String>,
     params: Vec<SqlValue>,
     order_by: Vec<String>,
@@ -642,6 +645,10 @@ impl QueryBuilder {
             st.columns.join(", ")
         };
         let mut sql = format!("SELECT {cols} FROM {}", st.table);
+        for j in &st.joins {
+            sql.push(' ');
+            sql.push_str(j);
+        }
         if !st.wheres.is_empty() {
             sql.push_str(" WHERE ");
             sql.push_str(&st.wheres.join(" AND "));
@@ -662,6 +669,44 @@ impl QueryBuilder {
 
 impl UserData for QueryBuilder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        // :join("users", "tasks.user_id", "users.id")
+        methods.add_function(
+            "join",
+            |_, (ud, table, left_col, right_col): (AnyUserData, String, String, String)| {
+                validate_ident(&table)?;
+                validate_col_ref(&left_col)?;
+                validate_col_ref(&right_col)?;
+                {
+                    let qb = ud.borrow::<QueryBuilder>()?;
+                    qb.state
+                        .lock()
+                        .unwrap()
+                        .joins
+                        .push(format!("INNER JOIN {table} ON {left_col} = {right_col}"));
+                }
+                Ok(ud)
+            },
+        );
+
+        // :left_join("users", "tasks.user_id", "users.id")
+        methods.add_function(
+            "left_join",
+            |_, (ud, table, left_col, right_col): (AnyUserData, String, String, String)| {
+                validate_ident(&table)?;
+                validate_col_ref(&left_col)?;
+                validate_col_ref(&right_col)?;
+                {
+                    let qb = ud.borrow::<QueryBuilder>()?;
+                    qb.state
+                        .lock()
+                        .unwrap()
+                        .joins
+                        .push(format!("LEFT JOIN {table} ON {left_col} = {right_col}"));
+                }
+                Ok(ud)
+            },
+        );
+
         // :where({ done = 0 }) ou :where("id", ">", 5)
         methods.add_function(
             "where",
@@ -1003,6 +1048,35 @@ fn validate_ident(name: &str) -> LuaResult<()> {
     Ok(())
 }
 
+/// Aceita `col` ou `table.col`
+fn validate_col_ref(name: &str) -> LuaResult<()> {
+    if let Some((t, c)) = name.split_once('.') {
+        validate_ident(t)?;
+        validate_ident(c)
+    } else {
+        validate_ident(name)
+    }
+}
+
+/// Aceita `col`, `table.col`, `table.*`, ou `table.col as alias`
+fn validate_select_col(expr: &str) -> LuaResult<()> {
+    let trimmed = expr.trim();
+    if trimmed == "*" {
+        return Ok(());
+    }
+    if let Some((lhs, alias)) = trimmed
+        .split_once(" as ")
+        .or_else(|| trimmed.split_once(" AS "))
+    {
+        validate_col_ref(lhs.trim())?;
+        return validate_ident(alias.trim());
+    }
+    if let Some(prefix) = trimmed.strip_suffix(".*") {
+        return validate_ident(prefix);
+    }
+    validate_col_ref(trimmed)
+}
+
 fn validate_op(op: &str) -> LuaResult<()> {
     if matches!(op, "=" | "!=" | "<>" | "<" | "<=" | ">" | ">=" | "LIKE" | "like") {
         Ok(())
@@ -1127,6 +1201,27 @@ mod tests {
 
             assert(Tasks:destroy(t1.id) == true)
             assert(Tasks:find(t1.id) == nil)
+
+            -- Fluent JOIN test
+            local Users = db:table("users", {
+                id = db_mod.integer():primary_key():auto_increment(),
+                name = db_mod.text():not_null(),
+            })
+            local Notes = db:table("notes", {
+                id = db_mod.integer():primary_key():auto_increment(),
+                user_id = db_mod.integer():not_null():references("users", "id"),
+                body = db_mod.text():not_null(),
+            })
+            db:create_tables(Users, Notes)
+            local u = Users:create({ name = "Ada" })
+            Notes:create({ user_id = u.id, body = "Hello JOIN" })
+
+            local joined = Notes:select({ "notes.body", "users.name as author" })
+                :join("users", "notes.user_id", "users.id")
+                :all()
+            assert(#joined == 1)
+            assert(joined[1].body == "Hello JOIN")
+            assert(joined[1].author == "Ada")
         "#;
 
         rt.eval_source(script, "@ob_db_test").await.unwrap();
