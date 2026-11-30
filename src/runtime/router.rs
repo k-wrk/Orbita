@@ -8,7 +8,7 @@ use mlua::{
 };
 
 use crate::runtime::prepare_source;
-use crate::runtime::stdlib::{RuntimeContext, render_html_template, render_vnode};
+use crate::runtime::stdlib::{RuntimeContext, render_compiled_template, render_vnode};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Segment {
@@ -354,7 +354,9 @@ impl OrbRouter {
 
         // 1. Check static mounts first for GET/HEAD
         if method == "GET" || method == "HEAD" {
-            if let Some(static_resp) = self.try_serve_static(lua, &decoded_path)? {
+            if let Some(static_resp) =
+                self.try_serve_static(lua, &req, &method, &raw_path, &decoded_path)?
+            {
                 return Ok(static_resp);
             }
         }
@@ -644,8 +646,10 @@ impl OrbRouter {
                 .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
             st.ctx.clone()
         };
-        let tpl_src = read_module_code(&ctx, tpl_key)?;
-        let mut html = render_html_template(lua, &tpl_src, Some(data_tbl), &format!("@{tpl_key}"))?;
+        let (compiled, chunk_name) =
+            crate::runtime::cache::get_or_compile_template_file(&ctx, tpl_key)?;
+        let mut html =
+            render_compiled_template(lua, &compiled, Some(data_tbl), &chunk_name, Some(&ctx))?;
         if let Some(css_key) = style_key {
             if let Ok(css) = read_module_code(&ctx, css_key) {
                 html = format!("<style>{css}</style>{html}");
@@ -882,7 +886,14 @@ impl OrbRouter {
         build_text_response(lua, &body_msg, 500, "text/plain; charset=utf-8")
     }
 
-    fn try_serve_static(&self, lua: &Lua, decoded_path: &str) -> LuaResult<Option<Value>> {
+    fn try_serve_static(
+        &self,
+        lua: &Lua,
+        req: &Table,
+        method: &str,
+        raw_path: &str,
+        decoded_path: &str,
+    ) -> LuaResult<Option<Value>> {
         let (mounts, ctx) = {
             let st = self
                 .state
@@ -894,6 +905,27 @@ impl OrbRouter {
                 .map(|m| (m.prefix.clone(), m.dir.clone()))
                 .collect();
             (list, st.ctx.clone())
+        };
+
+        let if_none_match = extract_request_header(req, "if-none-match");
+        let is_watch = crate::watch::watch_boot_id() > 0;
+        let has_query_v = req
+            .get::<Table>("query")
+            .ok()
+            .and_then(|q| q.get::<String>("v").ok())
+            .map(|v| !v.is_empty())
+            .unwrap_or(false);
+        let is_versioned = has_query_v
+            || raw_path
+                .split_once('?')
+                .map(|(_, q)| q.split('&').any(|p| p.starts_with("v=")))
+                .unwrap_or(false);
+        let cache_control = if is_watch {
+            "no-cache"
+        } else if is_versioned {
+            "public, max-age=31536000, immutable"
+        } else {
+            "public, max-age=3600"
         };
 
         for (prefix, dir) in mounts {
@@ -910,15 +942,29 @@ impl OrbRouter {
                 continue;
             }
 
-            let norm_dir = dir.trim_start_matches("./").trim_end_matches('/').replace('\\', "/");
+            let norm_dir = dir
+                .trim_start_matches("./")
+                .trim_end_matches('/')
+                .replace('\\', "/");
             let asset_rel = format!("{norm_dir}/{rel}");
 
             // 1. Embedded bundle first (binary-safe)
             if let Some(ref embedded) = ctx.embedded_files {
                 let key = format!("__embed__/{asset_rel}");
                 if let Some(bytes) = embedded.get(&key).or_else(|| embedded.get(&asset_rel)) {
+                    let cache_key = format!("embed:{asset_rel}");
+                    let (etag, _) =
+                        crate::runtime::cache::cached_asset_etag(&cache_key, None, bytes);
                     let mime = guess_mime(rel);
-                    return Ok(Some(build_bytes_response(lua, bytes, 200, mime)?));
+                    return Ok(Some(build_cached_static_response(
+                        lua,
+                        bytes,
+                        mime,
+                        &etag,
+                        cache_control,
+                        if_none_match.as_deref(),
+                        method == "HEAD",
+                    )?));
                 }
             }
 
@@ -926,8 +972,22 @@ impl OrbRouter {
             let full_path = ctx.project_dir.join(&asset_rel);
             if full_path.is_file() {
                 if let Ok(bytes) = std::fs::read(&full_path) {
+                    let mtime = std::fs::metadata(&full_path)
+                        .ok()
+                        .and_then(|m| m.modified().ok());
+                    let cache_key = format!("fs:{}", full_path.to_string_lossy());
+                    let (etag, _) =
+                        crate::runtime::cache::cached_asset_etag(&cache_key, mtime, &bytes);
                     let mime = guess_mime(rel);
-                    return Ok(Some(build_bytes_response(lua, &bytes, 200, mime)?));
+                    return Ok(Some(build_cached_static_response(
+                        lua,
+                        &bytes,
+                        mime,
+                        &etag,
+                        cache_control,
+                        if_none_match.as_deref(),
+                        method == "HEAD",
+                    )?));
                 }
             }
         }
@@ -990,6 +1050,7 @@ impl UserData for OrbRouter {
             "static",
             |_, (ud, prefix, dir): (AnyUserData, String, String)| {
                 let router = ud.borrow::<OrbRouter>()?.clone();
+                crate::runtime::cache::register_static_mount(&prefix, &dir);
                 let mut st = router
                     .state
                     .lock()
@@ -1096,6 +1157,7 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     let prefix = tbl
                         .get::<String>("static_prefix")
                         .unwrap_or_else(|_| "/assets".to_string());
+                    crate::runtime::cache::register_static_mount(&prefix, &static_dir);
                     let mut st = router
                         .state
                         .lock()
@@ -1906,6 +1968,56 @@ fn build_redirect_response(lua: &Lua, location: &str, status: u16) -> LuaResult<
     Ok(Value::Table(resp))
 }
 
+fn extract_request_header(req: &Table, lower_name: &str) -> Option<String> {
+    let hdrs = req.get::<Table>("headers").ok()?;
+    for pair in hdrs.pairs::<String, String>().flatten() {
+        if pair.0.to_ascii_lowercase() == lower_name {
+            return Some(pair.1);
+        }
+    }
+    None
+}
+
+fn build_cached_static_response(
+    lua: &Lua,
+    body: &[u8],
+    content_type: &str,
+    etag: &str,
+    cache_control: &str,
+    if_none_match: Option<&str>,
+    is_head: bool,
+) -> LuaResult<Value> {
+    if let Some(inm) = if_none_match {
+        if crate::runtime::cache::etag_matches(inm, etag) {
+            let resp = lua.create_table()?;
+            resp.set("__orb_response", true)?;
+            resp.set("status", 304u16)?;
+            let hdrs = lua.create_table()?;
+            hdrs.set("ETag", etag)?;
+            hdrs.set("Cache-Control", cache_control)?;
+            resp.set("headers", hdrs)?;
+            resp.set("body", "")?;
+            return Ok(Value::Table(resp));
+        }
+    }
+
+    let resp = lua.create_table()?;
+    resp.set("__orb_response", true)?;
+    resp.set("status", 200u16)?;
+    let hdrs = lua.create_table()?;
+    hdrs.set("Content-Type", content_type)?;
+    hdrs.set("ETag", etag)?;
+    hdrs.set("Cache-Control", cache_control)?;
+    resp.set("headers", hdrs)?;
+    if is_head {
+        resp.set("body", "")?;
+    } else {
+        resp.set("body", lua.create_string(body)?)?;
+    }
+    Ok(Value::Table(resp))
+}
+
+#[allow(dead_code)]
 fn build_bytes_response(lua: &Lua, body: &[u8], status: u16, content_type: &str) -> LuaResult<Value> {
     let resp = lua.create_table()?;
     resp.set("__orb_response", true)?;

@@ -27,6 +27,7 @@ nav = [
         { "Overview" = "stdlib/overview.md" },
         { "ob:http (Serve & Fetch)" = "stdlib/http.md" },
         { "ob:db & Migrations" = "stdlib/db.md" },
+        { "ob:cache & HTTP Caching" = "stdlib/cache.md" },
         { "ob:fs, ob:path, ob:env & ob:process" = "stdlib/fs-and-env.md" },
         { "ob:sqlite, ob:json & ob:crypto" = "stdlib/data.md" },
         { "ob:embed & ob:html" = "stdlib/embed-and-html.md" },

@@ -54,6 +54,7 @@ pub fn load_builtin_module(lua: &Lua, name: &str, ctx: &RuntimeContext) -> LuaRe
         "ob:path" => build_path_module(lua)?,
         "ob:process" => build_process_module(lua, ctx.clone())?,
         "ob:config" => build_config_module(lua, ctx.clone())?,
+        "ob:cache" => crate::runtime::cache::build_cache_module(lua)?,
         _ => return Ok(None),
     };
     Ok(Some(module))
@@ -932,44 +933,31 @@ pub fn build_html_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
             Ok(Value::Table(node))
         })?,
     )?;
+    let ctx_inline = ctx.clone();
     t.set(
         "render_template",
-        lua.create_function(|lua, (raw_tpl, data): (String, Option<Table>)| {
-            render_html_template(lua, &raw_tpl, data, "@inline_template")
+        lua.create_function(move |lua, (raw_tpl, data): (String, Option<Table>)| {
+            let compiled =
+                crate::runtime::cache::get_or_compile_inline_template(&raw_tpl, "@inline_template")?;
+            render_compiled_template(lua, &compiled, data, "@inline_template", Some(&ctx_inline))
         })?,
     )?;
 
-    let embedded = ctx.embedded_files.clone();
-    let project_dir = ctx.project_dir.clone();
+    let ctx_tpl = ctx.clone();
     t.set(
         "template",
         lua.create_function(move |lua, (rel_path, data): (String, Option<Table>)| {
-            let norm = rel_path.trim_start_matches("./").replace('\\', "/");
-            let tpl_src = if let Some(ref map) = embedded {
-                let candidates = [
-                    norm.clone(),
-                    format!("src/{norm}"),
-                    format!("__embed__/{norm}"),
-                ];
-                let mut found = None;
-                for c in &candidates {
-                    if let Some(bytes) = map.get(c) {
-                        found = Some(String::from_utf8_lossy(bytes).to_string());
-                        break;
-                    }
-                }
-                found.ok_or_else(|| {
-                    mlua::Error::RuntimeError(format!("html.template('{rel_path}') not found in bundle"))
-                })?
-            } else {
-                let p1 = project_dir.join(&norm);
-                let p2 = project_dir.join("src").join(&norm);
-                let target = if p1.is_file() { p1 } else { p2 };
-                std::fs::read_to_string(&target).map_err(|e| {
-                    mlua::Error::RuntimeError(format!("html.template('{rel_path}'): {e}"))
-                })?
-            };
-            render_html_template(lua, &tpl_src, data, &format!("@{norm}"))
+            let (compiled, chunk_name) =
+                crate::runtime::cache::get_or_compile_template_file(&ctx_tpl, &rel_path)?;
+            render_compiled_template(lua, &compiled, data, &chunk_name, Some(&ctx_tpl))
+        })?,
+    )?;
+
+    let ctx_asset = ctx.clone();
+    t.set(
+        "asset",
+        lua.create_function(move |_, path: String| {
+            Ok(crate::runtime::cache::resolve_asset_url(&ctx_asset, &path))
         })?,
     )?;
     t.set(
@@ -1148,19 +1136,38 @@ pub fn escape_html(input: &str) -> String {
     out
 }
 
+#[allow(dead_code)]
 pub fn render_html_template(
     lua: &Lua,
     template_src: &str,
     data: Option<Table>,
     chunk_name: &str,
 ) -> LuaResult<String> {
-    let compiled = crate::template::compile_template(template_src)
-        .map_err(|e| mlua::Error::RuntimeError(format!("template '{chunk_name}': {e}")))?;
+    let compiled = crate::runtime::cache::get_or_compile_inline_template(template_src, chunk_name)?;
+    render_compiled_template(lua, &compiled, data, chunk_name, None)
+}
 
+pub fn render_compiled_template(
+    lua: &Lua,
+    compiled: &str,
+    data: Option<Table>,
+    chunk_name: &str,
+    ctx: Option<&RuntimeContext>,
+) -> LuaResult<String> {
     let env = lua.create_table()?;
     let mt = lua.create_table()?;
     mt.set("__index", lua.globals())?;
     env.set_metatable(Some(mt));
+
+    if let Some(runtime_ctx) = ctx {
+        let ctx_asset = runtime_ctx.clone();
+        env.set(
+            "asset",
+            lua.create_function(move |_, path: String| {
+                Ok(crate::runtime::cache::resolve_asset_url(&ctx_asset, &path))
+            })?,
+        )?;
+    }
 
     if let Some(d) = data {
         for pair in d.pairs::<Value, Value>() {
@@ -1209,7 +1216,7 @@ pub fn render_html_template(
         })?,
     )?;
 
-    lua.load(&compiled)
+    lua.load(compiled)
         .set_name(chunk_name)
         .set_environment(env)
         .eval::<String>()

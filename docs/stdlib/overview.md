@@ -6,7 +6,10 @@ All built-in Orbita modules are implemented in **Rust**, compiled directly into 
 
 | Module | Purpose | Required Permission |
 | :--- | :--- | :--- |
-| [`ob:http`](http.md) | HTTP/1.1 server (`serve`) and HTTP client (`fetch`) | `--allow-net` |
+| [`ob:http`](http.md) | HTTP/1.1 & HTTP/2 server (`serve`) and HTTP client (`fetch`) | `--allow-net` |
+| [`ob:router`](../fullstack/meta-framework.md) | Fullstack file-based & fluent router, middlewares, CSRF, sessions, validation | None |
+| [`ob:db`](db.md) | Declarative SQLite ORM/DSL (`table`, `find`, `where`, `join`, `transaction`) | `--allow-read` + `--allow-write` (disk files only) |
+| [`ob:cache`](cache.md) | Thread-safe in-memory KV cache with TTL, LRU eviction, `remember`, and HTTP/template caching | None |
 | [`ob:fs`](fs-and-env.md) | Read, write, list, and inspect files and directories | `--allow-read` / `--allow-write` |
 | [`ob:path`](fs-and-env.md) | Path helpers (`join`, `dirname`, `basename`, `ext`) | None |
 | [`ob:env`](fs-and-env.md) | Environment variables and current working directory (`cwd`) | `--allow-env` / `--allow-read` |
