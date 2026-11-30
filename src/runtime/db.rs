@@ -893,6 +893,50 @@ impl UserData for DeleteBuilder {
 pub fn build_db_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     let t = lua.create_table()?;
     let perms = ctx.permissions.clone();
+    let default_slot: Arc<Mutex<Option<OrbDb>>> = Arc::new(Mutex::new(None));
+
+    // db.default() — singleton compartilhado lido de `config.toml` ([database].path) ou $ORBITA_DB
+    let perms_def = ctx.permissions.clone();
+    let proj_dir_def = ctx.project_dir.clone();
+    let slot_def = default_slot.clone();
+    t.set(
+        "default",
+        lua.create_function(move |lua, ()| {
+            {
+                let guard = slot_def.lock().unwrap();
+                if let Some(ref existing) = *guard {
+                    return lua.create_userdata(existing.clone());
+                }
+            }
+            let cfg = crate::config::AppConfig::load(&proj_dir_def);
+            let target = cfg.database.path;
+            let conn = if target == ":memory:" {
+                Connection::open_in_memory()
+            } else {
+                let p = Path::new(&target);
+                perms_def
+                    .check_read(p)
+                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                perms_def
+                    .check_write(p)
+                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                if let Some(parent) = p.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                Connection::open(p)
+            }
+            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db default('{target}'): {e}")))?;
+
+            let _ = conn.execute_batch("PRAGMA foreign_keys = ON;");
+            let db = OrbDb {
+                conn: Arc::new(Mutex::new(Some(conn))),
+            };
+            *slot_def.lock().unwrap() = Some(db.clone());
+            lua.create_userdata(db)
+        })?,
+    )?;
 
     t.set(
         "connect",
@@ -908,6 +952,11 @@ pub fn build_db_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                 perms
                     .check_write(p)
                     .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                if let Some(parent) = p.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    let _ = std::fs::create_dir_all(parent);
+                }
                 Connection::open(p)
             }
             .map_err(|e| mlua::Error::RuntimeError(format!("ob:db connect('{target}'): {e}")))?;

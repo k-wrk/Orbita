@@ -46,22 +46,13 @@ include = ["public/**"]
     )?;
 
     write_if_missing(
-        &project_dir.join("src/config/database.tyl"),
-        r#"local db_mod = require("ob:db")
-local env = require("ob:env")
-local fs = require("ob:fs")
+        &project_dir.join("config.toml"),
+        r#"[server]
+host = "127.0.0.1"
+port = 3000
 
-local db_path = "storage/app.db"
-local ok, env_db = pcall(env.get, "ORBITA_DB")
-if ok and env_db and env_db ~= "" then
-    db_path = env_db
-end
-
-if db_path ~= ":memory:" then
-    pcall(fs.mkdir, "storage")
-end
-
-return db_mod.connect(db_path)
+[database]
+path = "storage/app.db"
 "#,
         &mut created,
     )?;
@@ -70,20 +61,13 @@ return db_mod.connect(db_path)
         &project_dir.join("src/main.tyl"),
         r#"local http = require("ob:http")
 local router = require("ob:router")
-local env = require("ob:env")
 
 local app = router.new()
     :static("/public", "public")
     :use(router.csrf())
     :mount("/", "src/apps/home/routes")
 
-local port = 3000
-local ok_port, env_port = pcall(env.get, "PORT")
-if ok_port and env_port and tonumber(env_port) then
-    port = tonumber(env_port) :: number
-end
-
-http.serve({ host = "127.0.0.1", port = port }, app:handler())
+http.serve(app:handler())
 "#,
         &mut created,
     )?;

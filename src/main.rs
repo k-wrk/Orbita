@@ -1,6 +1,7 @@
 mod bundler;
 mod cache;
 mod cli;
+mod config;
 mod fetcher;
 mod generator;
 mod js_compiler;

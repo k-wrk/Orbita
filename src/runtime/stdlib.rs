@@ -37,6 +37,7 @@ pub fn load_builtin_module(lua: &Lua, name: &str, ctx: &RuntimeContext) -> LuaRe
         "ob:crypto" => build_crypto_module(lua)?,
         "ob:path" => build_path_module(lua)?,
         "ob:process" => build_process_module(lua, ctx.clone())?,
+        "ob:config" => build_config_module(lua, ctx.clone())?,
         _ => return Ok(None),
     };
     Ok(Some(module))
@@ -332,25 +333,38 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
         })?,
     )?;
 
-    // http.serve(opts, handler)
+    // http.serve(handler) ou http.serve(opts, handler)
     let perms = ctx.permissions.clone();
+    let project_dir = ctx.project_dir.clone();
     t.set(
         "serve",
-        lua.create_async_function(move |lua, (opts, handler): (Value, Function)| {
+        lua.create_async_function(move |lua, (first, second): (Value, Option<Function>)| {
             let perms = perms.clone();
+            let project_dir = project_dir.clone();
             async move {
+                let app_cfg = crate::config::AppConfig::load(&project_dir);
+                let (opts, handler) = match (first, second) {
+                    (Value::Function(h), None) => (Value::Nil, h),
+                    (o, Some(h)) => (o, h),
+                    _ => {
+                        return Err(mlua::Error::RuntimeError(
+                            "http.serve expects (handler) or (opts, handler)".into(),
+                        ));
+                    }
+                };
+
                 let (host, port, max_requests) = match opts {
-                    Value::Integer(p) => ("127.0.0.1".to_string(), p as u16, None),
-                    Value::Number(p) => ("127.0.0.1".to_string(), p as u16, None),
+                    Value::Integer(p) => (app_cfg.server.host, p as u16, None),
+                    Value::Number(p) => (app_cfg.server.host, p as u16, None),
                     Value::Table(tbl) => {
                         let h = tbl
                             .get::<String>("host")
-                            .unwrap_or_else(|_| "127.0.0.1".to_string());
-                        let p = tbl.get::<u16>("port").unwrap_or(3000);
+                            .unwrap_or_else(|_| app_cfg.server.host.clone());
+                        let p = tbl.get::<u16>("port").unwrap_or(app_cfg.server.port);
                         let max = tbl.get::<usize>("max_requests").ok();
                         (h, p, max)
                     }
-                    _ => ("127.0.0.1".to_string(), 3000u16, None),
+                    _ => (app_cfg.server.host, app_cfg.server.port, None),
                 };
 
                 let bind_addr = format!("{host}:{port}");
@@ -1368,6 +1382,52 @@ fn build_process_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
         "exit",
         lua.create_function(|_, code: Option<i32>| -> LuaResult<()> {
             std::process::exit(code.unwrap_or(0));
+        })?,
+    )?;
+
+    Ok(t)
+}
+
+// ============================================================================
+// ob:config (config.toml + ENV)
+// ============================================================================
+
+fn build_config_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
+    let t = lua.create_table()?;
+    let proj = ctx.project_dir.clone();
+
+    t.set(
+        "server",
+        lua.create_function(move |lua, ()| {
+            let cfg = crate::config::AppConfig::load(&proj);
+            let out = lua.create_table()?;
+            out.set("host", cfg.server.host)?;
+            out.set("port", cfg.server.port)?;
+            Ok(out)
+        })?,
+    )?;
+
+    let proj2 = ctx.project_dir.clone();
+    t.set(
+        "database",
+        lua.create_function(move |lua, ()| {
+            let cfg = crate::config::AppConfig::load(&proj2);
+            let out = lua.create_table()?;
+            out.set("path", cfg.database.path)?;
+            Ok(out)
+        })?,
+    )?;
+
+    let proj3 = ctx.project_dir.clone();
+    t.set(
+        "all",
+        lua.create_function(move |lua, ()| {
+            let raw = crate::config::AppConfig::load_raw_toml(&proj3).unwrap_or_default();
+            let val: toml::Value = toml::from_str(&raw)
+                .unwrap_or_else(|_| toml::Value::Table(toml::map::Map::new()));
+            let json_val = serde_json::to_value(val)
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:config: {e}")))?;
+            lua.to_value(&json_val)
         })?,
     )?;
 
