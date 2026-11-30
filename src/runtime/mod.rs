@@ -120,6 +120,7 @@ fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
     let ob_tbl = lua.create_table()?;
     ob_tbl.set("version", env!("CARGO_PKG_VERSION"))?;
     ob_tbl.set("jsx", jsx_fn)?;
+    ob_tbl.set("class", create_class_fn(lua)?)?;
     let args_tbl = lua.create_table()?;
     for (i, a) in ctx.script_args.iter().enumerate() {
         args_tbl.set(i + 1, a.as_str())?;
@@ -258,4 +259,80 @@ fn resolve_module_source(ctx: &RuntimeContext, spec: &str) -> Result<(String, St
         "module '{spec}' not found (checked '{}', 'src/', and '.ob/packages/')",
         ctx.project_dir.display()
     )
+}
+
+/// Construtor nativo `ob.class(base?)`: abstrai `__index`, `setmetatable`, `new(...)` e herança.
+fn create_class_fn(lua: &Lua) -> mlua::Result<mlua::Function> {
+    lua.create_function(|lua, base: Option<mlua::Table>| {
+        let cls = lua.create_table()?;
+        cls.set("__index", cls.clone())?;
+
+        // Método `Cls.new(...)`
+        let cls_for_new = cls.clone();
+        let new_fn = lua.create_function(move |lua, args: mlua::MultiValue| {
+            let instance = lua.create_table()?;
+            instance.set_metatable(Some(cls_for_new.clone()));
+            if let Ok(init_fn) = cls_for_new.get::<mlua::Function>("init") {
+                let mut call_args = vec![Value::Table(instance.clone())];
+                call_args.extend(args.into_vec());
+                init_fn.call::<()>(mlua::MultiValue::from_vec(call_args))?;
+            }
+            Ok(instance)
+        })?;
+        cls.set("new", new_fn.clone())?;
+
+        // Metatable da própria classe: permite chamar `Cls(...)` como atalho para `Cls.new(...)`
+        // e herdar métodos de `base` quando informado (`ob.class(Base)`).
+        let cls_mt = lua.create_table()?;
+        if let Some(base_tbl) = base {
+            cls_mt.set("__index", base_tbl)?;
+        }
+        cls_mt.set(
+            "__call",
+            lua.create_function(move |_, args: mlua::MultiValue| {
+                let mut v = args.into_vec();
+                if !v.is_empty() {
+                    v.remove(0); // descarta o próprio `cls` passado pelo `__call`
+                }
+                new_fn.call::<Value>(mlua::MultiValue::from_vec(v))
+            })?,
+        )?;
+        cls.set_metatable(Some(cls_mt));
+
+        Ok(cls)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn ob_class_supports_init_call_and_inheritance() {
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
+            .unwrap();
+
+        let script = r#"
+            local Animal = ob.class()
+            function Animal:init(name)
+                self.name = name
+            end
+            function Animal:speak()
+                return self.name .. " makes a sound"
+            end
+
+            local Dog = ob.class(Animal)
+            function Dog:bark()
+                return self.name .. ": woof!"
+            end
+
+            local d1 = Dog.new("Rex")
+            local d2 = Dog("Luna")
+            assert(d1:speak() == "Rex makes a sound")
+            assert(d1:bark() == "Rex: woof!")
+            assert(d2:bark() == "Luna: woof!")
+        "#;
+
+        rt.eval_source(script, "@ob_class_test").await.unwrap();
+    }
 }
