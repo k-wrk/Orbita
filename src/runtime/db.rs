@@ -1,0 +1,988 @@
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use mlua::{
+    AnyUserData, Function, Lua, MultiValue, Result as LuaResult, Table, UserData, UserDataMethods,
+    Value,
+};
+use rusqlite::{Connection, types::Value as SqlValue};
+
+use crate::runtime::stdlib::RuntimeContext;
+
+// ============================================================================
+// Column definition builder (Kotlin Exposed style)
+// ============================================================================
+
+#[derive(Debug, Clone)]
+struct ColumnSpec {
+    sql_type: String,
+    primary_key: bool,
+    auto_increment: bool,
+    not_null: bool,
+    unique: bool,
+    default_sql: Option<String>,
+    references: Option<(String, String)>,
+}
+
+impl ColumnSpec {
+    fn new(sql_type: &str) -> Self {
+        Self {
+            sql_type: sql_type.to_string(),
+            primary_key: false,
+            auto_increment: false,
+            not_null: false,
+            unique: false,
+            default_sql: None,
+            references: None,
+        }
+    }
+
+    fn to_ddl(&self, name: &str) -> String {
+        let mut parts = vec![name.to_string(), self.sql_type.clone()];
+        if self.primary_key {
+            parts.push("PRIMARY KEY".to_string());
+        }
+        if self.auto_increment {
+            parts.push("AUTOINCREMENT".to_string());
+        }
+        if self.not_null {
+            parts.push("NOT NULL".to_string());
+        }
+        if self.unique {
+            parts.push("UNIQUE".to_string());
+        }
+        if let Some(ref def) = self.default_sql {
+            parts.push(format!("DEFAULT {def}"));
+        }
+        if let Some((ref r_tbl, ref r_col)) = self.references {
+            parts.push(format!("REFERENCES {r_tbl}({r_col})"));
+        }
+        parts.join(" ")
+    }
+}
+
+#[derive(Clone)]
+struct ColumnBuilder {
+    spec: Arc<Mutex<ColumnSpec>>,
+}
+
+impl ColumnBuilder {
+    fn new(sql_type: &str) -> Self {
+        Self {
+            spec: Arc::new(Mutex::new(ColumnSpec::new(sql_type))),
+        }
+    }
+
+    fn snapshot(&self) -> ColumnSpec {
+        self.spec.lock().unwrap().clone()
+    }
+}
+
+impl UserData for ColumnBuilder {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_function("primary_key", |_, ud: AnyUserData| {
+            ud.borrow::<ColumnBuilder>()?.spec.lock().unwrap().primary_key = true;
+            Ok(ud)
+        });
+        methods.add_function("auto_increment", |_, ud: AnyUserData| {
+            ud.borrow::<ColumnBuilder>()?
+                .spec
+                .lock()
+                .unwrap()
+                .auto_increment = true;
+            Ok(ud)
+        });
+        methods.add_function("not_null", |_, ud: AnyUserData| {
+            ud.borrow::<ColumnBuilder>()?.spec.lock().unwrap().not_null = true;
+            Ok(ud)
+        });
+        methods.add_function("unique", |_, ud: AnyUserData| {
+            ud.borrow::<ColumnBuilder>()?.spec.lock().unwrap().unique = true;
+            Ok(ud)
+        });
+        methods.add_function("default_now", |_, ud: AnyUserData| {
+            ud.borrow::<ColumnBuilder>()?
+                .spec
+                .lock()
+                .unwrap()
+                .default_sql = Some("(datetime('now'))".to_string());
+            Ok(ud)
+        });
+        methods.add_function("default", |_, (ud, val): (AnyUserData, Value)| {
+            let sql = match val {
+                Value::Integer(n) => n.to_string(),
+                Value::Number(f) => f.to_string(),
+                Value::Boolean(b) => if b { "1" } else { "0" }.to_string(),
+                Value::String(s) => {
+                    let escaped = s.to_str()?.replace('\'', "''");
+                    format!("'{escaped}'")
+                }
+                Value::Nil => "NULL".to_string(),
+                other => format!("'{other:?}'"),
+            };
+            ud.borrow::<ColumnBuilder>()?
+                .spec
+                .lock()
+                .unwrap()
+                .default_sql = Some(sql);
+            Ok(ud)
+        });
+        methods.add_function(
+            "references",
+            |_, (ud, table, col): (AnyUserData, String, String)| {
+                validate_ident(&table)?;
+                validate_ident(&col)?;
+                ud.borrow::<ColumnBuilder>()?
+                    .spec
+                    .lock()
+                    .unwrap()
+                    .references = Some((table, col));
+                Ok(ud)
+            },
+        );
+    }
+}
+
+// ============================================================================
+// Database connection (OrbDb)
+// ============================================================================
+
+#[derive(Clone)]
+struct OrbDb {
+    conn: Arc<Mutex<Option<Connection>>>,
+}
+
+impl OrbDb {
+    fn exec_sql(&self, sql: &str, params: &[SqlValue]) -> LuaResult<usize> {
+        let guard = self
+            .conn
+            .lock()
+            .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
+        let conn = guard
+            .as_ref()
+            .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+        conn.execute(sql, rusqlite::params_from_iter(params.iter()))
+            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})")))
+    }
+
+    fn last_insert_rowid(&self) -> LuaResult<i64> {
+        let guard = self
+            .conn
+            .lock()
+            .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
+        let conn = guard
+            .as_ref()
+            .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    fn query_rows(&self, lua: &Lua, sql: &str, params: &[SqlValue]) -> LuaResult<Table> {
+        let guard = self
+            .conn
+            .lock()
+            .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
+        let conn = guard
+            .as_ref()
+            .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+
+        let mut stmt = conn
+            .prepare(sql)
+            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db prepare: {e} (SQL: {sql})")))?;
+        let col_names: Vec<String> = stmt.column_names().iter().map(|s| (*s).to_string()).collect();
+
+        let mut rows = stmt
+            .query(rusqlite::params_from_iter(params.iter()))
+            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db query: {e}")))?;
+
+        let result = lua.create_table()?;
+        let mut idx = 1usize;
+        while let Some(row) = rows
+            .next()
+            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db row: {e}")))?
+        {
+            let row_tbl = lua.create_table()?;
+            for (i, col_name) in col_names.iter().enumerate() {
+                let val = row
+                    .get_ref(i)
+                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                let lua_val = match val {
+                    rusqlite::types::ValueRef::Null => Value::Nil,
+                    rusqlite::types::ValueRef::Integer(n) => {
+                        if let Ok(i32_val) = i32::try_from(n) {
+                            Value::Integer(i32_val)
+                        } else {
+                            Value::Number(n as f64)
+                        }
+                    }
+                    rusqlite::types::ValueRef::Real(f) => Value::Number(f),
+                    rusqlite::types::ValueRef::Text(b) => Value::String(lua.create_string(b)?),
+                    rusqlite::types::ValueRef::Blob(b) => Value::String(lua.create_string(b)?),
+                };
+                row_tbl.set(col_name.as_str(), lua_val)?;
+            }
+            result.set(idx, row_tbl)?;
+            idx += 1;
+        }
+        Ok(result)
+    }
+}
+
+impl UserData for OrbDb {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        // db:table("tasks", { id = db_mod.integer():primary_key(), ... })
+        methods.add_method("table", |lua, this, (name, cols_tbl): (String, Table)| {
+            validate_ident(&name)?;
+            let mut cols: Vec<(String, ColumnSpec)> = Vec::new();
+            let mut pk_col = "id".to_string();
+
+            for pair in cols_tbl.pairs::<String, AnyUserData>() {
+                let (col_name, ud) = pair?;
+                validate_ident(&col_name)?;
+                let spec = ud.borrow::<ColumnBuilder>()?.snapshot();
+                if spec.primary_key {
+                    pk_col = col_name.clone();
+                }
+                cols.push((col_name, spec));
+            }
+            // Ordena PK primeiro, depois alfabeticamente para DDL determinístico
+            cols.sort_by(|a, b| {
+                b.1.primary_key
+                    .cmp(&a.1.primary_key)
+                    .then_with(|| a.0.cmp(&b.0))
+            });
+
+            lua.create_userdata(OrbTable {
+                db: this.clone(),
+                name,
+                pk_col,
+                columns: Arc::new(cols),
+            })
+        });
+
+        // db:create_tables(Users, Tasks, ...) — estilo Exposed SchemaUtils.create(...)
+        methods.add_method("create_tables", |_, this, args: MultiValue| {
+            for val in args {
+                if let Value::UserData(ud) = val {
+                    let tbl = ud.borrow::<OrbTable>()?;
+                    let ddl = tbl.build_create_sql();
+                    this.exec_sql(&ddl, &[])?;
+                }
+            }
+            Ok(())
+        });
+
+        // db:transaction(function() ... end)
+        methods.add_method("transaction", |_, this, func: Function| {
+            this.exec_sql("BEGIN TRANSACTION", &[])?;
+            match func.call::<Value>(()) {
+                Ok(val) => {
+                    this.exec_sql("COMMIT", &[])?;
+                    Ok(val)
+                }
+                Err(err) => {
+                    let _ = this.exec_sql("ROLLBACK", &[]);
+                    Err(err)
+                }
+            }
+        });
+
+        // Raw SQL escape hatches
+        methods.add_method("exec", |_, this, (sql, params): (String, Option<Table>)| {
+            let p = lua_table_to_sql_params(params)?;
+            this.exec_sql(&sql, &p)
+        });
+
+        methods.add_method("query", |lua, this, (sql, params): (String, Option<Table>)| {
+            let p = lua_table_to_sql_params(params)?;
+            this.query_rows(lua, &sql, &p)
+        });
+
+        methods.add_method(
+            "query_one",
+            |lua, this, (sql, params): (String, Option<Table>)| {
+                let p = lua_table_to_sql_params(params)?;
+                let rows = this.query_rows(lua, &sql, &p)?;
+                if rows.raw_len() == 0 {
+                    Ok(Value::Nil)
+                } else {
+                    rows.raw_get::<Value>(1)
+                }
+            },
+        );
+
+        methods.add_method("close", |_, this, ()| {
+            let mut guard = this
+                .conn
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
+            *guard = None;
+            Ok(())
+        });
+    }
+}
+
+// ============================================================================
+// Table (DAO + DSL entrypoints)
+// ============================================================================
+
+#[derive(Clone)]
+struct OrbTable {
+    db: OrbDb,
+    name: String,
+    pk_col: String,
+    columns: Arc<Vec<(String, ColumnSpec)>>,
+}
+
+impl OrbTable {
+    fn build_create_sql(&self) -> String {
+        let col_defs: Vec<String> = self
+            .columns
+            .iter()
+            .map(|(name, spec)| spec.to_ddl(name))
+            .collect();
+        format!(
+            "CREATE TABLE IF NOT EXISTS {} (\n  {}\n)",
+            self.name,
+            col_defs.join(",\n  ")
+        )
+    }
+
+    fn insert_row(&self, row: Table) -> LuaResult<i64> {
+        let mut cols = Vec::new();
+        let mut placeholders = Vec::new();
+        let mut params = Vec::new();
+
+        for pair in row.pairs::<String, Value>() {
+            let (k, v) = pair?;
+            validate_ident(&k)?;
+            cols.push(k);
+            placeholders.push("?");
+            params.push(lua_val_to_sql(v)?);
+        }
+
+        if cols.is_empty() {
+            return Err(mlua::Error::RuntimeError(
+                "ob:db insert requires at least one column".into(),
+            ));
+        }
+
+        let sql = format!(
+            "INSERT INTO {} ({}) VALUES ({})",
+            self.name,
+            cols.join(", "),
+            placeholders.join(", ")
+        );
+        self.db.exec_sql(&sql, &params)?;
+        self.db.last_insert_rowid()
+    }
+}
+
+impl UserData for OrbTable {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("create_sql", |_, this, ()| Ok(this.build_create_sql()));
+
+        methods.add_method("create_table", |_, this, ()| {
+            let ddl = this.build_create_sql();
+            this.db.exec_sql(&ddl, &[])?;
+            Ok(())
+        });
+
+        // DAO: Tasks:insert({ title = "..." }) -> id
+        methods.add_method("insert", |_, this, row: Table| {
+            let id = this.insert_row(row)?;
+            Ok(id)
+        });
+
+        // DAO: Tasks:create({ title = "..." }) -> row criada
+        methods.add_method("create", |lua, this, row: Table| {
+            let id = this.insert_row(row)?;
+            let sql = format!("SELECT * FROM {} WHERE {} = ? LIMIT 1", this.name, this.pk_col);
+            let rows = this.db.query_rows(lua, &sql, &[SqlValue::Integer(id)])?;
+            if rows.raw_len() == 0 {
+                Ok(Value::Nil)
+            } else {
+                rows.raw_get::<Value>(1)
+            }
+        });
+
+        // DAO: Tasks:find(id) -> row | nil
+        methods.add_method("find", |lua, this, id: Value| {
+            let sql = format!("SELECT * FROM {} WHERE {} = ? LIMIT 1", this.name, this.pk_col);
+            let rows = this.db.query_rows(lua, &sql, &[lua_val_to_sql(id)?])?;
+            if rows.raw_len() == 0 {
+                Ok(Value::Nil)
+            } else {
+                rows.raw_get::<Value>(1)
+            }
+        });
+
+        // DAO: Tasks:find_by({ email = "..." }) -> row | nil
+        methods.add_method("find_by", |lua, this, filters: Table| {
+            let (where_sql, params) = build_where_from_table(&filters)?;
+            let sql = if where_sql.is_empty() {
+                format!("SELECT * FROM {} LIMIT 1", this.name)
+            } else {
+                format!("SELECT * FROM {} WHERE {where_sql} LIMIT 1", this.name)
+            };
+            let rows = this.db.query_rows(lua, &sql, &params)?;
+            if rows.raw_len() == 0 {
+                Ok(Value::Nil)
+            } else {
+                rows.raw_get::<Value>(1)
+            }
+        });
+
+        // DAO: Tasks:all() -> { row, ... }
+        methods.add_method("all", |lua, this, ()| {
+            let sql = format!("SELECT * FROM {}", this.name);
+            this.db.query_rows(lua, &sql, &[])
+        });
+
+        // DAO: Tasks:count({ done = 0 }?) -> number
+        methods.add_method("count", |lua, this, filters: Option<Table>| {
+            let (where_sql, params) = match filters {
+                Some(f) => build_where_from_table(&f)?,
+                None => (String::new(), Vec::new()),
+            };
+            let sql = if where_sql.is_empty() {
+                format!("SELECT COUNT(*) as total FROM {}", this.name)
+            } else {
+                format!("SELECT COUNT(*) as total FROM {} WHERE {where_sql}", this.name)
+            };
+            let rows = this.db.query_rows(lua, &sql, &params)?;
+            if rows.raw_len() == 0 {
+                return Ok(0i64);
+            }
+            let first: Table = rows.raw_get(1)?;
+            Ok(first.get::<i64>("total").unwrap_or(0))
+        });
+
+        // DSL: Tasks:select({ "id", "title" }?) -> QueryBuilder
+        methods.add_method("select", |lua, this, cols: Option<Table>| {
+            let mut col_list = Vec::new();
+            if let Some(tbl) = cols {
+                let len = tbl.raw_len();
+                for i in 1..=len {
+                    let c: String = tbl.raw_get(i)?;
+                    validate_ident(&c)?;
+                    col_list.push(c);
+                }
+            }
+            lua.create_userdata(QueryBuilder {
+                state: Arc::new(Mutex::new(QueryState {
+                    db: this.db.clone(),
+                    table: this.name.clone(),
+                    columns: col_list,
+                    wheres: Vec::new(),
+                    params: Vec::new(),
+                    order_by: Vec::new(),
+                    limit: None,
+                    offset: None,
+                })),
+            })
+        });
+
+        // DSL: Tasks:update({ done = 1 }) -> UpdateBuilder
+        methods.add_method("update", |lua, this, values: Table| {
+            let mut sets = Vec::new();
+            let mut set_params = Vec::new();
+            for pair in values.pairs::<String, Value>() {
+                let (k, v) = pair?;
+                validate_ident(&k)?;
+                sets.push(format!("{k} = ?"));
+                set_params.push(lua_val_to_sql(v)?);
+            }
+            if sets.is_empty() {
+                return Err(mlua::Error::RuntimeError(
+                    "ob:db update requires at least one column".into(),
+                ));
+            }
+            lua.create_userdata(UpdateBuilder {
+                state: Arc::new(Mutex::new(UpdateState {
+                    db: this.db.clone(),
+                    table: this.name.clone(),
+                    sets,
+                    set_params,
+                    wheres: Vec::new(),
+                    where_params: Vec::new(),
+                })),
+            })
+        });
+
+        // DSL: Tasks:delete() -> DeleteBuilder
+        methods.add_method("delete", |lua, this, ()| {
+            lua.create_userdata(DeleteBuilder {
+                state: Arc::new(Mutex::new(DeleteState {
+                    db: this.db.clone(),
+                    table: this.name.clone(),
+                    wheres: Vec::new(),
+                    where_params: Vec::new(),
+                })),
+            })
+        });
+    }
+}
+
+// ============================================================================
+// Fluent QueryBuilder / UpdateBuilder / DeleteBuilder
+// ============================================================================
+
+struct QueryState {
+    db: OrbDb,
+    table: String,
+    columns: Vec<String>,
+    wheres: Vec<String>,
+    params: Vec<SqlValue>,
+    order_by: Vec<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+}
+
+#[derive(Clone)]
+struct QueryBuilder {
+    state: Arc<Mutex<QueryState>>,
+}
+
+impl QueryBuilder {
+    fn build_select_sql(&self, force_limit: Option<usize>) -> (String, Vec<SqlValue>) {
+        let st = self.state.lock().unwrap();
+        let cols = if st.columns.is_empty() {
+            "*".to_string()
+        } else {
+            st.columns.join(", ")
+        };
+        let mut sql = format!("SELECT {cols} FROM {}", st.table);
+        if !st.wheres.is_empty() {
+            sql.push_str(" WHERE ");
+            sql.push_str(&st.wheres.join(" AND "));
+        }
+        if !st.order_by.is_empty() {
+            sql.push_str(" ORDER BY ");
+            sql.push_str(&st.order_by.join(", "));
+        }
+        if let Some(lim) = force_limit.or(st.limit) {
+            sql.push_str(&format!(" LIMIT {lim}"));
+        }
+        if let Some(off) = st.offset {
+            sql.push_str(&format!(" OFFSET {off}"));
+        }
+        (sql, st.params.clone())
+    }
+}
+
+impl UserData for QueryBuilder {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        // :where({ done = 0 }) ou :where("id", ">", 5)
+        methods.add_function(
+            "where",
+            |_, (ud, first, op, val): (AnyUserData, Value, Option<String>, Option<Value>)| {
+                let qb = ud.borrow::<QueryBuilder>()?;
+                let mut st = qb.state.lock().unwrap();
+                match first {
+                    Value::Table(tbl) => {
+                        for pair in tbl.pairs::<String, Value>() {
+                            let (k, v) = pair?;
+                            validate_ident(&k)?;
+                            if matches!(v, Value::Nil) {
+                                st.wheres.push(format!("{k} IS NULL"));
+                            } else {
+                                st.wheres.push(format!("{k} = ?"));
+                                st.params.push(lua_val_to_sql(v)?);
+                            }
+                        }
+                    }
+                    Value::String(col_s) => {
+                        let col = col_s.to_str()?.to_string();
+                        validate_ident(&col)?;
+                        let operator = op.unwrap_or_else(|| "=".to_string());
+                        validate_op(&operator)?;
+                        let v = val.unwrap_or(Value::Nil);
+                        st.wheres.push(format!("{col} {operator} ?"));
+                        st.params.push(lua_val_to_sql(v)?);
+                    }
+                    _ => {
+                        return Err(mlua::Error::RuntimeError(
+                            "where() expects a table or (column, op, value)".into(),
+                        ));
+                    }
+                }
+                drop(st);
+                drop(qb);
+                Ok(ud)
+            },
+        );
+
+        // :where_like("title", "%orb%")
+        methods.add_function(
+            "where_like",
+            |_, (ud, col, pattern): (AnyUserData, String, String)| {
+                validate_ident(&col)?;
+                {
+                    let qb = ud.borrow::<QueryBuilder>()?;
+                    let mut st = qb.state.lock().unwrap();
+                    st.wheres.push(format!("{col} LIKE ?"));
+                    st.params.push(SqlValue::Text(pattern));
+                }
+                Ok(ud)
+            },
+        );
+
+        // :where_or_like({ "title", "description" }, "%orb%")
+        methods.add_function(
+            "where_or_like",
+            |_, (ud, cols, pattern): (AnyUserData, Table, String)| {
+                let mut clauses = Vec::new();
+                let mut new_params = Vec::new();
+                let len = cols.raw_len();
+                for i in 1..=len {
+                    let c: String = cols.raw_get(i)?;
+                    validate_ident(&c)?;
+                    clauses.push(format!("{c} LIKE ?"));
+                    new_params.push(SqlValue::Text(pattern.clone()));
+                }
+                if !clauses.is_empty() {
+                    let qb = ud.borrow::<QueryBuilder>()?;
+                    let mut st = qb.state.lock().unwrap();
+                    st.wheres.push(format!("({})", clauses.join(" OR ")));
+                    st.params.extend(new_params);
+                }
+                Ok(ud)
+            },
+        );
+
+        // :order_by("id", "desc")
+        methods.add_function(
+            "order_by",
+            |_, (ud, col, dir): (AnyUserData, String, Option<String>)| {
+                validate_ident(&col)?;
+                let d = dir
+                    .unwrap_or_else(|| "asc".to_string())
+                    .to_ascii_uppercase();
+                if d != "ASC" && d != "DESC" {
+                    return Err(mlua::Error::RuntimeError(format!(
+                        "order_by direction must be 'asc' or 'desc', got '{d}'"
+                    )));
+                }
+                {
+                    let qb = ud.borrow::<QueryBuilder>()?;
+                    qb.state.lock().unwrap().order_by.push(format!("{col} {d}"));
+                }
+                Ok(ud)
+            },
+        );
+
+        methods.add_function("limit", |_, (ud, n): (AnyUserData, usize)| {
+            ud.borrow::<QueryBuilder>()?.state.lock().unwrap().limit = Some(n);
+            Ok(ud)
+        });
+
+        methods.add_function("offset", |_, (ud, n): (AnyUserData, usize)| {
+            ud.borrow::<QueryBuilder>()?.state.lock().unwrap().offset = Some(n);
+            Ok(ud)
+        });
+
+        methods.add_method("all", |lua, this, ()| {
+            let (sql, params) = this.build_select_sql(None);
+            let db = this.state.lock().unwrap().db.clone();
+            db.query_rows(lua, &sql, &params)
+        });
+
+        methods.add_method("first", |lua, this, ()| {
+            let (sql, params) = this.build_select_sql(Some(1));
+            let db = this.state.lock().unwrap().db.clone();
+            let rows = db.query_rows(lua, &sql, &params)?;
+            if rows.raw_len() == 0 {
+                Ok(Value::Nil)
+            } else {
+                rows.raw_get::<Value>(1)
+            }
+        });
+
+        methods.add_method("count", |lua, this, ()| {
+            let (sql, params, db) = {
+                let st = this.state.lock().unwrap();
+                let mut s = format!("SELECT COUNT(*) as total FROM {}", st.table);
+                if !st.wheres.is_empty() {
+                    s.push_str(" WHERE ");
+                    s.push_str(&st.wheres.join(" AND "));
+                }
+                (s, st.params.clone(), st.db.clone())
+            };
+            let rows = db.query_rows(lua, &sql, &params)?;
+            if rows.raw_len() == 0 {
+                return Ok(0i64);
+            }
+            let first: Table = rows.raw_get(1)?;
+            Ok(first.get::<i64>("total").unwrap_or(0))
+        });
+    }
+}
+
+struct UpdateState {
+    db: OrbDb,
+    table: String,
+    sets: Vec<String>,
+    set_params: Vec<SqlValue>,
+    wheres: Vec<String>,
+    where_params: Vec<SqlValue>,
+}
+
+#[derive(Clone)]
+struct UpdateBuilder {
+    state: Arc<Mutex<UpdateState>>,
+}
+
+impl UserData for UpdateBuilder {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_function("where", |_, (ud, filters): (AnyUserData, Table)| {
+            let (clause, params) = build_where_from_table(&filters)?;
+            if !clause.is_empty() {
+                let ub = ud.borrow::<UpdateBuilder>()?;
+                let mut st = ub.state.lock().unwrap();
+                st.wheres.push(clause);
+                st.where_params.extend(params);
+            }
+            Ok(ud)
+        });
+
+        methods.add_method("exec", |_, this, ()| {
+            let st = this.state.lock().unwrap();
+            let mut sql = format!("UPDATE {} SET {}", st.table, st.sets.join(", "));
+            if !st.wheres.is_empty() {
+                sql.push_str(" WHERE ");
+                sql.push_str(&st.wheres.join(" AND "));
+            }
+            let mut all_params = st.set_params.clone();
+            all_params.extend(st.where_params.clone());
+            st.db.exec_sql(&sql, &all_params)
+        });
+    }
+}
+
+struct DeleteState {
+    db: OrbDb,
+    table: String,
+    wheres: Vec<String>,
+    where_params: Vec<SqlValue>,
+}
+
+#[derive(Clone)]
+struct DeleteBuilder {
+    state: Arc<Mutex<DeleteState>>,
+}
+
+impl UserData for DeleteBuilder {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_function("where", |_, (ud, filters): (AnyUserData, Table)| {
+            let (clause, params) = build_where_from_table(&filters)?;
+            if !clause.is_empty() {
+                let db_b = ud.borrow::<DeleteBuilder>()?;
+                let mut st = db_b.state.lock().unwrap();
+                st.wheres.push(clause);
+                st.where_params.extend(params);
+            }
+            Ok(ud)
+        });
+
+        methods.add_method("exec", |_, this, ()| {
+            let st = this.state.lock().unwrap();
+            let mut sql = format!("DELETE FROM {}", st.table);
+            if !st.wheres.is_empty() {
+                sql.push_str(" WHERE ");
+                sql.push_str(&st.wheres.join(" AND "));
+            }
+            st.db.exec_sql(&sql, &st.where_params)
+        });
+    }
+}
+
+// ============================================================================
+// Module entrypoint: `require("ob:db")`
+// ============================================================================
+
+pub fn build_db_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
+    let t = lua.create_table()?;
+    let perms = ctx.permissions.clone();
+
+    t.set(
+        "connect",
+        lua.create_function(move |lua, path: Option<String>| {
+            let target = path.unwrap_or_else(|| ":memory:".to_string());
+            let conn = if target == ":memory:" {
+                Connection::open_in_memory()
+            } else {
+                let p = Path::new(&target);
+                perms
+                    .check_read(p)
+                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                perms
+                    .check_write(p)
+                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                Connection::open(p)
+            }
+            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db connect('{target}'): {e}")))?;
+
+            let _ = conn.execute_batch("PRAGMA foreign_keys = ON;");
+            lua.create_userdata(OrbDb {
+                conn: Arc::new(Mutex::new(Some(conn))),
+            })
+        })?,
+    )?;
+
+    // Column type constructors (Kotlin Exposed style)
+    for (fn_name, sql_type) in [
+        ("integer", "INTEGER"),
+        ("text", "TEXT"),
+        ("real", "REAL"),
+        ("boolean", "INTEGER"),
+        ("datetime", "TEXT"),
+        ("blob", "BLOB"),
+    ] {
+        t.set(
+            fn_name,
+            lua.create_function(move |lua, ()| lua.create_userdata(ColumnBuilder::new(sql_type)))?,
+        )?;
+    }
+
+    Ok(t)
+}
+
+// ============================================================================
+// Helpers & validation
+// ============================================================================
+
+fn validate_ident(name: &str) -> LuaResult<()> {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err(mlua::Error::RuntimeError(format!(
+            "ob:db invalid SQL identifier '{name}'"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_op(op: &str) -> LuaResult<()> {
+    if matches!(op, "=" | "!=" | "<>" | "<" | "<=" | ">" | ">=" | "LIKE" | "like") {
+        Ok(())
+    } else {
+        Err(mlua::Error::RuntimeError(format!(
+            "ob:db unsupported operator '{op}'"
+        )))
+    }
+}
+
+fn lua_val_to_sql(v: Value) -> LuaResult<SqlValue> {
+    Ok(match v {
+        Value::Nil => SqlValue::Null,
+        Value::Boolean(b) => SqlValue::Integer(if b { 1 } else { 0 }),
+        Value::Integer(n) => SqlValue::Integer(n as i64),
+        Value::Number(f) => SqlValue::Real(f),
+        Value::String(s) => SqlValue::Text(s.to_str()?.to_string()),
+        other => SqlValue::Text(format!("{other:?}")),
+    })
+}
+
+fn lua_table_to_sql_params(params: Option<Table>) -> LuaResult<Vec<SqlValue>> {
+    let mut out = Vec::new();
+    let Some(tbl) = params else {
+        return Ok(out);
+    };
+    let len = tbl.raw_len();
+    for i in 1..=len {
+        let v: Value = tbl.raw_get(i)?;
+        out.push(lua_val_to_sql(v)?);
+    }
+    Ok(out)
+}
+
+fn build_where_from_table(tbl: &Table) -> LuaResult<(String, Vec<SqlValue>)> {
+    let mut clauses = Vec::new();
+    let mut params = Vec::new();
+    for pair in tbl.pairs::<String, Value>() {
+        let (k, v) = pair?;
+        validate_ident(&k)?;
+        if matches!(v, Value::Nil) {
+            clauses.push(format!("{k} IS NULL"));
+        } else {
+            clauses.push(format!("{k} = ?"));
+            params.push(lua_val_to_sql(v)?);
+        }
+    }
+    Ok((clauses.join(" AND "), params))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use crate::permissions::Permissions;
+    use crate::runtime::OrbRuntime;
+
+    #[tokio::test]
+    async fn exposed_style_schema_dsl_dao_and_transaction() {
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
+            .unwrap();
+
+        let script = r#"
+            local db_mod = require("ob:db")
+            local db = db_mod.connect(":memory:")
+
+            local Tasks = db:table("tasks", {
+                id = db_mod.integer():primary_key():auto_increment(),
+                title = db_mod.text():not_null(),
+                priority = db_mod.text():default("medium"),
+                done = db_mod.boolean():default(false),
+                created_at = db_mod.datetime():default_now(),
+            })
+
+            db:create_tables(Tasks)
+
+            -- DAO create + find
+            local t1 = Tasks:create({ title = "Exposed DSL", priority = "high" })
+            assert(t1.id == 1)
+            assert(t1.title == "Exposed DSL")
+            assert(t1.done == 0)
+
+            -- Transaction commit
+            db:transaction(function()
+                Tasks:insert({ title = "Segunda tarefa", priority = "low" })
+                Tasks:insert({ title = "Terceira tarefa", priority = "high" })
+            end)
+            assert(Tasks:count() == 3)
+            assert(Tasks:count({ priority = "high" }) == 2)
+
+            -- Transaction rollback on error
+            local ok = pcall(function()
+                db:transaction(function()
+                    Tasks:insert({ title = "Vai dar rollback" })
+                    error("boom")
+                end)
+            end)
+            assert(not ok)
+            assert(Tasks:count() == 3)
+
+            -- Fluent DSL select
+            local found = Tasks:select()
+                :where({ priority = "high" })
+                :where_like("title", "%Exposed%")
+                :order_by("id", "desc")
+                :all()
+            assert(#found == 1)
+            assert(found[1].id == t1.id)
+
+            -- Update & Delete DSL
+            local updated = Tasks:update({ done = 1 }):where({ id = t1.id }):exec()
+            assert(updated == 1)
+            assert(Tasks:find(t1.id).done == 1)
+
+            local deleted = Tasks:delete():where({ id = t1.id }):exec()
+            assert(deleted == 1)
+            assert(Tasks:find(t1.id) == nil)
+        "#;
+
+        rt.eval_source(script, "@ob_db_test").await.unwrap();
+    }
+}
