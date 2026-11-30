@@ -52,6 +52,9 @@ nav = [
             { "Part 4: Forms, Auth & Caching" = "fullstack/tutorial-part-4.md" },
             { "Part 5: Islands, Tests & Deploy" = "fullstack/tutorial-part-5.md" },
         ]},
+        { "Deployment" = [
+            { "Deploy with Nginx" = "fullstack/deploy-nginx.md" },
+        ]},
         { "Reference" = [
             { "Router (ob:router)" = "fullstack/meta-framework.md" },
             { "HTML Templates (.html)" = "fullstack/templates.md" },
