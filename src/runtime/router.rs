@@ -827,6 +827,19 @@ impl OrbRouter {
         ctx_tbl: &Table,
         route_error_file: Option<&PairedRoute>,
     ) -> LuaResult<Value> {
+        let is_prod = std::env::var("APP_ENV")
+            .map(|v| v.eq_ignore_ascii_case("production") || v.eq_ignore_ascii_case("prod"))
+            .unwrap_or(false);
+        if is_prod {
+            let path = ctx_tbl.get::<String>("path").unwrap_or_default();
+            eprintln!("[500] {path}: {err_msg}");
+        }
+        let public_err = if is_prod {
+            "Internal Server Error"
+        } else {
+            err_msg
+        };
+
         let global_error = {
             let st = self
                 .state
@@ -840,7 +853,7 @@ impl OrbRouter {
         if let Some(ref err_route) = chosen {
             if let Some(ref tpl_key) = err_route.template_key {
                 let data_tbl = lua.create_table()?;
-                data_tbl.set("error", err_msg)?;
+                data_tbl.set("error", public_err)?;
                 data_tbl.set("ctx", ctx_tbl.clone())?;
                 data_tbl.set("path", ctx_tbl.get::<String>("path").unwrap_or_default())?;
                 if let Ok(html) = self.render_paired_template(lua, tpl_key, err_route.style_key.as_deref(), data_tbl) {
@@ -849,7 +862,7 @@ impl OrbRouter {
             } else if let Some(ref file_key) = err_route.script_key {
                 if let Ok(Value::Function(func)) = self.load_module(lua, file_key) {
                     let props = lua.create_table()?;
-                    props.set("error", err_msg)?;
+                    props.set("error", public_err)?;
                     props.set("ctx", ctx_tbl.clone())?;
                     if let Ok(res) = func.call::<Value>(props) {
                         if is_vnode(&res) {
@@ -861,12 +874,12 @@ impl OrbRouter {
             }
         }
 
-        build_text_response(
-            lua,
-            &format!("Internal Server Error: {err_msg}"),
-            500,
-            "text/plain; charset=utf-8",
-        )
+        let body_msg = if is_prod {
+            "Internal Server Error".to_string()
+        } else {
+            format!("Internal Server Error: {err_msg}")
+        };
+        build_text_response(lua, &body_msg, 500, "text/plain; charset=utf-8")
     }
 
     fn try_serve_static(&self, lua: &Lua, decoded_path: &str) -> LuaResult<Option<Value>> {
@@ -1202,6 +1215,161 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
         })?,
     )?;
 
+    // Middleware embutido de Security Headers (OWASP defaults)
+    t.set(
+        "security_headers",
+        lua.create_function(|lua, opts: Option<Table>| {
+            let csp = opts.as_ref().and_then(|o| o.get::<String>("csp").ok());
+            let hsts = opts
+                .as_ref()
+                .and_then(|o| o.get::<bool>("hsts").ok())
+                .unwrap_or(false);
+            let frame_opts = opts
+                .as_ref()
+                .and_then(|o| o.get::<String>("frame_options").ok())
+                .unwrap_or_else(|| "DENY".to_string());
+
+            lua.create_function(move |lua, (_ctx, next): (Table, Function)| {
+                let res = next.call::<Value>(())?;
+                if let Value::Table(ref tbl) = res {
+                    let hdrs = ensure_response_headers(lua, tbl)?;
+                    let _ = hdrs.set("X-Content-Type-Options", "nosniff");
+                    let _ = hdrs.set("X-Frame-Options", frame_opts.as_str());
+                    let _ = hdrs.set("Referrer-Policy", "strict-origin-when-cross-origin");
+                    let _ = hdrs.set("X-XSS-Protection", "0");
+                    if hsts {
+                        let _ = hdrs.set(
+                            "Strict-Transport-Security",
+                            "max-age=31536000; includeSubDomains",
+                        );
+                    }
+                    if let Some(ref policy) = csp {
+                        let _ = hdrs.set("Content-Security-Policy", policy.as_str());
+                    }
+                }
+                Ok(res)
+            })
+        })?,
+    )?;
+
+    // Middleware embutido de Rate Limiting (sliding window por IP)
+    t.set(
+        "rate_limit",
+        lua.create_function(|lua, opts: Option<Table>| {
+            let max_req = opts
+                .as_ref()
+                .and_then(|o| o.get::<usize>("max").ok())
+                .unwrap_or(100);
+            let window_secs = opts
+                .as_ref()
+                .and_then(|o| o.get::<u64>("window_secs").ok())
+                .unwrap_or(60);
+            let path_prefix = opts
+                .as_ref()
+                .and_then(|o| o.get::<String>("path_prefix").ok());
+
+            let buckets: Arc<Mutex<HashMap<String, Vec<std::time::Instant>>>> =
+                Arc::new(Mutex::new(HashMap::new()));
+
+            lua.create_function(move |lua, (ctx, next): (Table, Function)| {
+                if let Some(ref prefix) = path_prefix {
+                    let path = ctx.get::<String>("path").unwrap_or_default();
+                    if !path.starts_with(prefix) {
+                        return next.call::<Value>(());
+                    }
+                }
+
+                let headers = ctx.get::<Table>("headers").ok();
+                let ip = headers
+                    .and_then(|h| h.get::<String>("x-forwarded-for").ok())
+                    .and_then(|s| s.split(',').next().map(|p| p.trim().to_string()))
+                    .or_else(|| ctx.get::<String>("remote_addr").ok())
+                    .unwrap_or_else(|| "127.0.0.1".to_string());
+
+                let now = std::time::Instant::now();
+                let window = std::time::Duration::from_secs(window_secs);
+                let mut map = buckets.lock().unwrap();
+                let hits = map.entry(ip).or_default();
+                hits.retain(|t| now.duration_since(*t) < window);
+
+                if hits.len() >= max_req {
+                    drop(map);
+                    let resp = build_text_response(
+                        lua,
+                        "429 Too Many Requests",
+                        429,
+                        "text/plain; charset=utf-8",
+                    )?;
+                    if let Value::Table(ref tbl) = resp {
+                        let hdrs = ensure_response_headers(lua, tbl)?;
+                        hdrs.set("Retry-After", window_secs.to_string())?;
+                    }
+                    return Ok(resp);
+                }
+
+                hits.push(now);
+                drop(map);
+                next.call::<Value>(())
+            })
+        })?,
+    )?;
+
+    // Middleware embutido de CORS (preflight OPTIONS + headers explícitos)
+    t.set(
+        "cors",
+        lua.create_function(|lua, opts: Option<Table>| {
+            let origin = opts
+                .as_ref()
+                .and_then(|o| o.get::<String>("origin").ok())
+                .unwrap_or_else(|| "*".to_string());
+            let methods = opts
+                .as_ref()
+                .and_then(|o| o.get::<String>("methods").ok())
+                .unwrap_or_else(|| "GET, POST, PUT, PATCH, DELETE, OPTIONS".to_string());
+            let allow_headers = opts
+                .as_ref()
+                .and_then(|o| o.get::<String>("headers").ok())
+                .unwrap_or_else(|| "Content-Type, Authorization, X-CSRF-Token".to_string());
+            let credentials = opts
+                .as_ref()
+                .and_then(|o| o.get::<bool>("credentials").ok())
+                .unwrap_or(false);
+
+            if credentials && origin == "*" {
+                return Err(mlua::Error::RuntimeError(
+                    "router.cors: credentials=true cannot be combined with origin='*'".into(),
+                ));
+            }
+
+            lua.create_function(move |lua, (ctx, next): (Table, Function)| {
+                let method = ctx.get::<String>("method").unwrap_or_default();
+                if method == "OPTIONS" {
+                    let resp = build_text_response(lua, "", 204, "text/plain; charset=utf-8")?;
+                    if let Value::Table(ref tbl) = resp {
+                        let hdrs = ensure_response_headers(lua, tbl)?;
+                        hdrs.set("Access-Control-Allow-Origin", origin.as_str())?;
+                        hdrs.set("Access-Control-Allow-Methods", methods.as_str())?;
+                        hdrs.set("Access-Control-Allow-Headers", allow_headers.as_str())?;
+                        if credentials {
+                            hdrs.set("Access-Control-Allow-Credentials", "true")?;
+                        }
+                    }
+                    return Ok(resp);
+                }
+
+                let res = next.call::<Value>(())?;
+                if let Value::Table(ref tbl) = res {
+                    let hdrs = ensure_response_headers(lua, tbl)?;
+                    hdrs.set("Access-Control-Allow-Origin", origin.as_str())?;
+                    if credentials {
+                        hdrs.set("Access-Control-Allow-Credentials", "true")?;
+                    }
+                }
+                Ok(res)
+            })
+        })?,
+    )?;
+
     Ok(t)
 }
 
@@ -1239,10 +1407,8 @@ fn build_request_ctx(
         Ok(h) => h,
         Err(_) => lua.create_table()?,
     };
-    let content_type = headers
-        .get::<String>("content-type")
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+    let raw_content_type = headers.get::<String>("content-type").unwrap_or_default();
+    let content_type = raw_content_type.to_ascii_lowercase();
     let raw_cookie = headers.get::<String>("cookie").unwrap_or_default();
     ctx.set("headers", headers)?;
 
@@ -1368,15 +1534,58 @@ fn build_request_ctx(
         })?,
     )?;
 
-    let body = req.get::<String>("body").unwrap_or_default();
-    ctx.set("body", body.clone())?;
+    let body_raw: Vec<u8> = match req.get::<mlua::String>("body") {
+        Ok(s) => s.as_bytes().to_vec(),
+        Err(_) => Vec::new(),
+    };
+    let body = String::from_utf8_lossy(&body_raw).to_string();
+    ctx.set("body", lua.create_string(&body_raw)?)?;
+    ctx.set(
+        "remote_addr",
+        req.get::<String>("remote_addr")
+            .unwrap_or_else(|_| "127.0.0.1".to_string()),
+    )?;
     ctx.set("params", lua.create_table()?)?;
 
-    // ctx:form()
-    let body_for_form = body.clone();
+    // ctx:form() — suporta `application/x-www-form-urlencoded` e campos de texto de `multipart/form-data`
+    let body_for_form = body_raw.clone();
+    let ct_for_form = raw_content_type.clone();
     ctx.set(
         "form",
-        lua.create_function(move |lua, _self: Value| parse_form_to_table(lua, &body_for_form))?,
+        lua.create_function(move |lua, _self: Value| {
+            if let Some(boundary) = extract_multipart_boundary(&ct_for_form) {
+                let (fields, _files) = parse_multipart(&body_for_form, &boundary);
+                let tbl = lua.create_table()?;
+                for (k, v) in fields {
+                    tbl.set(k, v)?;
+                }
+                return Ok(tbl);
+            }
+            let s = String::from_utf8_lossy(&body_for_form);
+            parse_form_to_table(lua, &s)
+        })?,
+    )?;
+
+    // ctx:files() — extrai arquivos enviados via `multipart/form-data` (binário-seguro!)
+    let body_for_files = body_raw;
+    let ct_for_files = raw_content_type;
+    ctx.set(
+        "files",
+        lua.create_function(move |lua, _self: Value| {
+            let tbl = lua.create_table()?;
+            if let Some(boundary) = extract_multipart_boundary(&ct_for_files) {
+                let (_fields, files) = parse_multipart(&body_for_files, &boundary);
+                for (field, file) in files {
+                    let f = lua.create_table()?;
+                    f.set("filename", file.filename)?;
+                    f.set("content_type", file.content_type)?;
+                    f.set("size", file.data.len())?;
+                    f.set("data", lua.create_string(&file.data)?)?;
+                    tbl.set(field, f)?;
+                }
+            }
+            Ok(tbl)
+        })?,
     )?;
 
     // ctx:json_body() -> (val, err)
@@ -1956,6 +2165,138 @@ fn guess_mime(path: &str) -> &'static str {
     }
 }
 
+fn ensure_response_headers(lua: &Lua, resp_tbl: &Table) -> LuaResult<Table> {
+    match resp_tbl.get::<Table>("headers") {
+        Ok(h) => Ok(h),
+        Err(_) => {
+            let h = lua.create_table()?;
+            resp_tbl.set("headers", h.clone())?;
+            Ok(h)
+        }
+    }
+}
+
+struct UploadedFile {
+    filename: String,
+    content_type: String,
+    data: Vec<u8>,
+}
+
+fn extract_multipart_boundary(content_type: &str) -> Option<String> {
+    if !content_type.to_ascii_lowercase().contains("multipart/form-data") {
+        return None;
+    }
+    for part in content_type.split(';') {
+        let trimmed = part.trim();
+        if let Some(rest) = trimmed.strip_prefix("boundary=") {
+            let b = rest.trim().trim_matches('"');
+            if !b.is_empty() {
+                return Some(b.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn parse_multipart(
+    body: &[u8],
+    boundary: &str,
+) -> (HashMap<String, String>, HashMap<String, UploadedFile>) {
+    let mut fields = HashMap::new();
+    let mut files = HashMap::new();
+
+    let delim = format!("--{boundary}");
+    let delim_bytes = delim.as_bytes();
+    let mut pos = 0usize;
+
+    while let Some(rel) = find_subslice(&body[pos..], delim_bytes) {
+        let part_start = pos + rel + delim_bytes.len();
+        if part_start >= body.len() {
+            break;
+        }
+        // Fim do multipart: `--boundary--`
+        if body[part_start..].starts_with(b"--") {
+            break;
+        }
+        let content_start = if body[part_start..].starts_with(b"\r\n") {
+            part_start + 2
+        } else if body[part_start..].starts_with(b"\n") {
+            part_start + 1
+        } else {
+            part_start
+        };
+
+        let next_delim_rel = match find_subslice(&body[content_start..], delim_bytes) {
+            Some(i) => i,
+            None => break,
+        };
+        let mut part_bytes = &body[content_start..content_start + next_delim_rel];
+        if part_bytes.ends_with(b"\r\n") {
+            part_bytes = &part_bytes[..part_bytes.len() - 2];
+        } else if part_bytes.ends_with(b"\n") {
+            part_bytes = &part_bytes[..part_bytes.len() - 1];
+        }
+
+        let (hdr_bytes, data_bytes) = if let Some(sep) = find_subslice(part_bytes, b"\r\n\r\n") {
+            (&part_bytes[..sep], &part_bytes[sep + 4..])
+        } else if let Some(sep) = find_subslice(part_bytes, b"\n\n") {
+            (&part_bytes[..sep], &part_bytes[sep + 2..])
+        } else {
+            pos = content_start + next_delim_rel;
+            continue;
+        };
+
+        let hdr_str = String::from_utf8_lossy(hdr_bytes);
+        let mut field_name = String::new();
+        let mut filename: Option<String> = None;
+        let mut part_ct = "application/octet-stream".to_string();
+
+        for line in hdr_str.lines() {
+            if let Some((k, v)) = line.split_once(':') {
+                let kl = k.trim().to_ascii_lowercase();
+                if kl == "content-disposition" {
+                    for seg in v.split(';') {
+                        let s = seg.trim();
+                        if let Some(n) = s.strip_prefix("name=") {
+                            field_name = n.trim_matches('"').to_string();
+                        } else if let Some(f) = s.strip_prefix("filename=") {
+                            filename = Some(f.trim_matches('"').to_string());
+                        }
+                    }
+                } else if kl == "content-type" {
+                    part_ct = v.trim().to_string();
+                }
+            }
+        }
+
+        if !field_name.is_empty() {
+            if let Some(fname) = filename {
+                files.insert(
+                    field_name,
+                    UploadedFile {
+                        filename: fname,
+                        content_type: part_ct,
+                        data: data_bytes.to_vec(),
+                    },
+                );
+            } else {
+                fields.insert(field_name, String::from_utf8_lossy(data_bytes).to_string());
+            }
+        }
+
+        pos = content_start + next_delim_rel;
+    }
+
+    (fields, files)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2089,6 +2430,88 @@ mod tests {
         "#;
 
         rt.eval_source(script, "@router_integration_test")
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn security_middlewares_and_multipart_upload() {
+        use crate::permissions::Permissions;
+        use crate::runtime::OrbRuntime;
+
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
+            .unwrap();
+
+        let script = r#"
+            local router = require("ob:router")
+            local app = router.new()
+                :use(router.security_headers({ csp = "default-src 'self'" }))
+                :use(router.cors({ origin = "https://orbita.dev", credentials = true }))
+                :use(router.rate_limit({ max = 2, window_secs = 60, path_prefix = "/limited" }))
+                :get("/limited", function(ctx) return ctx:text("ok") end)
+                :post("/upload", function(ctx)
+                    local form = ctx:form()
+                    local files = ctx:files()
+                    return ctx:json({
+                        title = form.title,
+                        filename = files.avatar.filename,
+                        size = files.avatar.size,
+                        ct = files.avatar.content_type,
+                    })
+                end)
+
+            -- Security headers + CORS
+            local r1 = app:handle({ method = "GET", path = "/limited", remote_addr = "10.0.0.1", query = {} })
+            assert(r1.status == 200)
+            assert(r1.headers["X-Content-Type-Options"] == "nosniff")
+            assert(r1.headers["X-Frame-Options"] == "DENY")
+            assert(r1.headers["Content-Security-Policy"] == "default-src 'self'")
+            assert(r1.headers["Access-Control-Allow-Origin"] == "https://orbita.dev")
+
+            -- Rate limit: 2nd ok, 3rd -> 429
+            local r2 = app:handle({ method = "GET", path = "/limited", remote_addr = "10.0.0.1", query = {} })
+            assert(r2.status == 200)
+            local r3 = app:handle({ method = "GET", path = "/limited", remote_addr = "10.0.0.1", query = {} })
+            assert(r3.status == 429)
+
+            -- CORS preflight OPTIONS -> 204
+            local pre = app:handle({ method = "OPTIONS", path = "/upload", query = {} })
+            assert(pre.status == 204)
+            assert(pre.headers["Access-Control-Allow-Origin"] == "https://orbita.dev")
+
+            -- Multipart file upload
+            local boundary = "----OrbitaBoundary123"
+            local mp = table.concat({
+                "--" .. boundary,
+                'Content-Disposition: form-data; name="title"',
+                "",
+                "Meu Avatar",
+                "--" .. boundary,
+                'Content-Disposition: form-data; name="avatar"; filename="pic.png"',
+                "Content-Type: image/png",
+                "",
+                "PNGDATA123",
+                "--" .. boundary .. "--",
+                "",
+            }, "\r\n")
+
+            local up = app:handle({
+                method = "POST",
+                path = "/upload",
+                headers = { ["content-type"] = "multipart/form-data; boundary=" .. boundary },
+                body = mp,
+                query = {},
+            })
+            assert(up.status == 200)
+            local json = require("ob:json")
+            local decoded = json.decode(up.body)
+            assert(decoded.title == "Meu Avatar")
+            assert(decoded.filename == "pic.png")
+            assert(decoded.size == 10)
+            assert(decoded.ct == "image/png")
+        "#;
+
+        rt.eval_source(script, "@security_multipart_test")
             .await
             .unwrap();
     }

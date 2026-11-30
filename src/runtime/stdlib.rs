@@ -414,7 +414,7 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                         }
                     };
 
-                    let (stream, _) = match accept_res {
+                    let (stream, peer_addr) = match accept_res {
                         Ok(pair) => pair,
                         Err(e) => {
                             eprintln!("HTTP accept error: {e}");
@@ -426,15 +426,17 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     let lua_conn = lua.clone();
                     let handler_conn = handler.clone();
                     let served_conn = served.clone();
+                    let remote_ip = peer_addr.ip().to_string();
 
                     let service = service_fn(move |req: Request<Incoming>| {
                         let lua_req = lua_conn.clone();
                         let handler_req = handler_conn.clone();
                         let served_req = served_conn.clone();
+                        let ip = remote_ip.clone();
                         async move {
                             served_req.fetch_add(1, Ordering::Relaxed);
                             Ok::<_, std::convert::Infallible>(
-                                handle_hyper_request(lua_req, req, handler_req, max_body_size).await,
+                                handle_hyper_request(lua_req, req, handler_req, max_body_size, ip).await,
                             )
                         }
                     });
@@ -477,6 +479,7 @@ async fn handle_hyper_request(
     req: Request<Incoming>,
     handler: Function,
     max_body_size: usize,
+    remote_ip: String,
 ) -> Response<Full<Bytes>> {
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
@@ -498,13 +501,16 @@ async fn handle_hyper_request(
         }
     }
 
-    // Lê body com limite de tamanho (proteção contra DoS / OOM)
+    // Lê body binário com limite de tamanho (proteção contra DoS / OOM + uploads binários intactos)
     let limited_body = Limited::new(req.into_body(), max_body_size);
     let body_bytes = match limited_body.collect().await {
         Ok(collected) => collected.to_bytes(),
         Err(_) => return plain_error_response(413, "Payload Too Large"),
     };
-    let body = String::from_utf8_lossy(&body_bytes).to_string();
+    let body_lua = match lua.create_string(&body_bytes) {
+        Ok(s) => s,
+        Err(e) => return plain_error_response(500, &e.to_string()),
+    };
 
     let query_tbl = match lua.create_table() {
         Ok(t) => t,
@@ -526,10 +532,11 @@ async fn handle_hyper_request(
     };
     let _ = req_tbl.set("method", method);
     let _ = req_tbl.set("path", path);
+    let _ = req_tbl.set("remote_addr", remote_ip);
     let _ = req_tbl.set("query_string", query_str);
     let _ = req_tbl.set("query", query_tbl);
     let _ = req_tbl.set("headers", headers_tbl);
-    let _ = req_tbl.set("body", body);
+    let _ = req_tbl.set("body", body_lua);
 
     let res_val = match handler.call_async::<Value>(req_tbl).await {
         Ok(v) => v,
