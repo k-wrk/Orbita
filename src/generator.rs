@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-/// Inicializa um projeto web completo no padrão Orbita Meta-Framework
-/// (`ob.toml`, `src/server.tyl`, `assets/styles.css`, `src/apps/home/`).
+/// Inicializa um projeto web completo no padrão canônico do Orbita Meta-Framework
+/// (`ob.toml`, `.gitignore`, `public/`, `storage/`, `src/main.tyl`, `src/config/database.tyl`, `src/apps/home/`).
 pub fn init_web_project(project_dir: &Path, name: Option<String>) -> Result<Vec<PathBuf>> {
     let pkg_name = name.unwrap_or_else(|| {
         project_dir
@@ -17,36 +17,63 @@ pub fn init_web_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
     let mut created = Vec::new();
 
     write_if_missing(
+        &project_dir.join(".gitignore"),
+        ".ob/\ndist/\nstorage/*.db\nstorage/*.db-*\n.DS_Store\n",
+        &mut created,
+    )?;
+
+    write_if_missing(
         &project_dir.join("ob.toml"),
         &format!(
             r#"[package]
 name = "{pkg_name}"
 version = "0.1.0"
-entry = "src/server.tyl"
+entry = "src/main.tyl"
 
 [dependencies]
 
 [scripts]
-dev = "ob run --watch --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT src/server.tyl"
-start = "ob run --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT src/server.tyl"
-compile = "ob build src/server.tyl --compile --embed 'assets/**' --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT -o dist/{pkg_name}"
-test = "ob test --allow-read=."
+dev = "ob run --watch --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT,ORBITA_DB src/main.tyl"
+start = "ob run --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT,ORBITA_DB src/main.tyl"
+compile = "ob build src/main.tyl --compile --embed 'public/**' --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT,ORBITA_DB -o dist/{pkg_name}"
+test = "ob test --allow-env=ORBITA_DB --allow-read=."
 
 [embed]
-include = ["assets/**"]
+include = ["public/**"]
 "#
         ),
         &mut created,
     )?;
 
     write_if_missing(
-        &project_dir.join("src/server.tyl"),
+        &project_dir.join("src/config/database.tyl"),
+        r#"local db_mod = require("ob:db")
+local env = require("ob:env")
+local fs = require("ob:fs")
+
+local db_path = "storage/app.db"
+local ok, env_db = pcall(env.get, "ORBITA_DB")
+if ok and env_db and env_db ~= "" then
+    db_path = env_db
+end
+
+if db_path ~= ":memory:" then
+    pcall(fs.mkdir, "storage")
+end
+
+return db_mod.connect(db_path)
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/main.tyl"),
         r#"local http = require("ob:http")
 local router = require("ob:router")
 local env = require("ob:env")
 
 local app = router.new()
-    :static("/assets", "assets")
+    :static("/public", "public")
     :use(router.csrf())
     :mount("/", "src/apps/home/routes")
 
@@ -62,7 +89,7 @@ http.serve({ host = "127.0.0.1", port = port }, app:handler())
     )?;
 
     write_if_missing(
-        &project_dir.join("assets/styles.css"),
+        &project_dir.join("public/styles.css"),
         r#":root {
   --blue: #2563eb;
   --text: #1e293b;
@@ -103,7 +130,7 @@ body {
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{pkg_name}</title>
-    <link rel="stylesheet" href="/assets/styles.css" />
+    <link rel="stylesheet" href="/public/styles.css" />
   </head>
   <body>
     <main class="container">
@@ -125,7 +152,7 @@ body {
   <head>
     <meta charset="utf-8" />
     <title>404 — Não encontrado</title>
-    <link rel="stylesheet" href="/assets/styles.css" />
+    <link rel="stylesheet" href="/public/styles.css" />
   </head>
   <body>
     <main class="container">
