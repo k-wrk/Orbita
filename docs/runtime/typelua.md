@@ -26,6 +26,32 @@ local ada: User = { id = 1, name = "Ada", admin = true }
 print(format_user(ada))
 ```
 
+## Native OOP with `ob.class(base?)`
+
+Orbita provides a built-in `ob.class()` helper so you can write clean classes and inheritance without manual `__index` / `setmetatable` boilerplate:
+
+```lua
+local Animal = ob.class()
+
+function Animal:init(name: string)
+    self.name = name
+end
+
+function Animal:speak(): string
+    return self.name .. " makes a sound"
+end
+
+-- Single inheritance
+local Dog = ob.class(Animal)
+
+function Dog:speak(): string
+    return self.name .. " barks!"
+end
+
+local rex = Dog.new("Rex") -- or Dog("Rex")
+print(rex:speak())         -- Rex barks!
+```
+
 ## Supported Extensions
 
 | Extension | Behavior |

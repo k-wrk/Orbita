@@ -38,10 +38,8 @@
 .orb-hero {
   position: relative;
   text-align: center;
-  padding: 3.5rem 1.25rem 2.5rem;
-  margin: -1rem auto 2.5rem;
-  background: var(--orb-hero-glow);
-  border-radius: 20px;
+  padding: 3rem 1.25rem 2.25rem;
+  margin: 0 auto 2.5rem;
 }
 
 .orb-badge {

@@ -1,5 +1,8 @@
 # JSX in Lua (`.luax` / `.tylx`)
 
+!!! tip "Recommended alternative: HTML Templates (`.html`)"
+    For fullstack web applications, Orbita recommends [HTML Templates (`.html`)](templates.md) with separate `.tyl` + `.html` + `.css` files (`@if`, `@for`, `:attr`, `<slot />`). `.luax` / `.tylx` is an optional syntax for developers who prefer inline JSX inside Lua files.
+
 Orbita brings **native JSX syntax to Lua and TypeLua** through `.luax` and `.tylx` files, enabling fast Server-Side Rendering (SSR) directly inside the Luau VM.
 
 ## How Transpilation Works

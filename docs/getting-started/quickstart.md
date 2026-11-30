@@ -44,8 +44,29 @@ Run with hot reload (`--watch`):
 ob run src/main.tyl --watch
 ```
 
-## 4. Next Steps
+## 4. Fullstack Web App (`--web`)
 
+Scaffold a complete fullstack web application with `ob:router`, `config.toml`, paired `.tyl` + `.html` templates, and `public/` assets:
+
+```bash
+ob init my-web-app --web
+cd my-web-app
+
+# Generate modular apps, routes, components, and SQL migrations
+ob g app tasks
+ob g route tasks/index
+ob g component tasks/task_card
+ob g migration create_tasks
+
+# Run migrations and start the dev server with Live Reload
+ob db migrate
+ob run --watch --allow-net --allow-read=. --allow-write=storage src/main.tyl
+```
+
+## 5. Next Steps
+
+- Build modular fullstack apps with the [Meta-Framework (`ob:router`)](../fullstack/meta-framework.md).
+- Learn about [Database (`ob:db`) & Migrations](../stdlib/db.md) and [Caching (`ob:cache`)](../stdlib/cache.md).
+- Configure environments cleanly with [`ob:config` & `config.toml`](../stdlib/config.md).
 - Learn about [Security Permissions](../runtime/permissions.md) (`--allow-*`).
-- Explore every built-in module in the [`ob:*` Standard Library](../stdlib/overview.md).
 - Package your app into a single binary with [`ob build --compile`](../tooling/build-compile.md).

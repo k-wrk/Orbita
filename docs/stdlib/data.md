@@ -37,3 +37,16 @@ Powered by `serde_json`:
 
 - `crypto.sha256(str)` — returns the lowercase hex SHA-256 digest (64 characters).
 - `crypto.hex_encode(str)` — hex-encodes the input string.
+- `crypto.random_hex(len?)` — generates a cryptographically secure random hex string (default `32` bytes → 64 hex chars), ideal for session IDs and CSRF tokens.
+- `crypto.hash_password(password)` — hashes a password using **Argon2id** with a random CSPRNG salt, returning a standard PHC string (`$argon2id$...`).
+- `crypto.verify_password(password, hash)` — constant-time verification against an Argon2id PHC hash.
+
+```lua
+local crypto = require("ob:crypto")
+
+local token = crypto.random_hex(32)
+local hash = crypto.hash_password("super-secret-password")
+
+assert(crypto.verify_password("super-secret-password", hash) == true)
+assert(crypto.verify_password("wrong", hash) == false)
+```
