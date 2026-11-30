@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.2.1 — Three-Layer Caching, Reactive Islands & Nginx Deploy](v0.2.1.md)** *(2026-11-30)*
+  Native 3-layer caching (`ob:cache`, compiled `.html` templates, `ETag`/`304`/`{{ asset(...) }}`), reactive Islands with `reactive()`/`signal()` and shared stores via `require()`, plus the Nginx deploy guide and 5-part Mini Blog tutorial.
 - **[Three-Layer Caching & Revamped Fullstack Docs](three-layer-caching.md)** *(2026-11-30)*
   Native 3-layer caching (compiled `.html` templates, HTTP `ETag`/`304`/`{{ asset(...) }}`, and `ob:cache` with TTL & LRU) plus a revamped Fullstack Web section with a 5-part Mini Blog tutorial.
 - **[Orbita v0.2.0 — The Fullstack Meta-Framework Release](v0.2.0.md)** *(2026-11-29)*

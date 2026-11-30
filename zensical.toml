@@ -63,6 +63,7 @@ nav = [
     ]},
     { "Blog" = [
         { "All Posts" = "blog/index.md" },
+        { "Orbita v0.2.1 — Caching & Reactive Islands" = "blog/v0.2.1.md" },
         { "Three-Layer Caching & Docs" = "blog/three-layer-caching.md" },
         { "Orbita v0.2.0 — Meta-Framework" = "blog/v0.2.0.md" },
         { "Orbita v0.1.0 — Initial Release" = "blog/v0.1.0.md" },

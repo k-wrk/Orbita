@@ -40,13 +40,29 @@ Insert it in `[id].html` with triple braces:
 {{{ like_island }}}
 ```
 
-2. Write the interactive island component in TypeLua/Luax (`src/islands/like_button.luax`) and compile it to a zero-dependency ES Module with `ob build --target js`:
+2. Write the interactive island component in `.luax` using **`reactive({...})`** (or `signal()`) — no `useState` required — and compile it to a zero-dependency ES Module with `ob build --target js`:
+
+```lua
+-- src/islands/like_button.luax
+return function(props)
+    local state = reactive({ likes = props.initial or 0, liked = false })
+    local function toggle()
+        state.liked = not state.liked
+        state.likes = if state.liked then state.likes + 1 else state.likes - 1
+    end
+    return (
+        <button type="button" onClick={toggle}>
+            {if state.liked then "♥ " else "♡ "} {tostring(state.likes)}
+        </button>
+    )
+end
+```
 
 ```bash
 ob build src/islands/like_button.luax --target js -o public/islands/like_button.js
 ```
 
-Orbita's JS compiler emits a clean ES Module with a minimal built-in runtime (`useState`, `mount`, `hydrateIslands`) — no `node_modules`, no Webpack, no Vite required.
+Orbita's JS compiler emits a clean ES Module with a shared global reactive runtime (`reactive`, `signal`, `computed`, `mount`, `hydrateIslands`) and supports `require("./store")` → ES `import` for sharing reactive stores across granular Islands — no `node_modules`, no Webpack, no Vite required.
 
 ---
 

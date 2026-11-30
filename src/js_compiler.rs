@@ -38,11 +38,100 @@ export function renderToString(node) {
   return `<${node.tag}${attrs}>${renderToString(node.children)}</${node.tag}>`;
 }
 
-// Micro-runtime reativo para Islands (.luax no navegador)
-let _activeIsland = null;
+// Micro-runtime reativo compartilhado para Islands (.luax / .tyl no navegador)
+const __ob_rt = globalThis.__ob_rt || (globalThis.__ob_rt = {
+  active: null,
+  pending: new Set(),
+  flushing: false,
+  schedule(ctx) {
+    this.pending.add(ctx);
+    if (!this.flushing) {
+      this.flushing = true;
+      queueMicrotask(() => {
+        const batch = Array.from(this.pending);
+        this.pending.clear();
+        this.flushing = false;
+        for (const c of batch) c.render();
+      });
+    }
+  },
+});
+
+function __ob_make_reactive(initial) {
+  const subs = new Set();
+  const target = (initial && typeof initial === "object") ? { ...initial } : {};
+  return new Proxy(target, {
+    get(obj, prop, receiver) {
+      if (__ob_rt.active) subs.add(__ob_rt.active);
+      return Reflect.get(obj, prop, receiver);
+    },
+    set(obj, prop, value, receiver) {
+      const prev = obj[prop];
+      const ok = Reflect.set(obj, prop, value, receiver);
+      if (!Object.is(prev, value)) {
+        for (const sub of subs) __ob_rt.schedule(sub);
+      }
+      return ok;
+    },
+    deleteProperty(obj, prop) {
+      const had = prop in obj;
+      const ok = Reflect.deleteProperty(obj, prop);
+      if (had) {
+        for (const sub of subs) __ob_rt.schedule(sub);
+      }
+      return ok;
+    },
+  });
+}
+
+export function reactive(initial) {
+  const ctx = __ob_rt.active;
+  if (!ctx) return __ob_make_reactive(initial);
+  const idx = ctx.cursor++;
+  if (!(idx in ctx.states)) {
+    ctx.states[idx] = __ob_make_reactive(initial);
+  }
+  return ctx.states[idx];
+}
+
+function __ob_make_signal(initial) {
+  let value = initial;
+  const subs = new Set();
+  const sig = function () {
+    if (__ob_rt.active) subs.add(__ob_rt.active);
+    return value;
+  };
+  sig.set = (next) => {
+    const val = typeof next === "function" ? next(value) : next;
+    if (!Object.is(value, val)) {
+      value = val;
+      for (const sub of subs) __ob_rt.schedule(sub);
+    }
+  };
+  sig.update = (fn) => sig.set(fn(value));
+  Object.defineProperty(sig, "value", {
+    get: () => sig(),
+    set: (v) => sig.set(v),
+  });
+  return sig;
+}
+
+export function signal(initial) {
+  const ctx = __ob_rt.active;
+  if (!ctx) return __ob_make_signal(initial);
+  const idx = ctx.cursor++;
+  if (!(idx in ctx.states)) {
+    ctx.states[idx] = __ob_make_signal(initial);
+  }
+  return ctx.states[idx];
+}
+
+export function computed(fn) {
+  return () => fn();
+}
 
 export function useState(initial) {
-  const ctx = _activeIsland;
+  const ctx = __ob_rt.active;
   if (!ctx) {
     let v = initial;
     return [v, (next) => { v = typeof next === "function" ? next(v) : next; }];
@@ -56,7 +145,7 @@ export function useState(initial) {
     const val = typeof next === "function" ? next(prev) : next;
     if (!Object.is(prev, val)) {
       ctx.states[idx] = val;
-      ctx.render();
+      __ob_rt.schedule(ctx);
     }
   };
   return [ctx.states[idx], setState];
@@ -112,13 +201,13 @@ export function mount(componentOrNode, container, props = {}) {
     cursor: 0,
     render() {
       ctx.cursor = 0;
-      const prev = _activeIsland;
-      _activeIsland = ctx;
+      const prev = __ob_rt.active;
+      __ob_rt.active = ctx;
       try {
         const vnode = componentOrNode(props);
         container.replaceChildren(createDomNode(vnode));
       } finally {
-        _activeIsland = prev;
+        __ob_rt.active = prev;
       }
     },
   };
@@ -143,6 +232,15 @@ export function hydrateIslands(registry) {
 const tostring = (v) => String(v);
 const tonumber = (v) => Number(v);
 const print = (...args) => console.log(...args);
+const math = {
+  floor: Math.floor,
+  ceil: Math.ceil,
+  abs: Math.abs,
+  min: Math.min,
+  max: Math.max,
+  round: Math.round,
+  random: Math.random,
+};
 "#;
 
 /// Compila código Lua / TypeLua (`.tyl`) / `.luax` para JavaScript moderno (estilo Gleam → JS).
@@ -170,6 +268,7 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
 
     let mut indent = 0usize;
     let mut paren_depth = 0isize;
+    let mut brace_depth = 0isize;
     let lines: Vec<&str> = cleaned.lines().collect();
     let mut i = 0usize;
 
@@ -317,6 +416,15 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
             }
         }
 
+        // Top-level `local Foo = require("./bar")` -> `import Foo from "./bar.js";`
+        if indent == 0 && raw_line.starts_with("local ") {
+            if let Some(import_stmt) = try_translate_require_import(raw_line) {
+                out.push_str(&import_stmt);
+                out.push('\n');
+                continue;
+            }
+        }
+
         // Top-level `return function(args)` -> `export default function(args) {`
         if indent == 0 && raw_line.starts_with("return function(") {
             if let Some(after_fn) = raw_line.strip_prefix("return function(")
@@ -330,14 +438,16 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
         }
 
         // Top-level `return <Expr>` -> `export default <Expr>;`
-        if indent == 0 && paren_depth == 0 && raw_line.starts_with("return ") {
+        if indent == 0 && paren_depth == 0 && brace_depth == 0 && raw_line.starts_with("return ") {
             let rest = raw_line.strip_prefix("return ").unwrap().trim();
             let translated = translate_expr(rest);
             paren_depth += paren_delta(&translated);
+            brace_depth += brace_delta(&translated);
             out.push_str("export default ");
             out.push_str(&translated);
-            if paren_depth <= 0 {
+            if paren_depth <= 0 && brace_depth <= 0 {
                 paren_depth = 0;
+                brace_depth = 0;
                 out.push(';');
             }
             out.push('\n');
@@ -369,19 +479,141 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
             }
         }
 
-        // Statement comum (`local x: number = ...`, `return ...`, chamadas, linhas dentro de `return (...)`)
-        let translated = translate_statement(raw_line);
+        // Statement comum (`local x: number = ...`, `return ...`, chamadas, linhas dentro de `return (...)` ou `{ ... }`)
+        let translated = if brace_depth > 0 {
+            translate_multiline_table_line(raw_line)
+        } else {
+            translate_statement(raw_line)
+        };
         paren_depth += paren_delta(&translated);
+        brace_depth += brace_delta(&translated);
         push_indent(&mut out, indent);
         out.push_str(&translated);
-        if paren_depth <= 0 {
+        if paren_depth <= 0 && brace_depth <= 0 {
             paren_depth = 0;
+            brace_depth = 0;
             out.push(';');
         }
         out.push('\n');
     }
 
     Ok(out)
+}
+
+fn try_translate_require_import(line: &str) -> Option<String> {
+    let rest = line.strip_prefix("local ")?.trim();
+    let (lhs, rhs) = rest.split_once('=')?;
+    let ident = strip_type_annotation(lhs.trim()).trim();
+    if ident.is_empty() || !ident.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    let rhs = rhs.trim();
+    let inner = rhs.strip_prefix("require(")?.strip_suffix(')')?.trim();
+    let raw_spec = if (inner.starts_with('"') && inner.ends_with('"'))
+        || (inner.starts_with('\'') && inner.ends_with('\''))
+    {
+        &inner[1..inner.len() - 1]
+    } else {
+        return None;
+    };
+    if raw_spec.starts_with("ob:") {
+        return None;
+    }
+    let stripped = raw_spec
+        .strip_suffix(".luax")
+        .or_else(|| raw_spec.strip_suffix(".tylx"))
+        .or_else(|| raw_spec.strip_suffix(".tyl"))
+        .or_else(|| raw_spec.strip_suffix(".lua"))
+        .unwrap_or(raw_spec);
+    let spec = if stripped.ends_with(".js") || stripped.ends_with(".mjs") {
+        stripped.to_string()
+    } else {
+        format!("{stripped}.js")
+    };
+    Some(format!("import {ident} from \"{spec}\";"))
+}
+
+fn brace_delta(s: &str) -> isize {
+    let bytes = s.as_bytes();
+    let mut delta = 0isize;
+    let mut i = 0usize;
+    let mut in_str: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = in_str {
+            if b == b'\\' && i + 1 < bytes.len() {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                in_str = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' || b == b'\'' || b == b'`' {
+            in_str = Some(b);
+        } else if b == b'{' {
+            delta += 1;
+        } else if b == b'}' {
+            delta -= 1;
+        }
+        i += 1;
+    }
+    delta
+}
+
+fn translate_multiline_table_line(line: &str) -> String {
+    let trimmed = line.trim();
+    if trimmed.starts_with('}') {
+        return translate_expr(trimmed);
+    }
+    let has_trailing_comma = trimmed.ends_with(',');
+    let body = trimmed.strip_suffix(',').unwrap_or(trimmed).trim();
+    if let Some((lhs, rhs)) = split_top_level_assign(body) {
+        let key = lhs.trim();
+        let val = translate_expr(rhs.trim());
+        // Convert empty `{}` array fallback inside reactive stores safely
+        let comma = if has_trailing_comma { "," } else { "" };
+        return format!("{key}: {val}{comma}");
+    }
+    translate_expr(trimmed)
+}
+
+fn split_top_level_assign(s: &str) -> Option<(&str, &str)> {
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    let mut depth = 0isize;
+    let mut in_str: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = in_str {
+            if b == b'\\' && i + 1 < bytes.len() {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                in_str = None;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'"' | b'\'' => in_str = Some(b),
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b'=' if depth == 0 => {
+                let prev = if i > 0 { bytes[i - 1] } else { 0 };
+                let next = bytes.get(i + 1).copied().unwrap_or(0);
+                if prev != b'=' && prev != b'~' && prev != b'!' && prev != b'<' && prev != b'>' && next != b'=' {
+                    return Some((&s[..i], &s[i + 1..]));
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
 fn paren_delta(s: &str) -> isize {
@@ -841,5 +1073,31 @@ return Counter
         assert!(js.contains("let [count, setCount] = useState(props.initial || 0);"));
         assert!(js.contains("() => { setCount(count + 1); }"));
         assert!(js.contains("export default Counter;"));
+    }
+
+    #[test]
+    fn supports_reactive_signal_and_require_es_imports() {
+        let src = r#"
+local store = require("./kanban_store")
+local Card = require("./kanban_card.luax")
+
+return function(props)
+    local state = reactive({ open = false })
+    local count = signal(0)
+    return (
+        <div>
+            <Card title={store.title} count={count()} />
+            <button onClick={function() state.open = not state.open end}>Toggle</button>
+        </div>
+    )
+end
+"#;
+        let js = compile_to_js(src, "board.luax").unwrap();
+        assert!(js.contains(r#"import store from "./kanban_store.js";"#));
+        assert!(js.contains(r#"import Card from "./kanban_card.js";"#));
+        assert!(js.contains("export function reactive(initial)"));
+        assert!(js.contains("export function signal(initial)"));
+        assert!(js.contains("globalThis.__ob_rt"));
+        assert!(js.contains("let state = reactive({ open: false });"));
     }
 }

@@ -1,50 +1,104 @@
-# Compile to JavaScript (`--target js`)
+# Compile to JavaScript (`--target js`) & Reactive Islands
 
-Inspired by **Gleam**, Orbita includes a compiler from **Lua / TypeLua (`.tyl`) / `.luax` to modern JavaScript (ES Modules)** — letting you share components and logic between the Luau backend and the browser.
+Inspired by **Gleam** and **Vue/Solid**, Orbita includes a compiler from **Lua / TypeLua (`.tyl`) / `.luax` to modern JavaScript (ES Modules)** with a tiny built-in reactive runtime (`reactive`, `signal`, `computed`, `hydrateIslands`) — letting you build granular interactive **Islands** with zero Node.js bundler.
 
 ## Usage
 
 ```bash
-ob build src/card.luax --target js -o dist/card.js
+ob build src/islands/counter.luax --target js -o public/islands/counter.js
 ```
 
-## What Gets Compiled
+## Reactive Primitives (No `useState` Required)
 
-- **TypeLua annotations:** strips type annotations (`local x: number = 1`, typed parameters/returns, `type Foo = { ... }` declarations).
-- **Control flow:** `if / elseif / else / end`, `while ... do ... end`, numeric `for i = 1, 10 do ... end`, and `for k, v in pairs/ipairs(t) do ... end`.
-- **Tables:** automatically distinguishes object literals (`{ a = 1 }` → `{ a: 1 }`) from arrays (`{ 1, 2, 3 }` → `[1, 2, 3]`).
-- **Operators:** `..` → `+`, `~=` → `!==`, `==` → `===`, `and` → `&&`, `or` → `||`, `not` → `!`, `nil` → `null`, `#x` → `x.length`.
-- **Top-level exports:** global functions (`function Card(...)`) are emitted as `export function Card(...)`.
-- **Minimal runtime preamble:** generated JS includes `ob_jsx`, `renderToString`, `escapeHtml`, and `mount(node, container)` for zero-dependency browser mounting.
+Every compiled ES Module shares a single global reactive runtime (`globalThis.__ob_rt`), so multiple Islands on the same page can be hydrated in one `hydrateIslands({ ... })` call and share state effortlessly.
 
-## Example
+### 1. `reactive(obj)` — Local State & Shared Stores (Vue / Pinia Style)
 
-Input (`src/card.luax`):
+Mutate properties directly — no `[val, setVal]` tuples or hook rules:
 
 ```lua
-type CardProps = {
-    title: string,
-}
+-- src/islands/pomodoro.luax
+return function(props)
+    local state = reactive({
+        seconds = (props.focus_mins or 25) * 60,
+        running = false,
+    })
 
-function Card(props: CardProps)
-    local msg: string = "Card: " .. props.title
-    return <section class="card"><h2>{msg}</h2></section>
+    local function reset()
+        state.running = false
+        state.seconds = 1500
+    end
+
+    return (
+        <div class="card">
+            <p>{tostring(state.seconds)}s</p>
+            <button onClick={function() state.running = not state.running end}>
+                {if state.running then "Pause" else "Start"}
+            </button>
+            <button onClick={reset}>Reset</button>
+        </div>
+    )
 end
 ```
 
-Output (`dist/card.js`):
+### 2. Shared Stores & `require("./...")` → ES `import`
 
-```javascript
-export function Card(props) {
-  let msg = "Card: " + props.title;
-  return ob_jsx("section", { "class": "card" }, [ob_jsx("h2", {}, [msg])]);
-}
+When `reactive({...})` is called at module top-level, it becomes a **shared reactive store** across any number of granular Islands. Top-level `local x = require("./...")` compiles directly to ES `import x from "./....js"`:
+
+```lua
+-- src/islands/kanban_store.tyl
+return reactive({
+    prio = "all",
+    cards = {},
+})
 ```
 
-Mount directly in the browser:
+```lua
+-- src/islands/kanban_filter.luax
+local store = require("./kanban_store")
+
+return function()
+    return (
+        <div class="tabs">
+            <button onClick={function() store.prio = "all" end}>All</button>
+            <button onClick={function() store.prio = "high" end}>High</button>
+        </div>
+    )
+end
+```
+
+### 3. `signal(initial)` & `computed(fn)` (Angular / Solid Style)
+
+```lua
+local count = signal(0)
+local doubled = computed(function() return count() * 2 end)
+
+count.set(count() + 1)
+-- or count.update(function(v) return v + 1 end)
+```
+
+---
+
+## What Gets Compiled
+
+- **TypeLua annotations:** strips type annotations (`local x: number = 1`, typed parameters/returns, `type Foo = { ... }`).
+- **ES Imports & Exports:** top-level `local M = require("./mod")` → `import M from "./mod.js"`; top-level `return ...` → `export default ...`.
+- **Multiline tables & JSX:** multiline `reactive({ ... })` tables and multiline `return (<div />)` blocks compile cleanly.
+- **Control flow:** `if / elseif / else / end`, inline Luau ternaries (`if c then a else b`), `while`, numeric `for`, and `ipairs`/`pairs`.
+- **Operators & shims:** `..` → `+`, `~=` → `!==`, `==` → `===`, `and` → `&&`, `or` → `||`, `not` → `!`, `nil` → `null`, `#x` → `x.length`, plus built-in `tostring`, `tonumber`, `print`, and `math` (`floor`, `ceil`, `abs`, `min`, `max`, `round`, `random`).
+- **Built-in micro-runtime:** `ob_jsx`, `renderToString`, `escapeHtml`, `reactive`, `signal`, `computed`, `mount`, and `hydrateIslands`.
+
+## Hydrating Islands in the Browser
 
 ```javascript
-import { Card, mount } from "./dist/card.js";
+// public/islands/boot.js
+import PomodoroTimer, { hydrateIslands } from "./pomodoro.js";
+import KanbanFilter from "./kanban_filter.js";
+import KanbanColumn from "./kanban_column.js";
 
-mount(Card({ title: "Orbita in the Browser" }), document.getElementById("app"));
+hydrateIslands({
+  PomodoroTimer,
+  KanbanFilter,
+  KanbanColumn,
+});
 ```
