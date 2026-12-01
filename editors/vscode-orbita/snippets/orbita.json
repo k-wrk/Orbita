@@ -1,0 +1,36 @@
+{
+  "Orbita HTTP Router": {
+    "prefix": "ob-router",
+    "body": [
+      "local http = require(\"ob:http\")",
+      "local router = require(\"ob:router\")",
+      "",
+      "local app = router.new()",
+      "    :use(router.metrics())",
+      "    :get(\"/api/health\", function(ctx)",
+      "        return ctx:json({ ok = true })",
+      "    end)",
+      "",
+      "http.serve({ host = \"0.0.0.0\", port = 8080 }, app:handler())"
+    ],
+    "description": "Scaffold an Orbita HTTP server with ob:router and /metrics"
+  },
+  "Orbita Cache Remember": {
+    "prefix": "ob-cache",
+    "body": [
+      "local data = cache.remember(\"${1:key}\", ${2:60}, function()",
+      "    return ${3:compute()}",
+      "end)"
+    ],
+    "description": "Laravel-style ob:cache remember block"
+  },
+  "Orbita Job Queue": {
+    "prefix": "ob-queue",
+    "body": [
+      "local queue = require(\"ob:queue\")",
+      "local q = queue.open()",
+      "q:push(\"${1:send_email}\", { ${2:to = \"user@example.com\"} })"
+    ],
+    "description": "Push a persistent background job to ob:queue"
+  }
+}

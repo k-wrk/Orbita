@@ -1,0 +1,9 @@
+{
+  "scopeName": "text.html.orbita",
+  "injectionSelector": "L:text.html.basic, L:text.html.derivative",
+  "patterns": [
+    { "name": "keyword.control.orbita.html", "match": "@(if|else\\s+if|else|for|empty)\\b" },
+    { "name": "meta.embedded.expression.orbita.html", "begin": "\\{\\{\\{?", "end": "\\}\\}\\}?", "beginCaptures": { "0": { "name": "punctuation.definition.template-expression.begin" } }, "endCaptures": { "0": { "name": "punctuation.definition.template-expression.end" } } },
+    { "name": "entity.other.attribute-name.directive.orbita.html", "match": "(?<=\\s)[:@][A-Za-z][A-Za-z0-9_.-]*(?==)" }
+  ]
+}

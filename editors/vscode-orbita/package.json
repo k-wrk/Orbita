@@ -1,0 +1,43 @@
+{
+  "name": "orbita-lang",
+  "displayName": "Orbita (TypeLua, .luax & .html Templates)",
+  "description": "Syntax highlighting, snippets, and LSP integration for Orbita (.tyl, .luax, .tylx, and Orbita .html templates).",
+  "version": "0.3.0",
+  "publisher": "k-wrk",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Programming Languages", "Snippets"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "typelua",
+        "aliases": ["TypeLua", "Orbita", "luax"],
+        "extensions": [".tyl", ".luax", ".tylx"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "typelua",
+        "scopeName": "source.typelua",
+        "path": "./syntaxes/typelua.tmLanguage.json"
+      },
+      {
+        "scopeName": "text.html.orbita",
+        "injectTo": ["text.html.basic", "text.html.derivative"],
+        "path": "./syntaxes/orbita-html.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "typelua",
+        "path": "./snippets/orbita.json"
+      },
+      {
+        "language": "lua",
+        "path": "./snippets/orbita.json"
+      }
+    ]
+  }
+}

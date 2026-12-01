@@ -6,7 +6,7 @@ hide:
 ---
 
 <div class="orb-hero">
-  <div class="orb-badge">v0.2.2</div>
+  <div class="orb-badge">v0.3.0</div>
   <h1>The <span class="orb-hero-gradient">all-in-one</span> runtime for Lua.</h1>
   <p class="orb-subtitle">
     Run modern Lua with optional typing, native speed, Deno-style security permissions, bundled SQLite, a decentralized package manager, and Go-style single-file executables.

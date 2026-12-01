@@ -1,0 +1,16 @@
+{
+  "scopeName": "source.typelua",
+  "name": "TypeLua / LuaX (Orbita)",
+  "patterns": [
+    { "name": "comment.line.double-dash.typelua", "match": "--.*$" },
+    { "name": "string.quoted.double.typelua", "begin": "\"", "end": "\"", "patterns": [{ "name": "constant.character.escape.typelua", "match": "\\\\." }] },
+    { "name": "string.quoted.single.typelua", "begin": "'", "end": "'", "patterns": [{ "name": "constant.character.escape.typelua", "match": "\\\\." }] },
+    { "name": "support.module.orbita.typelua", "match": "\"ob:(http|router|db|sqlite|cache|json|crypto|log|queue|cron|fs|env|path|process|embed|html|config)\"" },
+    { "name": "keyword.control.typelua", "match": "\\b(local|function|return|if|then|else|elseif|end|for|in|do|while|repeat|until|break|continue|type|export|and|or|not)\\b" },
+    { "name": "constant.language.typelua", "match": "\\b(true|false|nil)\\b" },
+    { "name": "storage.type.typelua", "match": "\\b(string|number|boolean|any|unknown|never|void)\\b" },
+    { "name": "constant.numeric.typelua", "match": "\\b[0-9]+(\\.[0-9]+)?\\b" },
+    { "name": "entity.name.tag.luax.typelua", "match": "</?[A-Za-z][A-Za-z0-9_-]*" },
+    { "name": "entity.other.attribute-name.luax.typelua", "match": "[:@][A-Za-z][A-Za-z0-9_.-]*" }
+  ]
+}

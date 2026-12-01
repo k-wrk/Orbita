@@ -27,6 +27,8 @@ Pass a port number (binds to `127.0.0.1`), a table, or omit `opts` to use `confi
 - `max_requests` (`number?`, optional — handy for automated tests)
 - `compress` (`boolean`, default `true`, or disabled via `ORBITA_COMPRESS=0` — useful when Nginx/CDN handles compression)
 - `compress_min_bytes` (`number`, default `1024`)
+- `workers` (`number`, default `1` or `ORBITA_WORKERS` env — spawns N `SO_REUSEPORT` multi-core workers, each with its own Luau VM + JIT)
+- `ws` (`function(socket, req)`, optional — handles RFC 6455 WebSocket upgrades with async `socket:send(msg)`, `socket:recv()`, and `socket:close()`)
 
 ### Request Object (`req`)
 

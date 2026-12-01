@@ -11,6 +11,7 @@ use argon2::{
 };
 use bytes::Bytes;
 use flate2::{Compression, write::GzEncoder};
+use futures_util::{SinkExt, StreamExt};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use hyper::header::{HeaderName, HeaderValue};
@@ -55,6 +56,9 @@ pub fn load_builtin_module(lua: &Lua, name: &str, ctx: &RuntimeContext) -> LuaRe
         "ob:process" => build_process_module(lua, ctx.clone())?,
         "ob:config" => build_config_module(lua, ctx.clone())?,
         "ob:cache" => crate::runtime::cache::build_cache_module(lua)?,
+        "ob:log" => crate::runtime::observability::build_log_module(lua)?,
+        "ob:queue" => crate::runtime::jobs::build_queue_module(lua, ctx.clone())?,
+        "ob:cron" => crate::runtime::jobs::build_cron_module(lua)?,
         _ => return Ok(None),
     };
     Ok(Some(module))
@@ -371,7 +375,12 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                 let default_compress = std::env::var("ORBITA_COMPRESS")
                     .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
                     .unwrap_or(true);
-                let (host, port, max_requests, max_body_size, compress, compress_min_bytes) =
+                let default_workers = std::env::var("ORBITA_WORKERS")
+                    .ok()
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .max(1);
+                let (host, port, max_requests, max_body_size, compress, compress_min_bytes, workers, ws_handler) =
                     match opts {
                         Value::Integer(p) => (
                             app_cfg.server.host,
@@ -380,6 +389,8 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                             10 * 1024 * 1024,
                             default_compress,
                             1024usize,
+                            default_workers,
+                            None,
                         ),
                         Value::Number(p) => (
                             app_cfg.server.host,
@@ -388,6 +399,8 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                             10 * 1024 * 1024,
                             default_compress,
                             1024usize,
+                            default_workers,
+                            None,
                         ),
                         Value::Table(tbl) => {
                             let h = tbl
@@ -400,7 +413,9 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                                 .unwrap_or(10 * 1024 * 1024);
                             let comp = tbl.get::<bool>("compress").unwrap_or(default_compress);
                             let comp_min = tbl.get::<usize>("compress_min_bytes").unwrap_or(1024);
-                            (h, p, max, max_body, comp, comp_min)
+                            let w = tbl.get::<usize>("workers").unwrap_or(default_workers).max(1);
+                            let ws = tbl.get::<Function>("ws").ok();
+                            (h, p, max, max_body, comp, comp_min, w, ws)
                         }
                         _ => (
                             app_cfg.server.host,
@@ -409,6 +424,8 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                             10 * 1024 * 1024,
                             default_compress,
                             1024usize,
+                            default_workers,
+                            None,
                         ),
                     };
 
@@ -417,7 +434,35 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     .check_net(&bind_addr)
                     .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
 
-                let listener = TcpListener::bind(&bind_addr).await.map_err(|e| {
+                // Multi-core SO_REUSEPORT cluster mode when `workers > 1` and not already a worker
+                if workers > 1 && std::env::var("ORBITA_WORKER_ID").is_err() {
+                    let exe = std::env::current_exe().map_err(|e| {
+                        mlua::Error::RuntimeError(format!("http.serve workers current_exe: {e}"))
+                    })?;
+                    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+                    println!(
+                        "Orbita HTTP cluster starting {workers} SO_REUSEPORT workers on http://{bind_addr}"
+                    );
+                    let mut children = Vec::with_capacity(workers);
+                    for id in 1..=workers {
+                        let child = tokio::process::Command::new(&exe)
+                            .args(&raw_args)
+                            .env("ORBITA_WORKER_ID", id.to_string())
+                            .spawn()
+                            .map_err(|e| {
+                                mlua::Error::RuntimeError(format!("spawn worker {id}: {e}"))
+                            })?;
+                        children.push(child);
+                    }
+                    let _ = tokio::signal::ctrl_c().await;
+                    println!("\nShutting down {workers} Orbita workers...");
+                    for mut child in children {
+                        let _ = child.kill().await;
+                    }
+                    return Ok(());
+                }
+
+                let listener = bind_reuseport_listener(&bind_addr).await.map_err(|e| {
                     mlua::Error::RuntimeError(format!("http.serve bind '{bind_addr}': {e}"))
                 })?;
 
@@ -425,7 +470,11 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     .local_addr()
                     .map(|a| a.to_string())
                     .unwrap_or_else(|_| bind_addr.clone());
-                println!("Orbita HTTP server listening on http://{local_addr}");
+                if let Ok(wid) = std::env::var("ORBITA_WORKER_ID") {
+                    println!("Orbita worker #{wid} listening on http://{local_addr}");
+                } else {
+                    println!("Orbita HTTP server listening on http://{local_addr}");
+                }
 
                 let graceful = GracefulShutdown::new();
                 let served = Arc::new(AtomicUsize::new(0));
@@ -451,16 +500,25 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     let io = TokioIo::new(stream);
                     let lua_conn = lua.clone();
                     let handler_conn = handler.clone();
+                    let ws_conn = ws_handler.clone();
                     let served_conn = served.clone();
                     let remote_ip = peer_addr.ip().to_string();
 
                     let service = service_fn(move |req: Request<Incoming>| {
                         let lua_req = lua_conn.clone();
                         let handler_req = handler_conn.clone();
+                        let ws_req = ws_conn.clone();
                         let served_req = served_conn.clone();
                         let ip = remote_ip.clone();
                         async move {
                             served_req.fetch_add(1, Ordering::Relaxed);
+                            if let Some(ws_fn) = ws_req {
+                                if hyper_tungstenite::is_upgrade_request(&req) {
+                                    return Ok::<_, std::convert::Infallible>(
+                                        handle_ws_upgrade(lua_req, req, ws_fn, ip),
+                                    );
+                                }
+                            }
                             Ok::<_, std::convert::Infallible>(
                                 handle_hyper_request(
                                     lua_req,
@@ -509,7 +567,131 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     Ok(t)
 }
 
+async fn bind_reuseport_listener(bind_addr: &str) -> std::io::Result<TcpListener> {
+    let sock_addr: std::net::SocketAddr = bind_addr.parse().map_err(|e| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("invalid addr: {e}"))
+    })?;
+    let domain = if sock_addr.is_ipv6() {
+        socket2::Domain::IPV6
+    } else {
+        socket2::Domain::IPV4
+    };
+    let socket = socket2::Socket::new(domain, socket2::Type::STREAM, Some(socket2::Protocol::TCP))?;
+    socket.set_reuse_address(true)?;
+    #[cfg(unix)]
+    socket.set_reuse_port(true)?;
+    socket.set_nonblocking(true)?;
+    socket.bind(&sock_addr.into())?;
+    socket.listen(1024)?;
+    TcpListener::from_std(socket.into())
+}
+
+type WsStream = hyper_tungstenite::WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::Upgraded>>;
+
+struct WsSocket {
+    stream: Arc<tokio::sync::Mutex<WsStream>>,
+}
+
+impl UserData for WsSocket {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_async_method("send", |_, this, msg: String| async move {
+            let mut guard = this.stream.lock().await;
+            guard
+                .send(hyper_tungstenite::tungstenite::Message::Text(msg.into()))
+                .await
+                .map_err(|e| mlua::Error::RuntimeError(format!("ws.send: {e}")))?;
+            Ok(true)
+        });
+
+        methods.add_async_method("recv", |lua, this, ()| async move {
+            let mut guard = this.stream.lock().await;
+            while let Some(item) = guard.next().await {
+                match item {
+                    Ok(hyper_tungstenite::tungstenite::Message::Text(txt)) => {
+                        return Ok(Value::String(lua.create_string(txt.as_bytes())?));
+                    }
+                    Ok(hyper_tungstenite::tungstenite::Message::Binary(bin)) => {
+                        return Ok(Value::String(lua.create_string(&bin)?));
+                    }
+                    Ok(hyper_tungstenite::tungstenite::Message::Close(_)) => {
+                        return Ok(Value::Nil);
+                    }
+                    Ok(_) => continue,
+                    Err(_) => return Ok(Value::Nil),
+                }
+            }
+            Ok(Value::Nil)
+        });
+
+        methods.add_async_method("close", |_, this, ()| async move {
+            let mut guard = this.stream.lock().await;
+            let _ = guard.close(None).await;
+            Ok(())
+        });
+    }
+}
+
+fn handle_ws_upgrade(
+    lua: Lua,
+    req: Request<Incoming>,
+    ws_fn: Function,
+    remote_ip: String,
+) -> Response<Full<Bytes>> {
+    let path = req.uri().path().to_string();
+    let query_str = req.uri().query().unwrap_or("").to_string();
+    match hyper_tungstenite::upgrade(req, None) {
+        Ok((resp, websocket)) => {
+            tokio::spawn(async move {
+                if let Ok(ws_stream) = websocket.await {
+                    if let Ok(req_tbl) = lua.create_table_with_capacity(0, 3) {
+                        let _ = req_tbl.raw_set("path", path);
+                        let _ = req_tbl.raw_set("query_string", query_str);
+                        let _ = req_tbl.raw_set("remote_addr", remote_ip);
+                        let socket = WsSocket {
+                            stream: Arc::new(tokio::sync::Mutex::new(ws_stream)),
+                        };
+                        if let Ok(ud) = lua.create_userdata(socket) {
+                            if let Err(e) = ws_fn.call_async::<Value>((ud, req_tbl)).await {
+                                eprintln!("WebSocket handler error: {e}");
+                            }
+                        }
+                    }
+                }
+            });
+            resp.map(|_| Full::new(Bytes::new()))
+        }
+        Err(e) => plain_error_response(400, &format!("WebSocket upgrade failed: {e}")),
+    }
+}
+
 async fn handle_hyper_request(
+    lua: Lua,
+    req: Request<Incoming>,
+    handler: Function,
+    max_body_size: usize,
+    remote_ip: String,
+    compress: bool,
+    compress_min_bytes: usize,
+) -> Response<Full<Bytes>> {
+    let req_start = std::time::Instant::now();
+    let http_metrics = crate::runtime::observability::metrics();
+    http_metrics.in_flight.fetch_add(1, Ordering::Relaxed);
+    let resp = handle_hyper_request_inner(
+        lua,
+        req,
+        handler,
+        max_body_size,
+        remote_ip,
+        compress,
+        compress_min_bytes,
+    )
+    .await;
+    http_metrics.in_flight.fetch_sub(1, Ordering::Relaxed);
+    http_metrics.record(resp.status().as_u16(), req_start.elapsed().as_micros() as u64);
+    resp
+}
+
+async fn handle_hyper_request_inner(
     lua: Lua,
     req: Request<Incoming>,
     handler: Function,

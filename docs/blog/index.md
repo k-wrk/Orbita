@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.3.0 — Multi-Core Workers, Real-Time (WS/SSE), Queues, Observability & Editor Tooling](v0.3.0.md)** *(2026-12-01)*
+  `SO_REUSEPORT` multi-core workers, native WebSockets & SSE, persistent `ob:queue` + `ob:cron`, `ob:log` + Prometheus `/metrics`, Radix Tree router, `ob:db` WAL pool, `ob fmt`/`ob lint`/`ob lsp`, VS Code extension, Criterion benches, and precompiled binaries.
 - **[Orbita v0.2.2 — Luau JIT, Zero-Alloc Router & 2x–3.6x Faster Runtime](v0.2.2.md)** *(2026-11-30)*
   Native Luau JIT, shared `ctx` metatable with lazy body parsing, O(1) static route lookup, SQLite `prepare_cached` + WAL reader pool, compiled `.html` bytecode caching, direct JSON streaming, and \$12 Droplet benchmarks (19.3k RPS baseline, 5.7k RPS SSR).
 - **[Orbita v0.2.1 — Three-Layer Caching, Reactive Islands & Nginx Deploy](v0.2.1.md)** *(2026-11-30)*

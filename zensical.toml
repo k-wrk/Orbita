@@ -27,9 +27,12 @@ nav = [
         ]},
         { "Stdlib (ob:*)" = [
             { "Overview" = "stdlib/overview.md" },
-            { "ob:http (Serve & Fetch)" = "stdlib/http.md" },
+            { "ob:http (Serve, Fetch & WS)" = "stdlib/http.md" },
+            { "Real-Time (WebSockets & SSE)" = "stdlib/realtime.md" },
             { "ob:db & Migrations" = "stdlib/db.md" },
             { "ob:cache & HTTP Caching" = "stdlib/cache.md" },
+            { "ob:queue & ob:cron" = "stdlib/jobs.md" },
+            { "ob:log & Prometheus /metrics" = "stdlib/observability.md" },
             { "ob:config (config.toml)" = "stdlib/config.md" },
             { "ob:fs, ob:path, ob:env & ob:process" = "stdlib/fs-and-env.md" },
             { "ob:sqlite, ob:json & ob:crypto" = "stdlib/data.md" },
@@ -40,7 +43,22 @@ nav = [
         ]},
         { "Tooling" = [
             { "Test Runner (ob test)" = "tooling/testing.md" },
+            { "Formatting, Linting & LSP" = "tooling/editor-and-quality.md" },
             { "Single-File Binary & Embed" = "tooling/build-compile.md" },
+        ]},
+    ]},
+    { "Architecture & Cookbook" = [
+        { "Production Guides" = [
+            { "Modular Monolith & Layers" = "guides/modular-architecture.md" },
+            { "Auth, Sessions, API Keys & RBAC" = "guides/auth-and-rbac.md" },
+            { "Multi-Core Scaling & Tuning" = "guides/scaling-and-performance.md" },
+            { "Production Ops, Docker & Backups" = "guides/production-operations.md" },
+        ]},
+        { "Cookbook Recipes" = [
+            { "Versioned REST API & Pagination" = "cookbook/rest-api.md" },
+            { "Secure File Uploads" = "cookbook/file-uploads.md" },
+            { "Webhooks & Resilient Retries" = "cookbook/webhooks-and-retries.md" },
+            { "Integration Testing (ob test)" = "cookbook/testing-complex-apps.md" },
         ]},
     ]},
     { "Fullstack Web" = [
@@ -63,6 +81,7 @@ nav = [
     ]},
     { "Blog" = [
         { "All Posts" = "blog/index.md" },
+        { "Orbita v0.3.0 — Multi-Core, Real-Time & Tooling" = "blog/v0.3.0.md" },
         { "Orbita v0.2.2 — 2x–3.6x Faster Runtime" = "blog/v0.2.2.md" },
         { "Orbita v0.2.1 — Caching & Reactive Islands" = "blog/v0.2.1.md" },
         { "Three-Layer Caching & Docs" = "blog/three-layer-caching.md" },

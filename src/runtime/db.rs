@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use mlua::{
@@ -150,6 +151,112 @@ impl UserData for ColumnBuilder {
 #[derive(Clone)]
 struct OrbDb {
     conn: Arc<Mutex<Option<Connection>>>,
+    readers: Arc<Vec<Mutex<Connection>>>,
+    reader_idx: Arc<AtomicUsize>,
+    in_tx: Arc<AtomicBool>,
+}
+
+fn db_open_with_pool(target: &str, conn: Connection) -> OrbDb {
+    let mut readers = Vec::new();
+    if target != ":memory:" {
+        let _ = conn.execute_batch(
+            "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA cache_size = -16000; PRAGMA temp_store = MEMORY;",
+        );
+        let p = Path::new(target);
+        for _ in 0..4 {
+            if let Ok(rconn) = Connection::open_with_flags(
+                p,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            ) {
+                let _ = rconn.execute_batch(
+                    "PRAGMA busy_timeout = 5000; PRAGMA cache_size = -16000; PRAGMA temp_store = MEMORY;",
+                );
+                readers.push(Mutex::new(rconn));
+            }
+        }
+    } else {
+        let _ = conn.execute_batch("PRAGMA foreign_keys = ON;");
+    }
+
+    OrbDb {
+        conn: Arc::new(Mutex::new(Some(conn))),
+        readers: Arc::new(readers),
+        reader_idx: Arc::new(AtomicUsize::new(0)),
+        in_tx: Arc::new(AtomicBool::new(false)),
+    }
+}
+
+fn db_query_uses_writer(sql: &str) -> bool {
+    let trimmed = sql.trim_start();
+    let upper: String = trimmed.chars().take(16).map(|c| c.to_ascii_uppercase()).collect();
+    if upper.starts_with("PRAGMA")
+        || upper.starts_with("INSERT")
+        || upper.starts_with("UPDATE")
+        || upper.starts_with("DELETE")
+        || upper.starts_with("CREATE")
+        || upper.starts_with("DROP")
+        || upper.starts_with("ALTER")
+        || upper.starts_with("BEGIN")
+        || upper.starts_with("COMMIT")
+        || upper.starts_with("ROLLBACK")
+    {
+        return true;
+    }
+    let lower = sql.to_ascii_lowercase();
+    lower.contains("last_insert_rowid") || lower.contains("changes()")
+}
+
+fn run_db_cached_query(
+    lua: &Lua,
+    conn: &Connection,
+    sql: &str,
+    params: &[SqlValue],
+) -> LuaResult<Table> {
+    let mut stmt = conn
+        .prepare_cached(sql)
+        .map_err(|e| mlua::Error::RuntimeError(format!("ob:db prepare: {e} (SQL: {sql})")))?;
+    let col_count = stmt.column_count();
+    let mut col_keys: Vec<mlua::String> = Vec::with_capacity(col_count);
+    for i in 0..col_count {
+        let name = stmt.column_name(i).unwrap_or("");
+        col_keys.push(lua.create_string(name)?);
+    }
+
+    let mut rows = stmt
+        .query(rusqlite::params_from_iter(params.iter()))
+        .map_err(|e| mlua::Error::RuntimeError(format!("ob:db query: {e}")))?;
+
+    let result = lua.create_table()?;
+    let mut idx = 1usize;
+    while let Some(row) = rows
+        .next()
+        .map_err(|e| mlua::Error::RuntimeError(format!("ob:db row: {e}")))?
+    {
+        let row_tbl = lua.create_table_with_capacity(0, col_count)?;
+        for (i, col_key) in col_keys.iter().enumerate() {
+            let val = row
+                .get_ref(i)
+                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+            let lua_val = match val {
+                rusqlite::types::ValueRef::Null => Value::Nil,
+                rusqlite::types::ValueRef::Integer(n) => {
+                    if let Ok(i32_val) = i32::try_from(n) {
+                        Value::Integer(i32_val)
+                    } else {
+                        Value::Number(n as f64)
+                    }
+                }
+                rusqlite::types::ValueRef::Real(f) => Value::Number(f),
+                rusqlite::types::ValueRef::Text(b) => Value::String(lua.create_string(b)?),
+                rusqlite::types::ValueRef::Blob(b) => Value::String(lua.create_string(b)?),
+            };
+            row_tbl.raw_set(col_key.clone(), lua_val)?;
+        }
+        result.raw_set(idx, row_tbl)?;
+        idx += 1;
+    }
+    Ok(result)
 }
 
 impl OrbDb {
@@ -161,7 +268,10 @@ impl OrbDb {
         let conn = guard
             .as_ref()
             .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
-        conn.execute(sql, rusqlite::params_from_iter(params.iter()))
+        let mut stmt = conn
+            .prepare_cached(sql)
+            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})")))?;
+        stmt.execute(rusqlite::params_from_iter(params.iter()))
             .map_err(|e| mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})")))
     }
 
@@ -177,6 +287,17 @@ impl OrbDb {
     }
 
     fn query_rows(&self, lua: &Lua, sql: &str, params: &[SqlValue]) -> LuaResult<Table> {
+        if !self.readers.is_empty()
+            && !self.in_tx.load(Ordering::Relaxed)
+            && !db_query_uses_writer(sql)
+        {
+            let idx = self.reader_idx.fetch_add(1, Ordering::Relaxed) % self.readers.len();
+            let guard = self.readers[idx]
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("ob:db reader lock poisoned".into()))?;
+            return run_db_cached_query(lua, &guard, sql, params);
+        }
+
         let guard = self
             .conn
             .lock()
@@ -184,46 +305,7 @@ impl OrbDb {
         let conn = guard
             .as_ref()
             .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
-
-        let mut stmt = conn
-            .prepare(sql)
-            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db prepare: {e} (SQL: {sql})")))?;
-        let col_names: Vec<String> = stmt.column_names().iter().map(|s| (*s).to_string()).collect();
-
-        let mut rows = stmt
-            .query(rusqlite::params_from_iter(params.iter()))
-            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db query: {e}")))?;
-
-        let result = lua.create_table()?;
-        let mut idx = 1usize;
-        while let Some(row) = rows
-            .next()
-            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db row: {e}")))?
-        {
-            let row_tbl = lua.create_table()?;
-            for (i, col_name) in col_names.iter().enumerate() {
-                let val = row
-                    .get_ref(i)
-                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-                let lua_val = match val {
-                    rusqlite::types::ValueRef::Null => Value::Nil,
-                    rusqlite::types::ValueRef::Integer(n) => {
-                        if let Ok(i32_val) = i32::try_from(n) {
-                            Value::Integer(i32_val)
-                        } else {
-                            Value::Number(n as f64)
-                        }
-                    }
-                    rusqlite::types::ValueRef::Real(f) => Value::Number(f),
-                    rusqlite::types::ValueRef::Text(b) => Value::String(lua.create_string(b)?),
-                    rusqlite::types::ValueRef::Blob(b) => Value::String(lua.create_string(b)?),
-                };
-                row_tbl.set(col_name.as_str(), lua_val)?;
-            }
-            result.set(idx, row_tbl)?;
-            idx += 1;
-        }
-        Ok(result)
+        run_db_cached_query(lua, conn, sql, params)
     }
 }
 
@@ -273,17 +355,22 @@ impl UserData for OrbDb {
 
         // db:transaction(function() ... end)
         methods.add_method("transaction", |_, this, func: Function| {
-            this.exec_sql("BEGIN TRANSACTION", &[])?;
-            match func.call::<Value>(()) {
-                Ok(val) => {
-                    this.exec_sql("COMMIT", &[])?;
-                    Ok(val)
+            this.in_tx.store(true, Ordering::Relaxed);
+            let res = (|| {
+                this.exec_sql("BEGIN TRANSACTION", &[])?;
+                match func.call::<Value>(()) {
+                    Ok(val) => {
+                        this.exec_sql("COMMIT", &[])?;
+                        Ok(val)
+                    }
+                    Err(err) => {
+                        let _ = this.exec_sql("ROLLBACK", &[]);
+                        Err(err)
+                    }
                 }
-                Err(err) => {
-                    let _ = this.exec_sql("ROLLBACK", &[]);
-                    Err(err)
-                }
-            }
+            })();
+            this.in_tx.store(false, Ordering::Relaxed);
+            res
         });
 
         // Raw SQL escape hatches
@@ -974,10 +1061,7 @@ pub fn build_db_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
             }
             .map_err(|e| mlua::Error::RuntimeError(format!("ob:db default('{target}'): {e}")))?;
 
-            let _ = conn.execute_batch("PRAGMA foreign_keys = ON;");
-            let db = OrbDb {
-                conn: Arc::new(Mutex::new(Some(conn))),
-            };
+            let db = db_open_with_pool(&target, conn);
             *slot_def.lock().unwrap() = Some(db.clone());
             lua.create_userdata(db)
         })?,
@@ -1006,10 +1090,7 @@ pub fn build_db_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
             }
             .map_err(|e| mlua::Error::RuntimeError(format!("ob:db connect('{target}'): {e}")))?;
 
-            let _ = conn.execute_batch("PRAGMA foreign_keys = ON;");
-            lua.create_userdata(OrbDb {
-                conn: Arc::new(Mutex::new(Some(conn))),
-            })
+            lua.create_userdata(db_open_with_pool(&target, conn))
         })?,
     )?;
 
