@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use mlua::{Function, Lua, LuaSerdeExt, Result as LuaResult, Table, Value};
@@ -17,19 +18,19 @@ struct CachedTemplate {
     mtime: Option<SystemTime>,
 }
 
-static TEMPLATE_CACHE: OnceLock<Mutex<HashMap<String, CachedTemplate>>> = OnceLock::new();
+static TEMPLATE_CACHE: OnceLock<RwLock<HashMap<String, CachedTemplate>>> = OnceLock::new();
 
-fn template_cache() -> &'static Mutex<HashMap<String, CachedTemplate>> {
-    TEMPLATE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+fn template_cache() -> &'static RwLock<HashMap<String, CachedTemplate>> {
+    TEMPLATE_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
 pub fn template_cache_len() -> usize {
-    template_cache().lock().map(|m| m.len()).unwrap_or(0)
+    template_cache().read().map(|m| m.len()).unwrap_or(0)
 }
 
 #[allow(dead_code)]
 pub fn clear_template_cache() {
-    if let Ok(mut m) = template_cache().lock() {
+    if let Ok(mut m) = template_cache().write() {
         m.clear();
     }
 }
@@ -52,7 +53,7 @@ pub fn get_or_compile_template_file(
     // 1. Embedded bundle (immutable for process lifetime)
     if let Some(ref embedded) = ctx.embedded_files {
         let cache_key = format!("embed:{norm}");
-        if let Ok(guard) = template_cache().lock() {
+        if let Ok(guard) = template_cache().read() {
             if let Some(entry) = guard.get(&cache_key) {
                 return Ok((entry.compiled.clone(), chunk_name));
             }
@@ -76,7 +77,7 @@ pub fn get_or_compile_template_file(
         let compiled = crate::template::compile_template(&tpl_src)
             .map_err(|e| mlua::Error::RuntimeError(format!("template '{chunk_name}': {e}")))?;
 
-        if let Ok(mut guard) = template_cache().lock() {
+        if let Ok(mut guard) = template_cache().write() {
             guard.insert(
                 cache_key,
                 CachedTemplate {
@@ -88,11 +89,24 @@ pub fn get_or_compile_template_file(
         return Ok((compiled, chunk_name));
     }
 
-    // 2. Filesystem
+    // 2. Filesystem — in production mode (!is_watch), check cache BEFORE any disk stat() syscall!
+    let prod_key = format!("fs:{}:{norm}", ctx.project_dir.to_string_lossy());
+    if !is_watch {
+        if let Ok(guard) = template_cache().read() {
+            if let Some(entry) = guard.get(&prod_key) {
+                return Ok((entry.compiled.clone(), chunk_name));
+            }
+        }
+    }
+
     let p1 = ctx.project_dir.join(&norm);
     let p2 = ctx.project_dir.join("src").join(&norm);
     let target = if p1.is_file() { p1 } else { p2 };
-    let cache_key = format!("fs:{}", target.to_string_lossy());
+    let cache_key = if is_watch {
+        format!("fs:{}", target.to_string_lossy())
+    } else {
+        prod_key
+    };
 
     let current_mtime = if is_watch {
         std::fs::metadata(&target)
@@ -102,10 +116,12 @@ pub fn get_or_compile_template_file(
         None
     };
 
-    if let Ok(guard) = template_cache().lock() {
-        if let Some(entry) = guard.get(&cache_key) {
-            if !is_watch || (current_mtime.is_some() && entry.mtime == current_mtime) {
-                return Ok((entry.compiled.clone(), chunk_name));
+    if is_watch {
+        if let Ok(guard) = template_cache().read() {
+            if let Some(entry) = guard.get(&cache_key) {
+                if current_mtime.is_some() && entry.mtime == current_mtime {
+                    return Ok((entry.compiled.clone(), chunk_name));
+                }
             }
         }
     }
@@ -115,7 +131,7 @@ pub fn get_or_compile_template_file(
     let compiled = crate::template::compile_template(&tpl_src)
         .map_err(|e| mlua::Error::RuntimeError(format!("template '{chunk_name}': {e}")))?;
 
-    if let Ok(mut guard) = template_cache().lock() {
+    if let Ok(mut guard) = template_cache().write() {
         guard.insert(
             cache_key,
             CachedTemplate {
@@ -133,7 +149,7 @@ pub fn get_or_compile_inline_template(template_src: &str, chunk_name: &str) -> L
     let hash = short_sha256(template_src.as_bytes(), 16);
     let cache_key = format!("inline:{hash}");
 
-    if let Ok(guard) = template_cache().lock() {
+    if let Ok(guard) = template_cache().read() {
         if let Some(entry) = guard.get(&cache_key) {
             return Ok(entry.compiled.clone());
         }
@@ -142,7 +158,7 @@ pub fn get_or_compile_inline_template(template_src: &str, chunk_name: &str) -> L
     let compiled = crate::template::compile_template(template_src)
         .map_err(|e| mlua::Error::RuntimeError(format!("template '{chunk_name}': {e}")))?;
 
-    if let Ok(mut guard) = template_cache().lock() {
+    if let Ok(mut guard) = template_cache().write() {
         // Prevent unbounded growth for dynamically generated inline templates
         if guard.len() < 512 {
             guard.insert(
@@ -361,7 +377,7 @@ pub fn resolve_asset_url(ctx: &RuntimeContext, input: &str) -> String {
 // ============================================================================
 
 struct CacheEntry {
-    value: serde_json::Value,
+    value: Arc<serde_json::Value>,
     expires_at: Option<Instant>,
     last_accessed: Instant,
 }
@@ -369,8 +385,8 @@ struct CacheEntry {
 struct CacheStore {
     entries: HashMap<String, CacheEntry>,
     max_entries: usize,
-    hits: u64,
-    misses: u64,
+    hits: AtomicU64,
+    misses: AtomicU64,
 }
 
 impl CacheStore {
@@ -378,8 +394,8 @@ impl CacheStore {
         Self {
             entries: HashMap::new(),
             max_entries: 10_000,
-            hits: 0,
-            misses: 0,
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
         }
     }
 
@@ -388,30 +404,44 @@ impl CacheStore {
             .retain(|_, entry| entry.expires_at.map(|exp| exp > now).unwrap_or(true));
     }
 
+    fn get_shared(&self, key: &str) -> Option<Arc<serde_json::Value>> {
+        if let Some(entry) = self.entries.get(key) {
+            if let Some(exp) = entry.expires_at {
+                if exp <= Instant::now() {
+                    self.misses.fetch_add(1, Ordering::Relaxed);
+                    return None;
+                }
+            }
+            self.hits.fetch_add(1, Ordering::Relaxed);
+            return Some(Arc::clone(&entry.value));
+        }
+        self.misses.fetch_add(1, Ordering::Relaxed);
+        None
+    }
+
+    #[allow(dead_code)]
     fn get(&mut self, key: &str) -> Option<serde_json::Value> {
         let now = Instant::now();
         if let Some(entry) = self.entries.get_mut(key) {
             if let Some(exp) = entry.expires_at {
                 if exp <= now {
                     self.entries.remove(key);
-                    self.misses += 1;
+                    self.misses.fetch_add(1, Ordering::Relaxed);
                     return None;
                 }
             }
             entry.last_accessed = now;
-            self.hits += 1;
-            return Some(entry.value.clone());
+            self.hits.fetch_add(1, Ordering::Relaxed);
+            return Some((*entry.value).clone());
         }
-        self.misses += 1;
+        self.misses.fetch_add(1, Ordering::Relaxed);
         None
     }
 
-    fn has(&mut self, key: &str) -> bool {
-        let now = Instant::now();
+    fn has(&self, key: &str) -> bool {
         if let Some(entry) = self.entries.get(key) {
             if let Some(exp) = entry.expires_at {
-                if exp <= now {
-                    self.entries.remove(key);
+                if exp <= Instant::now() {
                     return false;
                 }
             }
@@ -449,7 +479,7 @@ impl CacheStore {
         self.entries.insert(
             key,
             CacheEntry {
-                value,
+                value: Arc::new(value),
                 expires_at,
                 last_accessed: now,
             },
@@ -471,10 +501,10 @@ impl CacheStore {
     }
 }
 
-static APP_CACHE: OnceLock<Mutex<CacheStore>> = OnceLock::new();
+static APP_CACHE: OnceLock<RwLock<CacheStore>> = OnceLock::new();
 
-fn app_cache() -> &'static Mutex<CacheStore> {
-    APP_CACHE.get_or_init(|| Mutex::new(CacheStore::new()))
+fn app_cache() -> &'static RwLock<CacheStore> {
+    APP_CACHE.get_or_init(|| RwLock::new(CacheStore::new()))
 }
 
 pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
@@ -485,13 +515,13 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
         "get",
         lua.create_function(|lua, key: String| {
             let val = {
-                let mut store = app_cache()
-                    .lock()
+                let store = app_cache()
+                    .read()
                     .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
-                store.get(&key)
+                store.get_shared(&key)
             };
             match val {
-                Some(v) => lua.to_value(&v),
+                Some(v) => lua.to_value(v.as_ref()),
                 None => Ok(Value::Nil),
             }
         })?,
@@ -504,14 +534,14 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
             |lua, (key, value, ttl): (String, Value, Option<f64>)| {
                 if matches!(value, Value::Nil) {
                     let mut store = app_cache()
-                        .lock()
+                        .write()
                         .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
                     store.delete(&key);
                     return Ok(true);
                 }
                 let json_val: serde_json::Value = lua.from_value(value)?;
                 let mut store = app_cache()
-                    .lock()
+                    .write()
                     .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
                 store.set(key, json_val, ttl);
                 Ok(true)
@@ -523,8 +553,8 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
     t.set(
         "has",
         lua.create_function(|_, key: String| {
-            let mut store = app_cache()
-                .lock()
+            let store = app_cache()
+                .read()
                 .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
             Ok(store.has(&key))
         })?,
@@ -535,7 +565,7 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
         "delete",
         lua.create_function(|_, key: String| {
             let mut store = app_cache()
-                .lock()
+                .write()
                 .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
             Ok(store.delete(&key))
         })?,
@@ -546,7 +576,7 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
         "delete_prefix",
         lua.create_function(|_, prefix: String| {
             let mut store = app_cache()
-                .lock()
+                .write()
                 .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
             Ok(store.delete_prefix(&prefix))
         })?,
@@ -557,7 +587,7 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
         "clear",
         lua.create_function(|_, ()| {
             let mut store = app_cache()
-                .lock()
+                .write()
                 .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
             store.clear();
             Ok(())
@@ -569,20 +599,20 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
         "remember",
         lua.create_function(|lua, (key, ttl, compute): (String, Option<f64>, Function)| {
             let cached = {
-                let mut store = app_cache()
-                    .lock()
+                let store = app_cache()
+                    .read()
                     .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
-                store.get(&key)
+                store.get_shared(&key)
             };
             if let Some(v) = cached {
-                return lua.to_value(&v);
+                return lua.to_value(v.as_ref());
             }
 
             let fresh: Value = compute.call(())?;
             if !matches!(fresh, Value::Nil) {
                 let json_val: serde_json::Value = lua.from_value(fresh.clone())?;
                 let mut store = app_cache()
-                    .lock()
+                    .write()
                     .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
                 store.set(key, json_val, ttl);
             }
@@ -595,7 +625,7 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
         "configure",
         lua.create_function(|_, opts: Table| {
             let mut store = app_cache()
-                .lock()
+                .write()
                 .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
             if let Ok(max) = opts.get::<usize>("max_entries") {
                 store.max_entries = max.max(1);
@@ -622,10 +652,15 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
         lua.create_function(|lua, ()| {
             let (size, max_entries, hits, misses) = {
                 let mut store = app_cache()
-                    .lock()
+                    .write()
                     .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
                 store.purge_expired(Instant::now());
-                (store.entries.len(), store.max_entries, store.hits, store.misses)
+                (
+                    store.entries.len(),
+                    store.max_entries,
+                    store.hits.load(Ordering::Relaxed),
+                    store.misses.load(Ordering::Relaxed),
+                )
             };
             let stats = lua.create_table()?;
             stats.set("size", size)?;

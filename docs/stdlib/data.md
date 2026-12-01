@@ -4,7 +4,7 @@ Native modules for persistence, serialization, and cryptography.
 
 ## `ob:sqlite`
 
-SQLite is statically bundled inside `ob` (`rusqlite` bundled), requiring no external `libsqlite3` installation.
+SQLite is statically bundled inside `ob` (`rusqlite` bundled), requiring no external `libsqlite3` installation. For disk-backed databases, Orbita automatically enables **WAL mode**, **`busy_timeout=5000`**, **prepared statement caching (`prepare_cached`)**, and a **read-only connection pool** so concurrent `SELECT` queries never block on the writer lock.
 
 - `sqlite.open(path?)` — opens `":memory:"` (default, no permissions required) or a database file on disk (requires `--allow-read` and `--allow-write`).
 - `db:exec(sql, params?)` — executes DDL/DML statements and returns the number of affected rows.

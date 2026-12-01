@@ -190,26 +190,24 @@ fn build_json_module(lua: &Lua) -> LuaResult<Table> {
 
     t.set(
         "encode",
-        lua.create_function(|lua, val: Value| {
-            let json_val: serde_json::Value = lua.from_value(val)?;
-            serde_json::to_string(&json_val)
+        lua.create_function(|_, val: Value| {
+            serde_json::to_string(&val)
                 .map_err(|e| mlua::Error::RuntimeError(format!("json.encode: {e}")))
         })?,
     )?;
 
     t.set(
         "encode_pretty",
-        lua.create_function(|lua, val: Value| {
-            let json_val: serde_json::Value = lua.from_value(val)?;
-            serde_json::to_string_pretty(&json_val)
+        lua.create_function(|_, val: Value| {
+            serde_json::to_string_pretty(&val)
                 .map_err(|e| mlua::Error::RuntimeError(format!("json.encode_pretty: {e}")))
         })?,
     )?;
 
     t.set(
         "decode",
-        lua.create_function(|lua, raw: String| {
-            let json_val: serde_json::Value = serde_json::from_str(&raw)
+        lua.create_function(|lua, raw: mlua::String| {
+            let json_val: serde_json::Value = serde_json::from_slice(&raw.as_bytes())
                 .map_err(|e| mlua::Error::RuntimeError(format!("json.decode: {e}")))?;
             lua.to_value(&json_val)
         })?,
@@ -370,22 +368,49 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     }
                 };
 
-                let (host, port, max_requests, max_body_size) = match opts {
-                    Value::Integer(p) => (app_cfg.server.host, p as u16, None, 10 * 1024 * 1024),
-                    Value::Number(p) => (app_cfg.server.host, p as u16, None, 10 * 1024 * 1024),
-                    Value::Table(tbl) => {
-                        let h = tbl
-                            .get::<String>("host")
-                            .unwrap_or_else(|_| app_cfg.server.host.clone());
-                        let p = tbl.get::<u16>("port").unwrap_or(app_cfg.server.port);
-                        let max = tbl.get::<usize>("max_requests").ok();
-                        let max_body = tbl
-                            .get::<usize>("max_body_size")
-                            .unwrap_or(10 * 1024 * 1024);
-                        (h, p, max, max_body)
-                    }
-                    _ => (app_cfg.server.host, app_cfg.server.port, None, 10 * 1024 * 1024),
-                };
+                let default_compress = std::env::var("ORBITA_COMPRESS")
+                    .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+                    .unwrap_or(true);
+                let (host, port, max_requests, max_body_size, compress, compress_min_bytes) =
+                    match opts {
+                        Value::Integer(p) => (
+                            app_cfg.server.host,
+                            p as u16,
+                            None,
+                            10 * 1024 * 1024,
+                            default_compress,
+                            1024usize,
+                        ),
+                        Value::Number(p) => (
+                            app_cfg.server.host,
+                            p as u16,
+                            None,
+                            10 * 1024 * 1024,
+                            default_compress,
+                            1024usize,
+                        ),
+                        Value::Table(tbl) => {
+                            let h = tbl
+                                .get::<String>("host")
+                                .unwrap_or_else(|_| app_cfg.server.host.clone());
+                            let p = tbl.get::<u16>("port").unwrap_or(app_cfg.server.port);
+                            let max = tbl.get::<usize>("max_requests").ok();
+                            let max_body = tbl
+                                .get::<usize>("max_body_size")
+                                .unwrap_or(10 * 1024 * 1024);
+                            let comp = tbl.get::<bool>("compress").unwrap_or(default_compress);
+                            let comp_min = tbl.get::<usize>("compress_min_bytes").unwrap_or(1024);
+                            (h, p, max, max_body, comp, comp_min)
+                        }
+                        _ => (
+                            app_cfg.server.host,
+                            app_cfg.server.port,
+                            None,
+                            10 * 1024 * 1024,
+                            default_compress,
+                            1024usize,
+                        ),
+                    };
 
                 let bind_addr = format!("{host}:{port}");
                 perms
@@ -437,7 +462,16 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                         async move {
                             served_req.fetch_add(1, Ordering::Relaxed);
                             Ok::<_, std::convert::Infallible>(
-                                handle_hyper_request(lua_req, req, handler_req, max_body_size, ip).await,
+                                handle_hyper_request(
+                                    lua_req,
+                                    req,
+                                    handler_req,
+                                    max_body_size,
+                                    ip,
+                                    compress,
+                                    compress_min_bytes,
+                                )
+                                .await,
                             )
                         }
                     });
@@ -481,24 +515,27 @@ async fn handle_hyper_request(
     handler: Function,
     max_body_size: usize,
     remote_ip: String,
+    compress: bool,
+    compress_min_bytes: usize,
 ) -> Response<Full<Bytes>> {
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
     let query_str = req.uri().query().unwrap_or("").to_string();
 
     let mut accepts_gzip = false;
-    let headers_tbl = match lua.create_table() {
+    let headers_tbl = match lua.create_table_with_capacity(0, req.headers().len()) {
         Ok(t) => t,
         Err(e) => return plain_error_response(500, &e.to_string()),
     };
 
     for (k, v) in req.headers() {
-        let key = k.as_str().to_ascii_lowercase();
+        // Hyper HeaderName::as_str() is already guaranteed lowercase
+        let key = k.as_str();
         if let Ok(val) = v.to_str() {
-            if key == "accept-encoding" && val.to_ascii_lowercase().contains("gzip") {
+            if compress && key == "accept-encoding" && val.contains("gzip") {
                 accepts_gzip = true;
             }
-            let _ = headers_tbl.set(key, val);
+            let _ = headers_tbl.raw_set(key, val);
         }
     }
 
@@ -508,9 +545,16 @@ async fn handle_hyper_request(
         Ok(collected) => collected.to_bytes(),
         Err(_) => return plain_error_response(413, "Payload Too Large"),
     };
-    let body_lua = match lua.create_string(&body_bytes) {
-        Ok(s) => s,
-        Err(e) => return plain_error_response(500, &e.to_string()),
+    let body_lua = if body_bytes.is_empty() {
+        match lua.create_string("") {
+            Ok(s) => s,
+            Err(e) => return plain_error_response(500, &e.to_string()),
+        }
+    } else {
+        match lua.create_string(&body_bytes) {
+            Ok(s) => s,
+            Err(e) => return plain_error_response(500, &e.to_string()),
+        }
     };
 
     let query_tbl = match lua.create_table() {
@@ -520,24 +564,24 @@ async fn handle_hyper_request(
     if !query_str.is_empty() {
         for pair in query_str.split('&') {
             if let Some((k, v)) = pair.split_once('=') {
-                let _ = query_tbl.set(k, v);
+                let _ = query_tbl.raw_set(k, v);
             } else if !pair.is_empty() {
-                let _ = query_tbl.set(pair, "");
+                let _ = query_tbl.raw_set(pair, "");
             }
         }
     }
 
-    let req_tbl = match lua.create_table() {
+    let req_tbl = match lua.create_table_with_capacity(0, 8) {
         Ok(t) => t,
         Err(e) => return plain_error_response(500, &e.to_string()),
     };
-    let _ = req_tbl.set("method", method);
-    let _ = req_tbl.set("path", path);
-    let _ = req_tbl.set("remote_addr", remote_ip);
-    let _ = req_tbl.set("query_string", query_str);
-    let _ = req_tbl.set("query", query_tbl);
-    let _ = req_tbl.set("headers", headers_tbl);
-    let _ = req_tbl.set("body", body_lua);
+    let _ = req_tbl.raw_set("method", method);
+    let _ = req_tbl.raw_set("path", path);
+    let _ = req_tbl.raw_set("remote_addr", remote_ip);
+    let _ = req_tbl.raw_set("query_string", query_str);
+    let _ = req_tbl.raw_set("query", query_tbl);
+    let _ = req_tbl.raw_set("headers", headers_tbl);
+    let _ = req_tbl.raw_set("body", body_lua);
 
     let res_val = match handler.call_async::<Value>(req_tbl).await {
         Ok(v) => v,
@@ -553,7 +597,11 @@ async fn handle_hyper_request(
     };
 
     let mut gzipped = false;
-    if accepts_gzip && resp_body.len() >= 1024 && is_compressible_mime(&content_type) {
+    if compress
+        && accepts_gzip
+        && resp_body.len() >= compress_min_bytes
+        && is_compressible_mime(&content_type)
+    {
         let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
         if encoder.write_all(&resp_body).is_ok()
             && let Ok(compressed) = encoder.finish()
@@ -697,11 +745,89 @@ fn extract_http_response(
 }
 
 // ============================================================================
-// orb:sqlite (rusqlite bundled)
+// orb:sqlite (rusqlite bundled — prepared statement cache + WAL reader pool)
 // ============================================================================
 
 struct SqliteDb {
     conn: Arc<Mutex<Option<Connection>>>,
+    readers: Arc<Vec<Mutex<Connection>>>,
+    reader_idx: Arc<AtomicUsize>,
+}
+
+fn query_uses_writer(sql: &str) -> bool {
+    let trimmed = sql.trim_start();
+    // Statements that depend on writer connection state or mutate DB
+    let upper: String = trimmed.chars().take(24).map(|c| c.to_ascii_uppercase()).collect();
+    if upper.starts_with("PRAGMA")
+        || upper.starts_with("INSERT")
+        || upper.starts_with("UPDATE")
+        || upper.starts_with("DELETE")
+        || upper.starts_with("CREATE")
+        || upper.starts_with("DROP")
+        || upper.starts_with("ALTER")
+        || upper.starts_with("BEGIN")
+        || upper.starts_with("COMMIT")
+        || upper.starts_with("ROLLBACK")
+    {
+        return true;
+    }
+    let lower = sql.to_ascii_lowercase();
+    lower.contains("last_insert_rowid") || lower.contains("changes()")
+}
+
+fn run_cached_query(
+    lua: &Lua,
+    conn: &Connection,
+    sql: &str,
+    sql_params: &[SqlValue],
+) -> LuaResult<Table> {
+    let mut stmt = conn
+        .prepare_cached(sql)
+        .map_err(|e| mlua::Error::RuntimeError(format!("sqlite.query prepare: {e}")))?;
+
+    let col_count = stmt.column_count();
+    let mut col_keys: Vec<mlua::String> = Vec::with_capacity(col_count);
+    for i in 0..col_count {
+        let name = stmt.column_name(i).unwrap_or("");
+        col_keys.push(lua.create_string(name)?);
+    }
+
+    let mut rows = stmt
+        .query(rusqlite::params_from_iter(sql_params.iter()))
+        .map_err(|e| mlua::Error::RuntimeError(format!("sqlite.query: {e}")))?;
+
+    let result = lua.create_table()?;
+    let mut row_idx = 1usize;
+
+    while let Some(row) = rows
+        .next()
+        .map_err(|e| mlua::Error::RuntimeError(format!("sqlite.query row: {e}")))?
+    {
+        let row_tbl = lua.create_table_with_capacity(0, col_count)?;
+        for (i, col_key) in col_keys.iter().enumerate() {
+            let val = row
+                .get_ref(i)
+                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+            let lua_val = match val {
+                rusqlite::types::ValueRef::Null => Value::Nil,
+                rusqlite::types::ValueRef::Integer(n) => {
+                    if n >= i32::MIN as i64 && n <= i32::MAX as i64 {
+                        Value::Integer(n as i32)
+                    } else {
+                        Value::Number(n as f64)
+                    }
+                }
+                rusqlite::types::ValueRef::Real(f) => Value::Number(f),
+                rusqlite::types::ValueRef::Text(bytes) => Value::String(lua.create_string(bytes)?),
+                rusqlite::types::ValueRef::Blob(bytes) => Value::String(lua.create_string(bytes)?),
+            };
+            row_tbl.raw_set(col_key.clone(), lua_val)?;
+        }
+        result.raw_set(row_idx, row_tbl)?;
+        row_idx += 1;
+    }
+
+    Ok(result)
 }
 
 impl UserData for SqliteDb {
@@ -716,13 +842,26 @@ impl UserData for SqliteDb {
                 .ok_or_else(|| mlua::Error::RuntimeError("conexão sqlite fechada".to_string()))?;
 
             let sql_params = lua_table_to_sql_params(params)?;
-            let changed = conn
-                .execute(&sql, rusqlite::params_from_iter(sql_params.iter()))
+            let mut stmt = conn
+                .prepare_cached(&sql)
+                .map_err(|e| mlua::Error::RuntimeError(format!("sqlite.exec: {e}")))?;
+            let changed = stmt
+                .execute(rusqlite::params_from_iter(sql_params.iter()))
                 .map_err(|e| mlua::Error::RuntimeError(format!("sqlite.exec: {e}")))?;
             Ok(changed)
         });
 
         methods.add_method("query", |lua, this, (sql, params): (String, Option<Table>)| {
+            let sql_params = lua_table_to_sql_params(params)?;
+
+            if !this.readers.is_empty() && !query_uses_writer(&sql) {
+                let idx = this.reader_idx.fetch_add(1, Ordering::Relaxed) % this.readers.len();
+                let guard = this.readers[idx]
+                    .lock()
+                    .map_err(|_| mlua::Error::RuntimeError("sqlite reader lock poisoned".to_string()))?;
+                return run_cached_query(lua, &guard, &sql, &sql_params);
+            }
+
             let guard = this
                 .conn
                 .lock()
@@ -731,51 +870,7 @@ impl UserData for SqliteDb {
                 .as_ref()
                 .ok_or_else(|| mlua::Error::RuntimeError("conexão sqlite fechada".to_string()))?;
 
-            let sql_params = lua_table_to_sql_params(params)?;
-            let mut stmt = conn
-                .prepare(&sql)
-                .map_err(|e| mlua::Error::RuntimeError(format!("sqlite.query prepare: {e}")))?;
-
-            let col_names: Vec<String> = stmt
-                .column_names()
-                .iter()
-                .map(|s| (*s).to_string())
-                .collect();
-
-            let mut rows = stmt
-                .query(rusqlite::params_from_iter(sql_params.iter()))
-                .map_err(|e| mlua::Error::RuntimeError(format!("sqlite.query: {e}")))?;
-
-            let result = lua.create_table()?;
-            let mut row_idx = 1usize;
-
-            while let Some(row) = rows
-                .next()
-                .map_err(|e| mlua::Error::RuntimeError(format!("sqlite.query row: {e}")))?
-            {
-                let row_tbl = lua.create_table()?;
-                for (i, col_name) in col_names.iter().enumerate() {
-                    let val = row
-                        .get_ref(i)
-                        .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-                    let lua_val = match val {
-                        rusqlite::types::ValueRef::Null => Value::Nil,
-                        rusqlite::types::ValueRef::Integer(n) => Value::Integer(n as i32),
-                        rusqlite::types::ValueRef::Real(f) => Value::Number(f),
-                        rusqlite::types::ValueRef::Text(bytes) => {
-                            Value::String(lua.create_string(bytes)?)
-                        }
-                        rusqlite::types::ValueRef::Blob(bytes) => {
-                            Value::String(lua.create_string(bytes)?)
-                        }
-                    };
-                    row_tbl.set(col_name.as_str(), lua_val)?;
-                }
-                result.set(row_idx, row_tbl)?;
-                row_idx += 1;
-            }
-
-            Ok(result)
+            run_cached_query(lua, conn, &sql, &sql_params)
         });
 
         methods.add_method("close", |_, this, ()| {
@@ -832,8 +927,30 @@ fn build_sqlite_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
             }
             .map_err(|e| mlua::Error::RuntimeError(format!("sqlite.open('{target}'): {e}")))?;
 
+            let mut readers = Vec::new();
+            if target != ":memory:" {
+                let _ = conn.execute_batch(
+                    "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA cache_size=-16000; PRAGMA temp_store=MEMORY;",
+                );
+                let p = Path::new(&target);
+                for _ in 0..4 {
+                    if let Ok(rconn) = Connection::open_with_flags(
+                        p,
+                        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+                    ) {
+                        let _ = rconn.execute_batch(
+                            "PRAGMA busy_timeout=5000; PRAGMA cache_size=-16000; PRAGMA temp_store=MEMORY;",
+                        );
+                        readers.push(Mutex::new(rconn));
+                    }
+                }
+            }
+
             Ok(SqliteDb {
                 conn: Arc::new(Mutex::new(Some(conn))),
+                readers: Arc::new(readers),
+                reader_idx: Arc::new(AtomicUsize::new(0)),
             })
         })?,
     )?;
@@ -1147,21 +1264,24 @@ pub fn render_html_template(
     render_compiled_template(lua, &compiled, data, chunk_name, None)
 }
 
-pub fn render_compiled_template(
-    lua: &Lua,
-    compiled: &str,
-    data: Option<Table>,
-    chunk_name: &str,
-    ctx: Option<&RuntimeContext>,
-) -> LuaResult<String> {
-    let env = lua.create_table()?;
-    let mt = lua.create_table()?;
-    mt.set("__index", lua.globals())?;
-    env.set_metatable(Some(mt));
+struct TemplateBytecodeCache {
+    funcs: HashMap<String, mlua::RegistryKey>,
+}
+
+fn get_or_init_template_helpers(lua: &Lua, ctx: Option<&RuntimeContext>) -> LuaResult<Table> {
+    const REG_KEY: &str = "__orb_tpl_helpers_mt";
+    if let Ok(mt) = lua.named_registry_value::<Table>(REG_KEY) {
+        return Ok(mt);
+    }
+
+    let helpers = lua.create_table_with_capacity(0, 6)?;
+    let globals_mt = lua.create_table_with_capacity(0, 1)?;
+    globals_mt.raw_set("__index", lua.globals())?;
+    helpers.set_metatable(Some(globals_mt));
 
     if let Some(runtime_ctx) = ctx {
         let ctx_asset = runtime_ctx.clone();
-        env.set(
+        helpers.raw_set(
             "asset",
             lua.create_function(move |_, path: String| {
                 Ok(crate::runtime::cache::resolve_asset_url(&ctx_asset, &path))
@@ -1169,26 +1289,31 @@ pub fn render_compiled_template(
         )?;
     }
 
-    if let Some(d) = data {
-        for pair in d.pairs::<Value, Value>() {
-            let (k, v) = pair?;
-            env.set(k, v)?;
-        }
-    }
-
-    env.set(
+    // Zero-alloc fast path: if string contains no HTML special chars, return original Lua string!
+    helpers.raw_set(
         "__escape",
-        lua.create_function(|_, val: Value| match val {
-            Value::Nil => Ok(String::new()),
-            Value::Boolean(b) => Ok(b.to_string()),
-            Value::Integer(n) => Ok(n.to_string()),
-            Value::Number(f) => Ok(f.to_string()),
-            Value::String(s) => Ok(escape_html(&s.to_str()?)),
-            other => Ok(escape_html(&format!("{other:?}"))),
+        lua.create_function(|lua, val: Value| match val {
+            Value::Nil => Ok(Value::String(lua.create_string("")?)),
+            Value::Boolean(b) => Ok(Value::String(lua.create_string(if b { "true" } else { "false" })?)),
+            Value::Integer(n) => Ok(Value::String(lua.create_string(n.to_string())?)),
+            Value::Number(f) => Ok(Value::String(lua.create_string(f.to_string())?)),
+            Value::String(s) => {
+                let bytes = s.as_bytes();
+                let needs_escape = bytes
+                    .iter()
+                    .any(|&b| matches!(b, b'&' | b'<' | b'>' | b'"' | b'\''));
+                if !needs_escape {
+                    Ok(Value::String(s))
+                } else {
+                    let text = std::str::from_utf8(&bytes).unwrap_or("");
+                    Ok(Value::String(lua.create_string(escape_html(text))?))
+                }
+            }
+            other => Ok(Value::String(lua.create_string(escape_html(&format!("{other:?}")))?)),
         })?,
     )?;
 
-    env.set(
+    helpers.raw_set(
         "__attr",
         lua.create_function(|_, (name, val): (String, Value)| match val {
             Value::Nil | Value::Boolean(false) => Ok(String::new()),
@@ -1200,7 +1325,7 @@ pub fn render_compiled_template(
         })?,
     )?;
 
-    env.set(
+    helpers.raw_set(
         "__render_comp",
         lua.create_function(|_, (comp, props): (Value, Table)| match comp {
             Value::Function(func) => {
@@ -1215,6 +1340,60 @@ pub fn render_compiled_template(
             ))),
         })?,
     )?;
+
+    let mt = lua.create_table_with_capacity(0, 1)?;
+    mt.raw_set("__index", helpers)?;
+    lua.set_named_registry_value(REG_KEY, mt.clone())?;
+    Ok(mt)
+}
+
+pub fn render_compiled_template(
+    lua: &Lua,
+    compiled: &str,
+    data: Option<Table>,
+    chunk_name: &str,
+    ctx: Option<&RuntimeContext>,
+) -> LuaResult<String> {
+    let mt = get_or_init_template_helpers(lua, ctx)?;
+    let env = match data {
+        Some(d) => d,
+        None => lua.create_table()?,
+    };
+    env.set_metatable(Some(mt));
+
+    let is_watch = crate::watch::watch_boot_id() > 0;
+    if !is_watch {
+        // Look up compiled Luau bytecode function in Lua app_data (zero re-parse/re-compile!)
+        let cached_fn: Option<Function> = {
+            if let Some(cache) = lua.app_data_ref::<TemplateBytecodeCache>() {
+                if let Some(key) = cache.funcs.get(chunk_name) {
+                    lua.registry_value::<Function>(key).ok()
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
+
+        let func = if let Some(f) = cached_fn {
+            f
+        } else {
+            let f = lua.load(compiled).set_name(chunk_name).into_function()?;
+            let key = lua.create_registry_value(f.clone())?;
+            if let Some(mut cache) = lua.app_data_mut::<TemplateBytecodeCache>() {
+                cache.funcs.insert(chunk_name.to_string(), key);
+            } else {
+                let mut funcs = HashMap::new();
+                funcs.insert(chunk_name.to_string(), key);
+                lua.set_app_data(TemplateBytecodeCache { funcs });
+            }
+            f
+        };
+
+        func.set_environment(env)?;
+        return func.call::<String>(());
+    }
 
     lua.load(compiled)
         .set_name(chunk_name)
@@ -1231,16 +1410,16 @@ fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
 
     t.set(
         "sha256",
-        lua.create_function(|_, data: String| {
+        lua.create_function(|_, data: mlua::String| {
             let mut hasher = Sha256::new();
-            hasher.update(data.as_bytes());
+            hasher.update(&data.as_bytes());
             Ok(hex::encode(hasher.finalize()))
         })?,
     )?;
 
     t.set(
         "hex_encode",
-        lua.create_function(|_, data: String| Ok(hex::encode(data.as_bytes())))?,
+        lua.create_function(|_, data: mlua::String| Ok(hex::encode(&data.as_bytes())))?,
     )?;
 
     t.set(

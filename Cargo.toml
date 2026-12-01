@@ -1,6 +1,6 @@
 [package]
 name = "orbita"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 description = "Orbita (ob) — Fast, secure, all-in-one runtime, package manager, and compiler for Lua"
 license = "Apache-2.0"
@@ -21,7 +21,7 @@ hex = "0.4"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "http2", "server"] }
 hyper-util = { version = "0.1", features = ["tokio", "http1", "http2", "server-auto", "server-graceful"] }
-mlua = { version = "0.10", features = ["luau", "async", "serialize", "send"] }
+mlua = { version = "0.10", features = ["luau-jit", "async", "serialize", "send"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots", "stream"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

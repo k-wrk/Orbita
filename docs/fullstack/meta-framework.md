@@ -129,7 +129,7 @@ Every middleware, loader, action, and route handler shares the same `ctx` table:
 
 - **Input**: `ctx.params`, `ctx.query` (URL-decoded), `ctx.headers`, `ctx.cookies`, `ctx.remote_addr`, `ctx:form()`, `ctx:json_body()`, `ctx:files()` (`multipart/form-data`).
 - **Validation**: `local data, errs = ctx:validate({ email = "required|email", password = "required|min:6" })`.
-- **Responses**: `ctx:html(...)`, `ctx:json(data, status?)`, `ctx:redirect(url, status?)`, `ctx:text(...)`, `ctx:not_found()`, `ctx:status(code)`.
+- **Responses**: `ctx:html(...)`, `ctx:json(data, status?)`, `ctx:json_raw(json_str, status?)`, `ctx:redirect(url, status?)`, `ctx:text(...)`, `ctx:not_found()`, `ctx:status(code)`.
 - **Cookies & Flash**: `ctx:set_cookie(name, val, opts?)`, `ctx:clear_cookie(name)`, `ctx:flash("success", "Saved!")` (auto-exposed as `flash` in `.html` templates).
 - **Security Middlewares**:
   - `router.security_headers({ csp?, hsts?, frame_options? })`

@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.2.2 — Luau JIT, Zero-Alloc Router & 2x–3.6x Faster Runtime](v0.2.2.md)** *(2026-11-30)*
+  Native Luau JIT, shared `ctx` metatable with lazy body parsing, O(1) static route lookup, SQLite `prepare_cached` + WAL reader pool, compiled `.html` bytecode caching, direct JSON streaming, and \$12 Droplet benchmarks (19.3k RPS baseline, 5.7k RPS SSR).
 - **[Orbita v0.2.1 — Three-Layer Caching, Reactive Islands & Nginx Deploy](v0.2.1.md)** *(2026-11-30)*
   Native 3-layer caching (`ob:cache`, compiled `.html` templates, `ETag`/`304`/`{{ asset(...) }}`), reactive Islands with `reactive()`/`signal()` and shared stores via `require()`, plus the Nginx deploy guide and 5-part Mini Blog tutorial.
 - **[Three-Layer Caching & Revamped Fullstack Docs](three-layer-caching.md)** *(2026-11-30)*

@@ -25,6 +25,8 @@ Pass a port number (binds to `127.0.0.1`), a table, or omit `opts` to use `confi
 - `port` (`number`, default from `PORT` / `config.toml` / `3000`)
 - `max_body_size` (`number`, default `10485760` — 10 MiB)
 - `max_requests` (`number?`, optional — handy for automated tests)
+- `compress` (`boolean`, default `true`, or disabled via `ORBITA_COMPRESS=0` — useful when Nginx/CDN handles compression)
+- `compress_min_bytes` (`number`, default `1024`)
 
 ### Request Object (`req`)
 

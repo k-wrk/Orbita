@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://k-wrk.github.io/Orbita/"><img src="https://img.shields.io/badge/docs-k--wrk.github.io%2FOrbita-6366f1?style=flat-square" alt="Documentation" /></a>
-    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/version-v0.2.0-f59e0b?style=flat-square" alt="Version v0.2.0" /></a>
+    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.2.2"><img src="https://img.shields.io/badge/version-v0.2.2-f59e0b?style=flat-square" alt="Version v0.2.2" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/docs.yml?label=docs&style=flat-square" alt="Docs Workflow" /></a>
     <img src="https://img.shields.io/badge/rust-2024%20edition-dea584?style=flat-square" alt="Rust 2024" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache-2.0 License" /></a>

@@ -7,8 +7,8 @@ pub fn compile_template(source: &str) -> Result<String> {
     let mut compiler = TemplateCompiler::new(source);
     let body = compiler.compile_block(false)?;
 
-    let mut out = String::with_capacity(body.len() + 128);
-    out.push_str("local __out = {}\n");
+    let mut out = String::with_capacity(body.len() + 160);
+    out.push_str("local __out, __n = {}, 0\nlocal __escape = __escape\n");
     out.push_str(&body);
     out.push_str("return table.concat(__out)\n");
     Ok(out)
@@ -76,7 +76,7 @@ impl<'a> TemplateCompiler<'a> {
                 let expr = self.rest()[..end_rel].trim();
                 self.pos += end_rel + 3;
                 out.push_str(&format!(
-                    "table.insert(__out, tostring(({expr}) or \"\"))\n"
+                    "__n += 1; __out[__n] = tostring(({expr}) or \"\")\n"
                 ));
                 continue;
             }
@@ -90,7 +90,7 @@ impl<'a> TemplateCompiler<'a> {
                 };
                 let expr = self.rest()[..end_rel].trim();
                 self.pos += end_rel + 2;
-                out.push_str(&format!("table.insert(__out, __escape({expr}))\n"));
+                out.push_str(&format!("__n += 1; __out[__n] = __escape({expr})\n"));
                 continue;
             }
 
@@ -112,7 +112,7 @@ impl<'a> TemplateCompiler<'a> {
                 if let Some(consumed) = self.try_consume_slot() {
                     flush_text(&mut out, &mut text_buf);
                     self.pos += consumed;
-                    out.push_str("table.insert(__out, tostring(children or \"\"))\n");
+                    out.push_str("__n += 1; __out[__n] = tostring(children or \"\")\n");
                     continue;
                 }
             }
@@ -410,7 +410,7 @@ impl<'a> TemplateCompiler<'a> {
                     let expr = self.read_quoted_value()?;
                     flush_text(out, &mut static_buf);
                     out.push_str(&format!(
-                        "table.insert(__out, __attr({}, ({})))\n",
+                        "__n += 1; __out[__n] = __attr({}, ({}))\n",
                         lua_string_literal(attr_name),
                         expr
                     ));
@@ -535,12 +535,12 @@ impl<'a> TemplateCompiler<'a> {
             let mut inner_compiler = TemplateCompiler::new(inner_html);
             let inner_code = inner_compiler.compile_block(false)?;
             props_entries.push(format!(
-                "[\"children\"] = (function() local __out = {{}}\n{inner_code}return table.concat(__out) end)()"
+                "[\"children\"] = (function() local __out, __n = {{}}, 0\n{inner_code}return table.concat(__out) end)()"
             ));
         }
 
         out.push_str(&format!(
-            "table.insert(__out, __render_comp({comp_name}, {{ {} }}))\n",
+            "__n += 1; __out[__n] = __render_comp({comp_name}, {{ {} }})\n",
             props_entries.join(", ")
         ));
         Ok(())
@@ -567,7 +567,7 @@ impl<'a> TemplateCompiler<'a> {
 fn flush_text(out: &mut String, buf: &mut String) {
     if !buf.is_empty() {
         out.push_str(&format!(
-            "table.insert(__out, {})\n",
+            "__n += 1; __out[__n] = {}\n",
             lua_string_literal(buf)
         ));
         buf.clear();
