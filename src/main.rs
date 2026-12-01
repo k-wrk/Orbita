@@ -3,9 +3,11 @@ mod cache;
 mod cli;
 mod config;
 mod fetcher;
+mod fmt_lint;
 mod generator;
 mod js_compiler;
 mod lockfile;
+mod lsp;
 mod luax;
 mod manifest;
 mod migrations;
@@ -210,6 +212,15 @@ async fn run() -> Result<ExitCode> {
                 cmd_cache_clean(dry_run)?;
             }
         },
+        Commands::Fmt { check, paths } => {
+            fmt_lint::run_fmt(&paths, check)?;
+        }
+        Commands::Lint { paths } => {
+            fmt_lint::run_lint(&paths)?;
+        }
+        Commands::Lsp => {
+            lsp::run_lsp_stdio()?;
+        }
     }
 
     Ok(ExitCode::SUCCESS)

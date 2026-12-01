@@ -214,6 +214,25 @@ pub enum Commands {
         #[command(subcommand)]
         command: CacheCommands,
     },
+
+    /// Format Lua, TypeLua (.tyl), and Luax (.luax) source files
+    Fmt {
+        /// Check formatting without modifying files (exits non-zero if unformatted)
+        #[arg(long)]
+        check: bool,
+
+        /// Files or directories to format (defaults to current directory)
+        paths: Vec<PathBuf>,
+    },
+
+    /// Lint Lua, TypeLua (.tyl), Luax (.luax), and Orbita .html templates
+    Lint {
+        /// Files or directories to lint (defaults to current directory)
+        paths: Vec<PathBuf>,
+    },
+
+    /// Start the Orbita Language Server (LSP over stdio for VS Code / Zed / Neovim)
+    Lsp,
 }
 
 #[derive(Debug, Subcommand)]

@@ -6,10 +6,13 @@ All built-in Orbita modules are implemented in **Rust**, compiled directly into 
 
 | Module | Purpose | Required Permission |
 | :--- | :--- | :--- |
-| [`ob:http`](http.md) | HTTP/1.1 & HTTP/2 server (`serve`) and HTTP client (`fetch`) | `--allow-net` |
-| [`ob:router`](../fullstack/meta-framework.md) | Fullstack file-based & fluent router, middlewares, CSRF, sessions, validation | None |
-| [`ob:db`](db.md) | Declarative SQLite ORM/DSL (`table`, `find`, `where`, `join`, `transaction`) | `--allow-read` + `--allow-write` (disk files only) |
-| [`ob:cache`](cache.md) | Thread-safe in-memory KV cache with TTL, LRU eviction, `remember`, and HTTP/template caching | None |
+| [`ob:http`](http.md) | HTTP/1.1 & HTTP/2 server (`serve`), WebSockets (`ws`), multi-core workers & HTTP client (`fetch`) | `--allow-net` |
+| [`ob:router`](../fullstack/meta-framework.md) | Fullstack file-based & fluent router, Radix Tree, middlewares, CSRF, SSE, `/metrics`, validation | None |
+| [`ob:db`](db.md) | Declarative SQLite ORM/DSL (`table`, `find`, `where`, `join`, `transaction`) with WAL reader pool | `--allow-read` + `--allow-write` (disk files only) |
+| [`ob:cache`](cache.md) | Thread-safe in-memory KV cache (`RwLock` + `Arc`) with TTL, LRU eviction, `remember`, and HTTP/template caching | None |
+| [`ob:log`](observability.md) | Structured JSON logger (`debug`/`info`/`warn`/`error`) & Prometheus `/metrics` exposition | None |
+| [`ob:queue`](jobs.md) | Persistent SQLite WAL background job queue (`push`, `process_once`, `stats`) with exponential backoff | `--allow-read` + `--allow-write` (disk files only) |
+| [`ob:cron`](jobs.md) | Async interval scheduler (`every`) & non-blocking `sleep` | None |
 | [`ob:config`](config.md) | 12-Factor runtime configuration (`config.toml` + `HOST`/`PORT`/`ORBITA_DB` env overrides) | None |
 | [`ob:fs`](fs-and-env.md) | Read, write, list, and inspect files and directories | `--allow-read` / `--allow-write` |
 | [`ob:path`](fs-and-env.md) | Path helpers (`join`, `dirname`, `basename`, `ext`) | None |

@@ -1,0 +1,95 @@
+# Observability: Structured Logging (`ob:log`) & Prometheus `/metrics`
+
+Production systems need machine-parseable logs and real-time latency/error visibility from day one. Orbita ships both natively with near-zero atomic overhead.
+
+---
+
+## Structured Logging (`ob:log`)
+
+```lua
+local log = require("ob:log")
+
+log.set_level("info") -- "debug" | "info" | "warn" | "error"
+
+log.debug("cache lookup", { key = "user:42" })
+log.info("order created", { order_id = 1042, total = 149.90 })
+log.warn("slow query detected", { duration_ms = 240, table = "invoices" })
+log.error("payment gateway timeout", { provider = "stripe", retry = 2 })
+```
+
+### Output Format (Dev vs Production)
+
+- **Development (default):** human-readable console lines (`[info] order created {"order_id":1042,"total":149.9}`).
+- **Production (`APP_ENV=production` or `LOG_FORMAT=json`):** structured single-line JSON ready for Datadog, Grafana Loki, CloudWatch, or Vector:
+
+```json
+{"fields":{"order_id":1042,"total":149.9},"level":"info","msg":"order created","ts":1796164200123}
+```
+
+`warn` and `info`/`debug` write to `stdout`; `error` writes to `stderr`.
+
+### Request Correlation ID Middleware
+
+```lua
+local crypto = require("ob:crypto")
+local log    = require("ob:log")
+
+local function request_logger()
+    return function(ctx, next)
+        local req_id = ctx.headers["x-request-id"] or crypto.random_hex(8)
+        ctx.request_id = req_id
+        local res = next()
+        log.info("http_request", {
+            req_id = req_id,
+            method = ctx.method,
+            path   = ctx.path,
+            status = type(res) == "table" and res.status or 200,
+        })
+        return res
+    end
+end
+```
+
+---
+
+## Prometheus `/metrics` (`router.metrics()`)
+
+Every request handled by `ob:http` is automatically recorded using lock-free Rust atomics (`AtomicU64`). Mount `router.metrics()` to expose them in standard Prometheus text exposition format (`text/plain; version=0.0.4; charset=utf-8`):
+
+```lua
+local http   = require("ob:http")
+local router = require("ob:router")
+
+local app = router.new()
+    :use(router.metrics({ path = "/metrics" }))
+    :get("/api/ping", function(ctx)
+        return ctx:json({ ok = true })
+    end)
+
+http.serve({ host = "0.0.0.0", port = 8080 }, app:handler())
+```
+
+### Exposed Metrics
+
+| Metric | Type | Description |
+| :--- | :--- | :--- |
+| `orbita_http_requests_total{class="2xx_3xx\|4xx\|5xx"}` | Counter | Total HTTP responses grouped by status class. |
+| `orbita_http_requests_in_flight` | Gauge | Currently active in-flight HTTP requests. |
+| `orbita_http_request_duration_seconds_bucket` | Histogram | Latency buckets (`5ms`, `10ms`, `25ms`, `50ms`, `100ms`, `250ms`, `500ms`, `1000ms`, `+Inf`). |
+| `orbita_cache_templates_cached` | Gauge | Compiled `.html` templates cached in memory. |
+| `orbita_cache_assets_cached` | Gauge | Content-hashed static asset ETags cached in memory. |
+
+You can also retrieve the Prometheus metrics string programmatically anywhere via `require("ob:log").metrics()`.
+
+### Prometheus Scrape Config (`prometheus.yml`)
+
+```yaml
+scrape_configs:
+  - job_name: "orbita-app"
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["127.0.0.1:8080"]
+```
+
+> [!WARNING]
+> In production, restrict `/metrics` at Nginx or firewall level so it is only reachable from your internal monitoring network (not the public internet).

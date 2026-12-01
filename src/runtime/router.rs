@@ -70,6 +70,7 @@ impl RoutePattern {
         (if has_catchall { 0 } else { 1 }, static_count, total_len)
     }
 
+    #[allow(dead_code)]
     fn matches(&self, path: &str) -> Option<HashMap<String, String>> {
         let path_trimmed = path.trim_matches('/');
         let path_parts: Vec<&str> = if path_trimmed.is_empty() {
@@ -147,11 +148,114 @@ struct StaticMount {
     dir: String,
 }
 
+/// Radix/segment prefix tree for O(segments) dynamic route lookup (`:param`, `*catchall`).
+#[derive(Default)]
+struct RouteTrie {
+    static_children: HashMap<String, RouteTrie>,
+    param_child: Option<(String, Box<RouteTrie>)>,
+    catch_all: Option<(String, Vec<(Option<String>, usize)>)>,
+    handlers: Vec<(Option<String>, usize)>,
+}
+
+impl RouteTrie {
+    fn insert(&mut self, segments: &[Segment], method: Option<String>, route_idx: usize) {
+        if segments.is_empty() {
+            self.handlers.push((method, route_idx));
+            return;
+        }
+        match &segments[0] {
+            Segment::Static(s) => {
+                self.static_children
+                    .entry(s.clone())
+                    .or_default()
+                    .insert(&segments[1..], method, route_idx);
+            }
+            Segment::Param(name) => {
+                let child = self
+                    .param_child
+                    .get_or_insert_with(|| (name.clone(), Box::new(RouteTrie::default())));
+                child.1.insert(&segments[1..], method, route_idx);
+            }
+            Segment::CatchAll(name) => {
+                let entry = self
+                    .catch_all
+                    .get_or_insert_with(|| (name.clone(), Vec::new()));
+                entry.1.push((method, route_idx));
+            }
+        }
+    }
+
+    fn find_handler<'a>(
+        handlers: &'a [(Option<String>, usize)],
+        method: &str,
+    ) -> Option<usize> {
+        handlers
+            .iter()
+            .find(|(m, _)| m.as_deref().map(|x| x == method).unwrap_or(true))
+            .map(|(_, idx)| *idx)
+    }
+
+    fn lookup(
+        &self,
+        parts: &[&str],
+        method: &str,
+        params: &mut HashMap<String, String>,
+    ) -> Option<usize> {
+        if parts.is_empty() {
+            if let Some(idx) = Self::find_handler(&self.handlers, method) {
+                return Some(idx);
+            }
+            if let Some((ref name, ref handlers)) = self.catch_all {
+                if let Some(idx) = Self::find_handler(handlers, method) {
+                    params.insert(name.clone(), String::new());
+                    return Some(idx);
+                }
+            }
+            return None;
+        }
+
+        // 1. Static segment match (highest priority)
+        if let Some(child) = self.static_children.get(parts[0]) {
+            if let Some(idx) = child.lookup(&parts[1..], method, params) {
+                return Some(idx);
+            }
+        }
+
+        // 2. Dynamic :param segment match
+        if let Some((ref param_name, ref child)) = self.param_child {
+            let prev = params.insert(param_name.clone(), parts[0].to_string());
+            if let Some(idx) = child.lookup(&parts[1..], method, params) {
+                return Some(idx);
+            }
+            match prev {
+                Some(old) => {
+                    params.insert(param_name.clone(), old);
+                }
+                None => {
+                    params.remove(param_name);
+                }
+            }
+        }
+
+        // 3. Catch-all segment match (lowest priority)
+        if let Some((ref name, ref handlers)) = self.catch_all {
+            if let Some(idx) = Self::find_handler(handlers, method) {
+                params.insert(name.clone(), parts.join("/"));
+                return Some(idx);
+            }
+        }
+
+        None
+    }
+}
+
 struct RouterState {
     ctx: RuntimeContext,
     routes: Vec<RouteEntry>,
     /// O(1) fast-path index for static routes: (Option<METHOD>, normalized_path) -> index in `routes`
     static_index: HashMap<(Option<String>, String), usize>,
+    /// O(segments) radix trie for dynamic routes (`:param` / `*catchall`)
+    dynamic_trie: RouteTrie,
     middlewares: Vec<RegistryKey>,
     statics: Vec<StaticMount>,
     not_found_file: Option<PairedRoute>,
@@ -172,6 +276,7 @@ impl OrbRouter {
                 ctx,
                 routes: Vec::new(),
                 static_index: HashMap::new(),
+                dynamic_trie: RouteTrie::default(),
                 middlewares: Vec::new(),
                 statics: Vec::new(),
                 not_found_file: None,
@@ -190,6 +295,7 @@ impl OrbRouter {
                 .then_with(|| a.pattern.raw.cmp(&b.pattern.raw))
         });
         st.static_index.clear();
+        st.dynamic_trie = RouteTrie::default();
         for (idx, entry) in st.routes.iter().enumerate() {
             let is_static = entry
                 .pattern
@@ -212,6 +318,9 @@ impl OrbRouter {
                 st.static_index
                     .entry((entry.method.clone(), norm))
                     .or_insert(idx);
+            } else {
+                st.dynamic_trie
+                    .insert(&entry.pattern.segments, entry.method.clone(), idx);
             }
         }
     }
@@ -495,31 +604,32 @@ impl OrbRouter {
                     },
                 };
             } else {
-                for entry in &st.routes {
-                    if let Some(ref m) = entry.method {
-                        if m != &method {
-                            continue;
-                        }
-                    }
-                    if let Some(params) = entry.pattern.matches(&decoded_path) {
-                        found = match &entry.handler {
-                            RouteHandler::Programmatic(key) => Matched::Programmatic {
-                                func: lua.registry_value::<Function>(key)?,
-                                params,
-                            },
-                            RouteHandler::File {
-                                route,
-                                layouts,
-                                error_page,
-                            } => Matched::File {
-                                route: route.clone(),
-                                layouts: layouts.clone(),
-                                error_page: error_page.clone(),
-                                params,
-                            },
-                        };
-                        break;
-                    }
+                // O(segments) radix trie lookup for dynamic routes
+                let trimmed = decoded_path.trim_matches('/');
+                let parts: Vec<&str> = if trimmed.is_empty() {
+                    Vec::new()
+                } else {
+                    trimmed.split('/').collect()
+                };
+                let mut params = HashMap::new();
+                if let Some(idx) = st.dynamic_trie.lookup(&parts, &method, &mut params) {
+                    let entry = &st.routes[idx];
+                    found = match &entry.handler {
+                        RouteHandler::Programmatic(key) => Matched::Programmatic {
+                            func: lua.registry_value::<Function>(key)?,
+                            params,
+                        },
+                        RouteHandler::File {
+                            route,
+                            layouts,
+                            error_page,
+                        } => Matched::File {
+                            route: route.clone(),
+                            layouts: layouts.clone(),
+                            error_page: error_page.clone(),
+                            params,
+                        },
+                    };
                 }
             }
             found
@@ -1386,6 +1496,31 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
         })?,
     )?;
 
+    // Middleware embutido de Prometheus Metrics (`router.metrics({ path = "/metrics" })`)
+    t.set(
+        "metrics",
+        lua.create_function(|lua, opts: Option<Table>| {
+            let metrics_path = opts
+                .as_ref()
+                .and_then(|o| o.get::<String>("path").ok())
+                .unwrap_or_else(|| "/metrics".to_string());
+            lua.create_function(move |lua, (ctx, next): (Table, Function)| {
+                let path = ctx.raw_get::<String>("path").unwrap_or_default();
+                let method = ctx.raw_get::<String>("method").unwrap_or_default();
+                if method == "GET" && path == metrics_path {
+                    let body = crate::runtime::observability::render_prometheus_metrics();
+                    return build_text_response(
+                        lua,
+                        &body,
+                        200,
+                        "text/plain; version=0.0.4; charset=utf-8",
+                    );
+                }
+                next.call::<Value>(())
+            })
+        })?,
+    )?;
+
     // Middleware embutido de Rate Limiting (sliding window por IP)
     t.set(
         "rate_limit",
@@ -1751,6 +1886,12 @@ fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
         })?,
     )?;
     methods.raw_set(
+        "sse",
+        lua.create_function(|lua, (_self, events): (Value, Value)| {
+            build_sse_response(lua, events)
+        })?,
+    )?;
+    methods.raw_set(
         "redirect",
         lua.create_function(|lua, (_self, loc, status): (Value, String, Option<u16>)| {
             build_redirect_response(lua, &loc, status.unwrap_or(302))
@@ -2089,6 +2230,96 @@ fn build_json_raw_response(lua: &Lua, raw: mlua::String, status: u16) -> LuaResu
     resp.raw_set("headers", hdrs)?;
     resp.raw_set("body", raw)?;
     Ok(Value::Table(resp))
+}
+
+fn build_sse_response(lua: &Lua, events: Value) -> LuaResult<Value> {
+    let mut body = String::new();
+    match events {
+        Value::String(s) => {
+            let text = s.to_str()?;
+            for line in text.lines() {
+                body.push_str("data: ");
+                body.push_str(line);
+                body.push('\n');
+            }
+            body.push('\n');
+        }
+        Value::Table(tbl) => {
+            let len = tbl.raw_len();
+            if len > 0 {
+                for i in 1..=len {
+                    if let Ok(item) = tbl.raw_get::<Value>(i) {
+                        format_sse_item(&mut body, item)?;
+                    }
+                }
+            } else {
+                format_sse_item(&mut body, Value::Table(tbl))?;
+            }
+        }
+        other => {
+            let encoded = serde_json::to_string(&other).unwrap_or_default();
+            body.push_str("data: ");
+            body.push_str(&encoded);
+            body.push_str("\n\n");
+        }
+    }
+    let resp = lua.create_table_with_capacity(0, 4)?;
+    resp.raw_set("__orb_response", true)?;
+    resp.raw_set("status", 200u16)?;
+    let hdrs = lua.create_table_with_capacity(0, 3)?;
+    hdrs.raw_set("Content-Type", "text/event-stream; charset=utf-8")?;
+    hdrs.raw_set("Cache-Control", "no-cache")?;
+    hdrs.raw_set("X-Accel-Buffering", "no")?;
+    resp.raw_set("headers", hdrs)?;
+    resp.raw_set("body", body)?;
+    Ok(Value::Table(resp))
+}
+
+fn format_sse_item(out: &mut String, item: Value) -> LuaResult<()> {
+    match item {
+        Value::String(s) => {
+            for line in s.to_str()?.lines() {
+                out.push_str("data: ");
+                out.push_str(line);
+                out.push('\n');
+            }
+            out.push('\n');
+        }
+        Value::Table(t) => {
+            if let Ok(id) = t.get::<String>("id") {
+                out.push_str("id: ");
+                out.push_str(&id);
+                out.push('\n');
+            }
+            if let Ok(ev) = t.get::<String>("event") {
+                out.push_str("event: ");
+                out.push_str(&ev);
+                out.push('\n');
+            }
+            if let Ok(retry) = t.get::<u64>("retry") {
+                out.push_str(&format!("retry: {retry}\n"));
+            }
+            if let Ok(data) = t.get::<Value>("data") {
+                let payload = match data {
+                    Value::String(s) => s.to_str()?.to_string(),
+                    other => serde_json::to_string(&other).unwrap_or_default(),
+                };
+                for line in payload.lines() {
+                    out.push_str("data: ");
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+            out.push('\n');
+        }
+        other => {
+            let encoded = serde_json::to_string(&other).unwrap_or_default();
+            out.push_str("data: ");
+            out.push_str(&encoded);
+            out.push_str("\n\n");
+        }
+    }
+    Ok(())
 }
 
 fn build_redirect_response(lua: &Lua, location: &str, status: u16) -> LuaResult<Value> {
