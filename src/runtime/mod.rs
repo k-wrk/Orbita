@@ -1,9 +1,15 @@
+pub mod broadcast;
 pub mod cache;
+pub mod context;
 pub mod db;
+pub mod feature;
 pub mod jobs;
+pub mod mail;
 pub mod observability;
 pub mod router;
 pub mod stdlib;
+pub mod storage;
+pub mod workflow;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -337,5 +343,205 @@ mod tests {
         "#;
 
         rt.eval_source(script, "@ob_class_test").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn v040_context_feature_signed_urls_and_test_request() {
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::allow_all(), None, Vec::new())
+            .unwrap();
+
+        let script = r#"
+            local context = require("ob:context")
+            local feature = require("ob:feature")
+            local router = require("ob:router")
+            local queue = require("ob:queue")
+
+            -- 1. ob:context
+            context.clear()
+            context.add("tenant_id", "acme")
+            assert(context.has("tenant_id") == true)
+            assert(context.get("tenant_id") == "acme")
+            context.forget("tenant_id")
+            assert(context.has("tenant_id") == false)
+
+            -- 2. ob:feature
+            feature.configure(":memory:")
+            feature.define("pro_ai", function(u) return u and u.plan == "pro" end)
+            assert(feature.active("pro_ai", { id = "u1", plan = "pro" }) == true)
+            assert(feature.active("pro_ai", { id = "u2", plan = "free" }) == false)
+            feature.activate("pro_ai", "u2")
+            assert(feature.active("pro_ai", { id = "u2", plan = "free" }) == true)
+            feature.deactivate("pro_ai", "u2")
+            assert(feature.active("pro_ai", { id = "u2", plan = "free" }) == false)
+            assert(feature.rollout("beta", 100, "u1") == true)
+            assert(feature.rollout("beta", 0, "u1") == false)
+
+            -- 3. Signed URLs + app:test_request + queue.fake()
+            local secret = "orbita-secret-key"
+            local app = router.new()
+            local q = queue.open(":memory:")
+            queue.fake()
+
+            app:post("/api/orders", function(ctx)
+                local payload = ctx:json_body()
+                q:push("send_receipt", { order_id = payload.id })
+                return ctx:json({ created = true, id = payload.id }, 201)
+            end)
+
+            app:get("/invites/accept", router.require_signed(secret), function(ctx)
+                return ctx:json({ invite = ctx.query.invite_id })
+            end)
+
+            local res = app:test_request("POST", "/api/orders", { json = { id = 77 } })
+            assert(res.status == 201)
+            local data = res:json()
+            assert(data.created == true and data.id == 77)
+            assert(queue.assert_pushed("send_receipt", 1) == true)
+            queue.restore()
+
+            local signed = router.signed_url("/invites/accept", {
+                query = { invite_id = "99" },
+                expires_in = "10m",
+                secret = secret,
+            })
+            local ok_res = app:test_request("GET", signed)
+            assert(ok_res.status == 200)
+            assert(ok_res:json().invite == "99")
+
+            local bad_res = app:test_request("GET", "/invites/accept?invite_id=99&signature=tampered")
+            assert(bad_res.status == 403)
+        "#;
+
+        rt.eval_source(script, "@v040_tier3_test").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn v040_durable_workflow_memoization_and_signal() {
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::allow_all(), None, Vec::new())
+            .unwrap();
+
+        let script = r#"
+            local wf = require("ob:workflow")
+            wf.configure(":memory:")
+
+            local charge_calls = 0
+
+            wf.define("order_flow", function(run, order)
+                local charge = run:step("charge", function()
+                    charge_calls = charge_calls + 1
+                    return { id = "ch_" .. tostring(order.id), amount = order.total }
+                end)
+
+                local approval = run:wait("approved", { timeout = "1h" })
+
+                local done = run:step("finish", function()
+                    return { charge_id = charge.id, by = approval.by }
+                end)
+
+                return done
+            end)
+
+            local run_id = wf.start("order_flow", { id = 42, total = 5000 })
+            local st1 = wf.status(run_id)
+            assert(st1.status == "waiting")
+            assert(st1.waiting_event == "approved")
+            assert(charge_calls == 1)
+
+            -- Deliver signal: workflow replays from start, MUST NOT re-run charge step!
+            local new_status = wf.signal(run_id, "approved", { by = "manager" })
+            assert(new_status == "completed")
+            assert(charge_calls == 1)
+
+            local st2 = wf.status(run_id)
+            assert(st2.status == "completed")
+            assert(st2.output.charge_id == "ch_42")
+            assert(st2.output.by == "manager")
+        "#;
+
+        rt.eval_source(script, "@v040_workflow_test").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn v040_storage_mail_and_broadcast_fakes() {
+        let tmp = std::env::temp_dir().join(format!("orbita_v040_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("welcome.html"), "<h1>Hello {{ name }}</h1>").unwrap();
+
+        let rt = OrbRuntime::new(tmp.clone(), Permissions::allow_all(), None, Vec::new()).unwrap();
+
+        let script = r#"
+            local storage = require("ob:storage")
+            local mail = require("ob:mail")
+            local broadcast = require("ob:broadcast")
+
+            -- 1. Storage fake + S3 presigned URL
+            storage.configure({
+                default = "s3",
+                disks = {
+                    s3 = {
+                        driver = "s3",
+                        bucket = "my-bucket",
+                        region = "us-east-1",
+                        access_key = "AKIAEXAMPLE",
+                        secret_key = "SECRETEXAMPLE",
+                    },
+                },
+            })
+            storage.fake()
+            local disk = storage.disk("s3")
+            disk:put("docs/hello.txt", "orbita-v040")
+            assert(disk:exists("docs/hello.txt") == true)
+            assert(disk:get("docs/hello.txt") == "orbita-v040")
+            local signed = disk:signed_url("docs/hello.txt", { expires_in = "15m" })
+            assert(signed:find("X-Amz-Signature=", 1, true) ~= nil)
+            assert(disk:delete("docs/hello.txt") == true)
+            assert(disk:exists("docs/hello.txt") == false)
+            storage.restore()
+
+            -- 2. Mail template render + fake
+            mail.fake()
+            mail.send({
+                to = "ricardo@example.com",
+                subject = "Welcome to Orbita",
+                template = "welcome.html",
+                data = { name = "Ricardo" },
+            })
+            assert(mail.assert_sent("ricardo@example.com", "Welcome") == true)
+            local sent = mail.sent()
+            assert(#sent == 1)
+            assert(sent[1].html == "<h1>Hello Ricardo</h1>")
+            mail.restore()
+
+            -- 3. Broadcast authorize + presence + fake
+            broadcast.authorize("private:order.*", function(req, order_id)
+                return order_id == "42"
+            end)
+            local ok1 = broadcast.check_auth("private:order.42", {})
+            local ok2 = broadcast.check_auth("private:order.99", {})
+            assert(ok1 == true and ok2 == false)
+
+            broadcast.join_presence("presence:room.1", "u1", { id = "u1", name = "Alice" })
+            local members = broadcast.members("presence:room.1")
+            assert(#members == 1 and members[1].name == "Alice")
+            broadcast.leave_presence("presence:room.1", "u1")
+            assert(#broadcast.members("presence:room.1") == 0)
+
+            broadcast.fake()
+            broadcast.to("private:order.42", "payment.confirmed", { status = "paid" })
+            assert(broadcast.assert_sent("private:order.42", "payment.confirmed") == true)
+            broadcast.restore()
+        "#;
+
+        rt.eval_source(script, "@v040_batteries_test").await.unwrap();
+
+        // Also verify AI-First scaffold in ob init
+        let init_dir = tmp.join("new_app");
+        std::fs::create_dir_all(&init_dir).unwrap();
+        crate::generator::init_web_project(&init_dir, Some("demo".into())).unwrap();
+        assert!(init_dir.join("AGENTS.md").exists());
+        assert!(init_dir.join(".agents/skills/orbita/SKILL.md").exists());
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

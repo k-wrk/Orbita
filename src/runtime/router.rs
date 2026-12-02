@@ -1264,9 +1264,46 @@ impl UserData for OrbRouter {
         ] {
             methods.add_function(
                 lua_name,
-                move |lua, (ud, pattern, handler): (AnyUserData, String, Function)| {
+                move |lua, args: mlua::Variadic<Value>| {
+                    if args.len() < 3 {
+                        return Err(mlua::Error::RuntimeError(format!(
+                            "router:{lua_name}(pattern, [middlewares...], handler) expects at least pattern and handler"
+                        )));
+                    }
+                    let Value::UserData(ud) = args[0].clone() else {
+                        return Err(mlua::Error::RuntimeError("expected router userdata".into()));
+                    };
+                    let Value::String(pat_s) = &args[1] else {
+                        return Err(mlua::Error::RuntimeError("expected route pattern string".into()));
+                    };
+                    let pattern = pat_s.to_str()?.to_string();
+
+                    let mut funcs = Vec::with_capacity(args.len() - 2);
+                    for v in &args[2..] {
+                        let Value::Function(f) = v.clone() else {
+                            return Err(mlua::Error::RuntimeError(
+                                "route middlewares and handler must be functions".into(),
+                            ));
+                        };
+                        funcs.push(f);
+                    }
+
+                    // Compose optional route-level middlewares around the final handler
+                    let mut composed = funcs.pop().unwrap();
+                    for mw in funcs.into_iter().rev() {
+                        let next_fn = composed;
+                        composed = lua.create_function(move |lua, ctx: Table| {
+                            let ctx_for_next = ctx.clone();
+                            let next_clone = next_fn.clone();
+                            let next_cb = lua.create_function(move |_, ()| {
+                                next_clone.call::<Value>(ctx_for_next.clone())
+                            })?;
+                            mw.call::<Value>((ctx, next_cb))
+                        })?;
+                    }
+
                     let router = ud.borrow::<OrbRouter>()?.clone();
-                    let key = lua.create_registry_value(handler)?;
+                    let key = lua.create_registry_value(composed)?;
                     let mut st = router
                         .state
                         .write()
@@ -1298,6 +1335,83 @@ impl UserData for OrbRouter {
         methods.add_method("handle", |lua, this, req: Table| {
             this.handle_request(lua, req)
         });
+
+        // app:test_request(method, path, opts?) -> response (in-process HTTP test, zero TCP sockets)
+        methods.add_method(
+            "test_request",
+            |lua, this, (method, raw_path, opts): (String, String, Option<Table>)| {
+                let req = lua.create_table()?;
+                req.set("method", method.to_ascii_uppercase())?;
+
+                let (clean_path, qs) = match raw_path.split_once('?') {
+                    Some((p, q)) => (p.to_string(), q.to_string()),
+                    None => (raw_path.clone(), String::new()),
+                };
+                req.set("path", clean_path)?;
+                req.set("raw_path", raw_path)?;
+                req.set("query_string", qs.clone())?;
+
+                let query_tbl = lua.create_table()?;
+                if !qs.is_empty() {
+                    for pair in qs.split('&').filter(|s| !s.is_empty()) {
+                        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+                        query_tbl.set(k, v)?;
+                    }
+                }
+                req.set("query", query_tbl)?;
+
+                let headers = lua.create_table()?;
+                let mut body_str = String::new();
+
+                if let Some(opt) = opts {
+                    if let Ok(h) = opt.get::<Table>("headers") {
+                        for pair in h.pairs::<String, String>() {
+                            let (k, v) = pair?;
+                            headers.set(k.to_ascii_lowercase(), v)?;
+                        }
+                    }
+                    if let Ok(cookies) = opt.get::<Table>("cookies") {
+                        let mut parts = Vec::new();
+                        for pair in cookies.pairs::<String, String>() {
+                            let (k, v) = pair?;
+                            parts.push(format!("{k}={v}"));
+                        }
+                        if !parts.is_empty() {
+                            headers.set("cookie", parts.join("; "))?;
+                        }
+                    }
+                    if let Ok(json_val) = opt.get::<Value>("json") {
+                        if !matches!(json_val, Value::Nil) {
+                            body_str = serde_json::to_string(&json_val)
+                                .map_err(|e| mlua::Error::RuntimeError(format!("test_request json: {e}")))?;
+                            if headers.get::<Value>("content-type").map(|v| matches!(v, Value::Nil)).unwrap_or(true) {
+                                headers.set("content-type", "application/json")?;
+                            }
+                        }
+                    } else if let Ok(b) = opt.get::<String>("body") {
+                        body_str = b;
+                    }
+                }
+
+                req.set("headers", headers)?;
+                req.set("body", body_str)?;
+                req.set("remote_addr", "127.0.0.1")?;
+
+                let res = this.handle_request(lua, req)?;
+                if let Value::Table(ref res_tbl) = res {
+                    let body_for_json = res_tbl.get::<String>("body").unwrap_or_default();
+                    res_tbl.set(
+                        "json",
+                        lua.create_function(move |lua, _: mlua::MultiValue| {
+                            let parsed: serde_json::Value = serde_json::from_str(&body_for_json)
+                                .map_err(|e| mlua::Error::RuntimeError(format!("response.json(): {e}")))?;
+                            lua.to_value(&parsed)
+                        })?,
+                    )?;
+                }
+                Ok(res)
+            },
+        );
 
         // app:handler() -> function(req) suitable for http.serve
         methods.add_method("handler", |lua, this, ()| {
@@ -1492,6 +1606,74 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     }
                 }
                 Ok(res)
+            })
+        })?,
+    )?;
+
+    // URLs Assinadas (HMAC-SHA256 com expiração)
+    t.set(
+        "signed_url",
+        lua.create_function(|_, (path, opts): (String, Table)| {
+            let secret = opts
+                .get::<String>("secret")
+                .map_err(|_| mlua::Error::RuntimeError("router.signed_url: missing 'secret'".into()))?;
+            let mut extra = std::collections::BTreeMap::new();
+            if let Ok(q) = opts.get::<Table>("query") {
+                for pair in q.pairs::<String, Value>() {
+                    let (k, v) = pair?;
+                    let s = match v {
+                        Value::String(s) => s.to_str()?.to_string(),
+                        Value::Integer(n) => n.to_string(),
+                        Value::Number(n) => n.to_string(),
+                        Value::Boolean(b) => b.to_string(),
+                        _ => String::new(),
+                    };
+                    extra.insert(k, s);
+                }
+            }
+            let expires_in = match opts.get::<Value>("expires_in") {
+                Ok(Value::String(s)) => {
+                    let secs = crate::runtime::context::parse_duration_secs(&s.to_str()?)
+                        .map_err(mlua::Error::RuntimeError)?;
+                    Some(secs)
+                }
+                Ok(Value::Integer(n)) if n > 0 => Some(n as u64),
+                Ok(Value::Number(n)) if n > 0.0 => Some(n as u64),
+                _ => None,
+            };
+            Ok(crate::runtime::context::create_signed_url(
+                &path, &extra, expires_in, &secret,
+            ))
+        })?,
+    )?;
+
+    t.set(
+        "verify_signed",
+        lua.create_function(|_, (url_or_path, secret): (String, String)| {
+            Ok(crate::runtime::context::verify_signed_url(&url_or_path, &secret))
+        })?,
+    )?;
+
+    t.set(
+        "require_signed",
+        lua.create_function(|lua, secret: String| {
+            lua.create_function(move |lua, (ctx, next): (Table, Function)| {
+                let p = ctx
+                    .get::<String>("raw_path")
+                    .or_else(|_| ctx.get::<String>("path"))
+                    .unwrap_or_default();
+                let qs = ctx.get::<String>("query_string").unwrap_or_default();
+                let full_url = if p.contains('?') || qs.is_empty() {
+                    p
+                } else {
+                    format!("{p}?{qs}")
+                };
+                if !crate::runtime::context::verify_signed_url(&full_url, &secret) {
+                    let body = lua.create_table()?;
+                    body.set("error", "invalid_or_expired_signature")?;
+                    return build_json_response(lua, Value::Table(body), 403);
+                }
+                next.call::<Value>(())
             })
         })?,
     )?;

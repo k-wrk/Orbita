@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.4.0 — Durable Workflows, Batteries & AI-First DX](v0.4.0.md)** *(2026-12-01)*
+  Native Durable Workflows (`ob:workflow` on SQLite WAL + `ob:queue` — no Temporal/Inngest needed), unified `ob:storage` (local + S3/R2/MinIO), `ob:mail` (SMTP/Mailtrap + Resend + `.html` templates), `ob:broadcast` realtime channels, `ob:context`, `ob:feature`, signed URLs, in-process `app:test_request(...)` + `fake()`, and AI-First `ob init` (`AGENTS.md` + skills).
 - **[Orbita v0.3.0 — Multi-Core Workers, Real-Time (WS/SSE), Queues, Observability & Editor Tooling](v0.3.0.md)** *(2026-12-01)*
   `SO_REUSEPORT` multi-core workers, native WebSockets & SSE, persistent `ob:queue` + `ob:cron`, `ob:log` + Prometheus `/metrics`, Radix Tree router, `ob:db` WAL pool, `ob fmt`/`ob lint`/`ob lsp`, VS Code extension, Criterion benches, and precompiled binaries.
 - **[Orbita v0.2.2 — Luau JIT, Zero-Alloc Router & 2x–3.6x Faster Runtime](v0.2.2.md)** *(2026-11-30)*

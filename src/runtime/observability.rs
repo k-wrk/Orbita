@@ -46,12 +46,20 @@ fn emit_log(level_num: u8, level_name: &str, msg: &str, fields: Option<Value>) -
         return Ok(());
     }
 
+    let ctx_fields = crate::runtime::context::current_context_snapshot();
     let ts = unix_ms();
     if is_json_log_mode() {
         let mut obj = serde_json::Map::new();
         obj.insert("ts".into(), serde_json::Value::from(ts as u64));
         obj.insert("level".into(), serde_json::Value::String(level_name.into()));
         obj.insert("msg".into(), serde_json::Value::String(msg.into()));
+        if !ctx_fields.is_empty() {
+            let mut ctx_obj = serde_json::Map::new();
+            for (k, v) in ctx_fields {
+                ctx_obj.insert(k, v);
+            }
+            obj.insert("context".into(), serde_json::Value::Object(ctx_obj));
+        }
         if let Some(f) = fields {
             if !matches!(f, Value::Nil) {
                 if let Ok(v) = serde_json::to_value(&f) {
@@ -66,13 +74,20 @@ fn emit_log(level_num: u8, level_name: &str, msg: &str, fields: Option<Value>) -
             println!("{line}");
         }
     } else {
+        let ctx_str = if ctx_fields.is_empty() {
+            String::new()
+        } else {
+            serde_json::to_string(&ctx_fields)
+                .map(|s| format!(" ctx={s}"))
+                .unwrap_or_default()
+        };
         let extra = match fields {
             Some(f) if !matches!(f, Value::Nil) => serde_json::to_string(&f)
                 .map(|s| format!(" {s}"))
                 .unwrap_or_default(),
             _ => String::new(),
         };
-        let line = format!("[{level_name}] {msg}{extra}");
+        let line = format!("[{level_name}] {msg}{ctx_str}{extra}");
         if level_num >= LEVEL_ERROR {
             eprintln!("{line}");
         } else {

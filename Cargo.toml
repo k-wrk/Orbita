@@ -1,6 +1,6 @@
 [package]
 name = "orbita"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "Orbita (ob) — Fast, secure, all-in-one runtime, package manager, and compiler for Lua"
 license = "Apache-2.0"
@@ -19,6 +19,8 @@ flate2 = "1"
 futures-util = "0.3"
 glob = "0.3"
 hex = "0.4"
+hmac = "0.12"
+lettre = { version = "0.11", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "http2", "server"] }
 hyper-tungstenite = "0.15"

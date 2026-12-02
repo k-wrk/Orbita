@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mlua::{Function, Lua, LuaSerdeExt, Result as LuaResult, Table, UserData, UserDataMethods, Value};
@@ -10,6 +10,20 @@ use crate::runtime::stdlib::RuntimeContext;
 // ============================================================================
 // `ob:queue` — SQLite-backed Persistent Job Queue (Solid Queue / Laravel style)
 // ============================================================================
+
+#[derive(Clone, Debug)]
+struct FakeJobRecord {
+    id: i64,
+    queue: String,
+    job_type: String,
+    payload: serde_json::Value,
+}
+
+static FAKE_QUEUE: OnceLock<Mutex<Option<Vec<FakeJobRecord>>>> = OnceLock::new();
+
+fn fake_queue_store() -> &'static Mutex<Option<Vec<FakeJobRecord>>> {
+    FAKE_QUEUE.get_or_init(|| Mutex::new(None))
+}
 
 struct JobQueue {
     conn: Arc<Mutex<Connection>>,
@@ -69,6 +83,21 @@ impl UserData for JobQueue {
                     .max(0);
                 let payload_json = serde_json::to_string(&payload)
                     .map_err(|e| mlua::Error::RuntimeError(format!("ob:queue payload json: {e}")))?;
+
+                if let Ok(mut fake_guard) = fake_queue_store().lock() {
+                    if let Some(records) = fake_guard.as_mut() {
+                        let id = (records.len() as i64) + 1;
+                        let parsed = serde_json::from_str(&payload_json).unwrap_or(serde_json::Value::Null);
+                        records.push(FakeJobRecord {
+                            id,
+                            queue: queue_name,
+                            job_type,
+                            payload: parsed,
+                        });
+                        return Ok(id);
+                    }
+                }
+
                 let now = now_secs();
                 let run_at = now + delay;
 
@@ -243,6 +272,73 @@ pub fn build_queue_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
             lua.create_userdata(JobQueue {
                 conn: Arc::new(Mutex::new(conn)),
             })
+        })?,
+    )?;
+
+    // queue.fake() — intercepta pushes em memória para testes in-process
+    t.set(
+        "fake",
+        lua.create_function(|_, ()| {
+            let mut g = fake_queue_store().lock().unwrap();
+            *g = Some(Vec::new());
+            Ok(true)
+        })?,
+    )?;
+
+    t.set(
+        "restore",
+        lua.create_function(|_, ()| {
+            let mut g = fake_queue_store().lock().unwrap();
+            *g = None;
+            Ok(true)
+        })?,
+    )?;
+
+    t.set(
+        "pushed",
+        lua.create_function(|lua, job_type_filter: Option<String>| {
+            let g = fake_queue_store().lock().unwrap();
+            let out = lua.create_table()?;
+            if let Some(records) = g.as_ref() {
+                let mut idx = 1usize;
+                for rec in records {
+                    if let Some(ref filter) = job_type_filter {
+                        if &rec.job_type != filter {
+                            continue;
+                        }
+                    }
+                    let row = lua.create_table()?;
+                    row.set("id", rec.id)?;
+                    row.set("queue", rec.queue.as_str())?;
+                    row.set("job_type", rec.job_type.as_str())?;
+                    row.set("payload", lua.to_value(&rec.payload)?)?;
+                    out.set(idx, row)?;
+                    idx += 1;
+                }
+            }
+            Ok(out)
+        })?,
+    )?;
+
+    t.set(
+        "assert_pushed",
+        lua.create_function(|_, (job_type, expected_count): (String, Option<usize>)| {
+            let g = fake_queue_store().lock().unwrap();
+            let Some(records) = g.as_ref() else {
+                return Err(mlua::Error::RuntimeError(
+                    "queue.assert_pushed: call queue.fake() first".into(),
+                ));
+            };
+            let count = records.iter().filter(|r| r.job_type == job_type).count();
+            match expected_count {
+                Some(exp) if count != exp => Err(mlua::Error::RuntimeError(format!(
+                    "queue.assert_pushed('{job_type}'): expected {exp} job(s), found {count}"
+                ))),
+                None if count == 0 => Err(mlua::Error::RuntimeError(format!(
+                    "queue.assert_pushed('{job_type}'): expected at least 1 job, found 0"
+                ))),
+                _ => Ok(true),
+            }
         })?,
     )?;
 

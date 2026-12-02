@@ -174,6 +174,122 @@ body {
         &mut created,
     )?;
 
+    write_if_missing(
+        &project_dir.join("AGENTS.md"),
+        &format!(
+            r#"# {pkg_name} — Orbita Project Guide for AI Agents
+
+This project runs on **Orbita (`ob`)**, an all-in-one Luau/TypeLua runtime written in Rust (Tokio + Hyper + Luau JIT + SQLite WAL).
+
+## Commands
+- Dev server (hot reload): `ob run --watch --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT,ORBITA_DB src/main.tyl`
+- Run tests: `ob test --allow-read=. --allow-write=. --allow-env=ORBITA_DB`
+- Format & Lint: `ob fmt` / `ob lint`
+- Single-binary build: `ob build src/main.tyl --compile --embed 'public/**' -o dist/{pkg_name}`
+
+## Project Layout
+- `ob.toml`: Package manifest, scripts, and `[embed]` assets.
+- `config.toml`: Runtime configuration (`[server]`, `[database]`, `[storage]`, `[mail]`).
+- `src/main.tyl`: Entry point wiring `ob:router` and `ob:http`.
+- `src/apps/<feature>/`: Modular feature apps (`model.tyl`, `routes/*.tyl`, `routes/*.html`).
+- `public/`: Static assets served at `/public`.
+- `storage/`: Local SQLite database and local disk uploads.
+
+## Built-in `ob:*` Standard Library
+Always prefer built-in modules over external packages:
+- `ob:http`, `ob:router` — HTTP server, Radix Tree routing, middleware, CSRF, rate-limit, SSE, WebSockets, `app:test_request(...)`, signed URLs.
+- `ob:db`, `ob:sqlite` — SQLite WAL pool + typed query DSL.
+- `ob:cache` — In-memory / SQLite cache with TTL.
+- `ob:queue`, `ob:cron`, `ob:workflow` — Background jobs, schedules, and Durable Workflows (`run:step`, `run:sleep`, `run:wait`) persisted in SQLite WAL.
+- `ob:storage` — Unified `local` and `s3` (AWS S3 / R2 / MinIO) disks + `storage.fake()`.
+- `ob:mail` — SMTP (Mailtrap/Mailpit/SES), Resend, `log`, `fake` + `.html` template rendering.
+- `ob:broadcast` — Realtime `public:`, `private:`, and `presence:` channels over WebSocket/SSE.
+- `ob:context`, `ob:feature`, `ob:log` — Scoped request/job context (auto-injected into structured JSON logs) and feature flags.
+- `ob:crypto`, `ob:json`, `ob:env`, `ob:fs`, `ob:path`, `ob:config`, `ob:html`, `ob:embed`, `ob:process`.
+
+## Conventions
+- Use Luau gradual typing (`: string`, `: number`, `{{ id: number }}`) in `.tyl` files.
+- Prefer `app:test_request("POST", "/path", {{ json = ... }})` with `queue.fake()`, `mail.fake()`, `storage.fake()`, and `broadcast.fake()` in `*_test.tyl` files instead of binding real TCP ports.
+- Always declare explicit `--allow-*` permissions when running scripts.
+- See `.agents/skills/orbita/SKILL.md` for idiomatic code patterns.
+"#
+        ),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join(".agents/skills/orbita/SKILL.md"),
+        r#"---
+name: orbita
+description: Idiomatic patterns for building, testing, and operating Orbita (ob) full-stack Luau/TypeLua web applications.
+---
+
+# Orbita Idiomatic Patterns
+
+## 1. Routing & Context
+```lua
+local router = require("ob:router")
+local context = require("ob:context")
+local log = require("ob:log")
+
+local app = router.new()
+
+app:use(function(ctx, next)
+    context.add("request_id", ctx.headers["x-request-id"] or "req-" .. tostring(os.time()))
+    return next()
+end)
+
+app:get("/api/health", function(ctx)
+    log.info("healthcheck") -- automatically includes request_id from ob:context
+    return ctx:json({ ok = true })
+end)
+```
+
+## 2. Testing In-Process (Zero TCP Ports)
+```lua
+local queue = require("ob:queue")
+local mail = require("ob:mail")
+
+test("creates order and queues email", function()
+    queue.fake()
+    mail.fake()
+
+    local res = app:test_request("POST", "/api/orders", {
+        json = { item_id = 1, qty = 2 },
+    })
+
+    assert(res.status == 201)
+    assert(mail.assert_sent("user@example.com"))
+    queue.restore()
+    mail.restore()
+end)
+```
+
+## 3. Durable Workflows (`ob:workflow`)
+Use `ob:workflow` for multi-step flows that must survive restarts or wait hours/days:
+```lua
+local wf = require("ob:workflow")
+
+wf.define("onboarding", function(run, user)
+    run:step("welcome_mail", function()
+        mail.send({ to = user.email, subject = "Welcome", template = "views/welcome.html", data = user })
+        return { sent = true }
+    end)
+    run:sleep("3d")
+    run:step("checkin", function()
+        mail.send({ to = user.email, subject = "How is it going?", html = "<p>Need help?</p>" })
+    end)
+end)
+```
+
+## 4. Storage & Mail
+- Use `ob:storage` (`storage.disk("local")` or `storage.disk("s3")`) instead of raw `ob:fs` for user uploads.
+- Use `ob:mail` with `MAIL_DRIVER=smtp` (works with Mailtrap, Mailpit, SES) or `MAIL_DRIVER=resend`.
+- Use `ob:broadcast` for realtime updates (`public:`, `private:`, `presence:` channels).
+"#,
+        &mut created,
+    )?;
+
     Ok(created)
 }
 
