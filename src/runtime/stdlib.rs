@@ -59,6 +59,12 @@ pub fn load_builtin_module(lua: &Lua, name: &str, ctx: &RuntimeContext) -> LuaRe
         "ob:log" => crate::runtime::observability::build_log_module(lua)?,
         "ob:queue" => crate::runtime::jobs::build_queue_module(lua, ctx.clone())?,
         "ob:cron" => crate::runtime::jobs::build_cron_module(lua)?,
+        "ob:context" => crate::runtime::context::build_context_module(lua)?,
+        "ob:feature" => crate::runtime::feature::build_feature_module(lua, ctx.clone())?,
+        "ob:workflow" => crate::runtime::workflow::build_workflow_module(lua, ctx.clone())?,
+        "ob:storage" => crate::runtime::storage::build_storage_module(lua, ctx.clone())?,
+        "ob:mail" => crate::runtime::mail::build_mail_module(lua, ctx.clone())?,
+        "ob:broadcast" => crate::runtime::broadcast::build_broadcast_module(lua)?,
         _ => return Ok(None),
     };
     Ok(Some(module))
@@ -765,7 +771,7 @@ async fn handle_hyper_request_inner(
     let _ = req_tbl.raw_set("headers", headers_tbl);
     let _ = req_tbl.raw_set("body", body_lua);
 
-    let res_val = match handler.call_async::<Value>(req_tbl).await {
+    let res_val = match crate::runtime::context::with_task_context(handler.call_async::<Value>(req_tbl)).await {
         Ok(v) => v,
         Err(e) => {
             eprintln!("HTTP handler error: {e}");
