@@ -141,12 +141,24 @@
   color: var(--orb-text-muted);
 }
 
-/* Grid de Cards */
+/* Grid de Cards — 3 por linha no desktop */
 .orb-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.1rem;
   margin: 1.75rem 0 2.5rem;
+}
+
+@media (max-width: 56rem) {
+  .orb-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 36rem) {
+  .orb-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .orb-card {
