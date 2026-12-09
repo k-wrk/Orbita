@@ -18,7 +18,7 @@ pub fn init_web_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 
     write_if_missing(
         &project_dir.join(".gitignore"),
-        ".ob/\ndist/\nstorage/*.db\nstorage/*.db-*\n.DS_Store\n",
+        ".ob/\ndist/\nconfig.local.toml\nstorage/*.db\nstorage/*.db-*\n.DS_Store\n",
         &mut created,
     )?;
 
@@ -32,11 +32,17 @@ entry = "src/main.tyl"
 
 [dependencies]
 
+[permissions]
+read  = ["."]
+write = ["storage", "public"]
+net   = ["127.0.0.1:3000", "0.0.0.0:3000"]
+env   = ["APP_ENV", "APP_SECRET", "APP_URL", "HOST", "PORT", "DATABASE_URL", "ORBITA_DB", "CACHE_DRIVER", "REDIS_URL"]
+
 [scripts]
-dev = "ob run --watch --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT,ORBITA_DB src/main.tyl"
-start = "ob run --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT,ORBITA_DB src/main.tyl"
-compile = "ob build src/main.tyl --compile --embed 'public/**' --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=. --allow-env=PORT,ORBITA_DB -o dist/{pkg_name}"
-test = "ob test --allow-env=ORBITA_DB --allow-read=."
+dev = "ob run --watch src/main.tyl"
+start = "ob run src/main.tyl"
+compile = "ob build src/main.tyl --compile --embed 'public/**' -o dist/{pkg_name}"
+test = "ob test"
 
 [embed]
 include = ["public/**"]
@@ -47,12 +53,51 @@ include = ["public/**"]
 
     write_if_missing(
         &project_dir.join("config.toml"),
-        r#"[server]
-host = "127.0.0.1"
+        r#"[app]
+env    = "${APP_ENV:development}"
+secret = "${APP_SECRET:}"
+url    = "${APP_URL:http://127.0.0.1:3000}"
+locale = "en"
+
+[server]
+host = "${HOST:127.0.0.1}"
 port = 3000
 
 [database]
-path = "storage/app.db"
+url = "${DATABASE_URL:storage/app.db}"
+
+[cache]
+driver = "${CACHE_DRIVER:memory}"
+path   = "storage/cache.db"
+
+[mail]
+driver = "${MAIL_DRIVER:log}"
+host   = "${MAIL_HOST:127.0.0.1}"
+port   = 1025
+from   = "${MAIL_FROM:noreply@orbita.local}"
+
+[storage]
+driver = "local"
+root   = "storage/uploads"
+
+[log]
+level  = "${LOG_LEVEL:info}"
+format = "${LOG_FORMAT:pretty}"
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("config.local.example.toml"),
+        r#"# Copy to config.local.toml (gitignored) for local overrides and secrets.
+# In production, prefer environment variables (APP_ENV=production, APP_SECRET=..., DATABASE_URL=...).
+
+[app]
+secret = "change-me-generate-with-openssl-rand-hex-32"
+
+[mail]
+user = ""
+pass = ""
 "#,
         &mut created,
     )?;
@@ -729,7 +774,7 @@ pub fn init_api_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 
     write_if_missing(
         &project_dir.join(".gitignore"),
-        ".ob/\ndist/\nstorage/*.db\nstorage/*.db-*\n.DS_Store\n",
+        ".ob/\ndist/\nconfig.local.toml\nstorage/*.db\nstorage/*.db-*\n.DS_Store\n",
         &mut created,
     )?;
 
@@ -743,9 +788,15 @@ entry = "src/main.tyl"
 
 [dependencies]
 
+[permissions]
+read  = ["."]
+write = ["storage"]
+net   = ["*"]
+env   = ["*"]
+
 [scripts]
-dev = "ob run --watch --allow-net --allow-read=. --allow-write=storage --allow-env src/main.tyl"
-test = "ob test --allow-env=ORBITA_DB --allow-read=."
+dev = "ob run --watch src/main.tyl"
+test = "ob test"
 
 [embed]
 include = ["src/**", "migrations/**"]
@@ -756,12 +807,41 @@ include = ["src/**", "migrations/**"]
 
     write_if_missing(
         &project_dir.join("config.toml"),
-        r#"[server]
-host = "127.0.0.1"
+        r#"[app]
+env    = "${APP_ENV:development}"
+secret = "${APP_SECRET:}"
+url    = "${APP_URL:http://127.0.0.1:3000}"
+
+[server]
+host = "${HOST:127.0.0.1}"
 port = 3000
 
 [database]
-path = "storage/app.db"
+url = "${DATABASE_URL:storage/app.db}"
+
+[cache]
+driver = "${CACHE_DRIVER:memory}"
+path   = "storage/cache.db"
+
+[mail]
+driver = "${MAIL_DRIVER:log}"
+host   = "${MAIL_HOST:127.0.0.1}"
+port   = 1025
+from   = "${MAIL_FROM:noreply@orbita.local}"
+
+[log]
+level  = "${LOG_LEVEL:info}"
+format = "${LOG_FORMAT:json}"
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("config.local.example.toml"),
+        r#"# Copy to config.local.toml (gitignored) for local overrides and secrets.
+
+[app]
+secret = "change-me-generate-with-openssl-rand-hex-32"
 "#,
         &mut created,
     )?;
@@ -1109,7 +1189,8 @@ mod tests {
 
         let api_dir = tmp.join("my_api");
         let api_files = init_api_project(&api_dir, Some("my-api".into())).unwrap();
-        assert_eq!(api_files.len(), 8);
+        assert_eq!(api_files.len(), 9);
+        assert!(api_dir.join("config.local.example.toml").is_file());
         assert!(api_dir.join("src/app.tyl").is_file());
         assert!(api_dir.join("src/apps/items/routes.tyl").is_file());
         assert!(!api_dir.join("public").exists());

@@ -255,7 +255,7 @@ async fn run() -> Result<ExitCode> {
                 } else {
                     cwd.join(target_path)
                 };
-                let permissions = perms.to_permissions();
+                let permissions = perms.resolve_with_manifest(&cwd);
                 if watch {
                     watch::run_watch(&cwd, &entry, permissions, args).await?;
                 } else {
@@ -269,18 +269,23 @@ async fn run() -> Result<ExitCode> {
             }
         }
         Commands::Eval { code, perms } => {
-            let rt = OrbRuntime::new(cwd, perms.to_permissions(), None, Vec::new())?;
+            let p = perms.resolve_with_manifest(&cwd);
+            let rt = OrbRuntime::new(cwd, p, None, Vec::new())?;
             rt.eval_source(&code, "=eval").await?;
         }
         Commands::Test { path, perms } => {
-            let passed =
-                test_runner::run_tests(&cwd, path.as_deref(), perms.to_permissions()).await?;
+            let passed = test_runner::run_tests(
+                &cwd,
+                path.as_deref(),
+                perms.resolve_with_manifest(&cwd),
+            )
+            .await?;
             if !passed {
                 return Ok(ExitCode::from(1));
             }
         }
         Commands::Repl { perms } => {
-            repl::run_repl(&cwd, perms.to_permissions()).await?;
+            repl::run_repl(&cwd, perms.resolve_with_manifest(&cwd)).await?;
         }
         Commands::Console { perms } => {
             let p = if perms.allow_all
@@ -466,7 +471,7 @@ fn cmd_build(
             project_dir,
             &entry_path,
             &out_path,
-            perms.to_permissions(),
+            perms.resolve_with_manifest(project_dir),
             embed,
         )?;
         println!(

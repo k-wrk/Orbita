@@ -71,6 +71,15 @@ pub struct PermissionFlags {
 }
 
 impl PermissionFlags {
+    pub fn has_explicit_flags(&self) -> bool {
+        self.allow_all
+            || self.allow_read.is_some()
+            || self.allow_write.is_some()
+            || self.allow_net.is_some()
+            || self.allow_env.is_some()
+            || self.allow_run.is_some()
+    }
+
     pub fn to_permissions(&self) -> Permissions {
         let wrap = |opt: &Option<String>| -> Option<Option<String>> {
             opt.as_ref().map(|s| {
@@ -89,6 +98,19 @@ impl PermissionFlags {
             wrap(&self.allow_env),
             wrap(&self.allow_run),
         )
+    }
+
+    /// Resolves effective permissions: explicit CLI flags override `ob.toml` `[permissions]`.
+    pub fn resolve_with_manifest(&self, project_dir: &std::path::Path) -> Permissions {
+        if self.has_explicit_flags() {
+            return self.to_permissions();
+        }
+        if let Ok(manifest) = crate::manifest::Manifest::load(project_dir)
+            && let Some(ref pcfg) = manifest.permissions
+        {
+            return pcfg.to_permissions();
+        }
+        self.to_permissions()
     }
 }
 

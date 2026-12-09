@@ -1,57 +1,178 @@
-# `ob:config` & `config.toml` (12-Factor Runtime Config)
+# Configuration & Profiles (`ob:config`)
 
-Orbita separates **build/project metadata** from **runtime environment settings**:
+## Introduction
 
-- **`ob.toml`** — project manifest (name, version, dependencies, `[embed]`). Committed to Git and baked into compiled binaries.
-- **`config.toml`** — runtime configuration (server host/port, SQLite database path, custom app settings). Can be changed per environment (dev, staging, production) without recompiling.
+Modern applications run in multiple environments — your local laptop, CI test runners, staging, and production — and need a clean, predictable way to manage settings without ever leaking secrets into Git.
 
-## Example `config.toml`
+**Orbita** uses a **100% TOML, Spring Boot–inspired configuration system** with environment profiles, `${ENV_VAR:default}` placeholder interpolation, and strict 12-Factor environment variable precedence — **no `.env` parser required**.
+
+---
+
+## `ob.toml` vs. `config.toml` vs. `config.local.toml`
+
+Orbita keeps project metadata cleanly separated from runtime configuration and local secrets:
+
+| File | Committed to Git? | Purpose |
+| :--- | :--- | :--- |
+| **`ob.toml`** | **Yes** | Project manifest (like `Cargo.toml` / `composer.json`): `[package]`, `[dependencies]`, `[scripts]`, `[paths]`, `[permissions]`, `[embed]`. |
+| **`config.toml`** | **Yes** | Base runtime configuration for all environments (`[app]`, `[server]`, `[database]`, `[cache]`, `[mail]`, `[storage]`, `[log]`), using `${ENV_VAR:default}` for secrets. |
+| **`config.<profile>.toml`** | **Yes** *(optional)* | Environment-specific overrides (e.g., `config.dev.toml`, `config.prod.toml`, `config.test.toml`), automatically activated by `APP_ENV` / `ORBITA_ENV`. |
+| **`config.local.toml`** | **No** (`.gitignore`) | Developer-local overrides and secrets on your machine. Ship **`config.local.example.toml`** in Git as a template. |
+
+---
+
+## Precedence Order (Highest to Lowest)
+
+When `ob:config` (or any built-in module like `ob:db`, `ob:cache`, `ob:auth`) loads configuration, values are resolved in this exact order:
+
+1. **OS / Container Environment Variables** (`APP_ENV`, `APP_SECRET`, `HOST`, `PORT`, `DATABASE_URL`, `CACHE_DRIVER`, `REDIS_URL`, `MAIL_*`, `LOG_*`) — *highest priority, ideal for Docker, Kubernetes, Fly.io, and Railway.*
+2. **`config.local.toml`** — *gitignored local overrides & dev secrets.*
+3. **`config.<profile>.toml`** — *profile file matching `APP_ENV` (accepts both short and full names: `dev`/`development`, `prod`/`production`, `test`).*
+4. **`config.toml`** — *base configuration with `${ENV_VAR:default}` interpolation.*
+5. **Built-in Orbita defaults** — *sensible zero-config defaults (`127.0.0.1:3000`, `storage/app.db`, `memory` cache, `log` mail driver).*
+
+---
+
+## Full `config.toml` Reference
+
+Every `ob init --web` and `ob init --api` project generates a complete `config.toml` out of the box:
 
 ```toml
+# config.toml (committed to Git — no raw secrets!)
+[app]
+env      = "${APP_ENV:development}"
+secret   = "${APP_SECRET:}"
+url      = "${APP_URL:http://127.0.0.1:3000}"
+locale   = "pt-BR"
+timezone = "UTC"
+
 [server]
-host = "127.0.0.1"
+host = "${HOST:127.0.0.1}"
 port = 3000
 
 [database]
-path = "storage/app.db"
+url = "${DATABASE_URL:storage/app.db}"
 
-[app]
-name = "Orbita Todo"
-items_per_page = 25
+[cache]
+driver      = "${CACHE_DRIVER:memory}"   # memory | sqlite | redis
+path        = "storage/cache.db"
+url         = "${REDIS_URL:redis://127.0.0.1/}"
+max_entries = 10000
+
+[mail]
+driver = "${MAIL_DRIVER:log}"            # log | smtp
+host   = "${MAIL_HOST:127.0.0.1}"
+port   = 1025
+user   = "${MAIL_USER:}"
+pass   = "${MAIL_PASS:}"
+from   = "${MAIL_FROM:noreply@orbita.local}"
+
+[storage]
+driver = "local"                         # local | s3
+root   = "storage/uploads"
+bucket = "${S3_BUCKET:}"
+region = "${S3_REGION:}"
+
+[log]
+level  = "${LOG_LEVEL:info}"             # debug | info | warn | error
+format = "${LOG_FORMAT:pretty}"          # pretty | json
 ```
 
-## 12-Factor Precedence
+### Placeholder Interpolation (`${ENV_VAR:default}`)
+Any string value in `config.toml`, `config.<profile>.toml`, or `config.local.toml` supports Spring Boot-style placeholders:
 
-Runtime settings are resolved automatically in the following order (highest priority first):
+- `${DATABASE_URL:storage/app.db}` → uses `DATABASE_URL` if set and non-empty; otherwise falls back to `storage/app.db`.
+- `${APP_SECRET}` → uses `APP_SECRET` if set; otherwise resolves to `""`.
 
-1. **Environment variables**
-   - `HOST` (overrides `[server].host`)
-   - `PORT` (overrides `[server].port`)
-   - `ORBITA_DB` (overrides `[database].path`)
-2. **`config.toml`** in the project directory (or working directory of a compiled binary)
-3. **Built-in defaults**
-   - `server.host` = `"127.0.0.1"`
-   - `server.port` = `3000`
-   - `database.path` = `"storage/app.db"`
+---
 
-> Both `http.serve(handler)` (1-argument form) and `db.default()` read this configuration automatically, so you can deploy the exact same binary across environments using `HOST`, `PORT`, and `ORBITA_DB`.
+## Working with Environment Profiles
 
-## Lua API (`ob:config`)
+Create optional profile files next to `config.toml` to override only the keys that differ per environment:
+
+```toml
+# config.prod.toml (loaded automatically when APP_ENV=production or APP_ENV=prod)
+[cache]
+driver = "sqlite"
+path   = "storage/cache.db"
+
+[log]
+level  = "info"
+format = "json"
+```
+
+```toml
+# config.test.toml (loaded when APP_ENV=test)
+[database]
+url = ":memory:"
+
+[mail]
+driver = "log"
+```
+
+```toml
+# config.local.toml (gitignored — copied from config.local.example.toml)
+[app]
+secret = "my-local-dev-secret-key"
+
+[mail]
+user = "sandbox-user"
+pass = "sandbox-pass"
+```
+
+!!! tip "Deep Merging"
+    Profile and local files **deep-merge** with `config.toml`. You only need to specify the keys you want to override — all other sections and defaults remain intact.
+
+---
+
+## Reading Configuration in TypeLua (`ob:config`)
+
+Import `ob:config` anywhere in your routes, services, or CLI commands:
 
 ```lua
 local config = require("ob:config")
 
-local srv = config.server()     -- { host = "127.0.0.1", port = 3000 }
-local db_cfg = config.database() -- { path = "storage/app.db" }
-local all = config.all()        -- full parsed config.toml table
+-- Typed section helpers
+local app_cfg  = config.app()       -- { env, url, locale, timezone }
+local srv      = config.server()    -- { host, port }
+local db_cfg   = config.database()  -- { path, url }
+local cache_cfg = config.cache()    -- { driver, path, url, max_entries }
+local mail_cfg = config.mail()      -- { driver, host, port, user, from }
+local st_cfg   = config.storage()   -- { driver, root, bucket, region }
+local log_cfg  = config.log()       -- { level, format }
 
-print("Listening on", srv.host .. ":" .. srv.port)
-print("Database:", db_cfg.path)
-print("App name:", all.app and all.app.name or "Default")
+-- Environment helpers
+print(config.env())                 --> "development" | "production" | "test"
+if config.is_prod() then
+    print("Running in production mode")
+end
+
+-- Dot-notation lookup (works for built-in AND custom TOML sections!)
+local feature_flag = config.get("features.beta_dashboard", false)
+local stripe_key   = config.get("billing.stripe_key", "")
+
+-- Full merged TOML table
+local all = config.all()
 ```
 
-| Function | Return Value |
-| :--- | :--- |
-| `config.server()` | `{ host: string, port: number }` (with `HOST`/`PORT` env overrides applied) |
-| `config.database()` | `{ path: string }` (with `ORBITA_DB` env override applied) |
-| `config.all()` | Full table parsed from `config.toml` (or `{}` if the file does not exist) |
+!!! note "Secrets Stay Safe"
+    Notice that `config.app()` intentionally omits `secret` and `config.mail()` omits `pass` so accidentally logging `config.app()` never prints credentials. `ob:auth` reads `[app].secret` (or `APP_SECRET`) internally in Rust.
+
+---
+
+## Project Permissions in `ob.toml`
+
+Instead of repeating `--allow-read`, `--allow-write`, `--allow-net`, and `--allow-env` on every command, declare your project's default permissions once in `ob.toml`:
+
+```toml
+# ob.toml
+[permissions]
+read  = ["."]
+write = ["storage", "public"]
+net   = ["127.0.0.1:3000", "0.0.0.0:3000"]
+env   = ["APP_ENV", "APP_SECRET", "DATABASE_URL", "PORT"]
+# run = []
+# allow_all = false
+```
+
+Whenever you run `ob run src/main.tyl`, `ob test`, `ob repl`, or `ob build --compile` without explicit permission flags, Orbita automatically applies `[permissions]` from `ob.toml`. Passing any explicit CLI flag (such as `-A` or `--allow-read=src`) overrides `[permissions]` for that invocation.

@@ -55,6 +55,47 @@ pub struct EmbedConfig {
     pub include: Vec<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PermissionsConfig {
+    #[serde(default)]
+    pub allow_all: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub write: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub net: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub run: Vec<String>,
+}
+
+impl PermissionsConfig {
+    pub fn to_permissions(&self) -> crate::permissions::Permissions {
+        use crate::permissions::{PermissionState, Permissions};
+        if self.allow_all {
+            return Permissions::allow_all();
+        }
+        let convert = |list: &[String]| -> PermissionState {
+            if list.is_empty() {
+                PermissionState::Denied
+            } else if list.iter().any(|s| s == "*") {
+                PermissionState::AllowAll
+            } else {
+                PermissionState::AllowList(list.to_vec())
+            }
+        };
+        Permissions {
+            allow_read: convert(&self.read),
+            allow_write: convert(&self.write),
+            allow_net: convert(&self.net),
+            allow_env: convert(&self.env),
+            allow_run: convert(&self.run),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Manifest {
     pub package: PackageMeta,
@@ -69,6 +110,9 @@ pub struct Manifest {
     pub paths: BTreeMap<String, String>,
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<PermissionsConfig>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embed: Option<EmbedConfig>,
 }
 
@@ -76,6 +120,10 @@ pub struct Manifest {
 pub struct PackageMeta {
     pub name: String,
     pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
 }
@@ -91,11 +139,14 @@ impl Manifest {
             package: PackageMeta {
                 name: name.into(),
                 version: "0.1.0".to_string(),
+                description: None,
+                license: None,
                 entry: Some("src/main.tyl".to_string()),
             },
             dependencies: BTreeMap::new(),
             scripts,
             paths: BTreeMap::new(),
+            permissions: None,
             embed: Some(EmbedConfig {
                 include: vec!["assets/**".to_string()],
             }),

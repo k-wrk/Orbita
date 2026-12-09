@@ -14,17 +14,15 @@ fn resolve_secret(explicit: Option<String>) -> LuaResult<String> {
     {
         return Ok(s);
     }
-    if let Ok(env_secret) = std::env::var("APP_SECRET")
-        && !env_secret.is_empty()
-    {
-        return Ok(env_secret);
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let cfg = crate::config::AppConfig::load(&cwd);
+    if !cfg.app.secret.is_empty() {
+        return Ok(cfg.app.secret);
     }
-    let is_prod = std::env::var("APP_ENV")
-        .map(|v| v.eq_ignore_ascii_case("production"))
-        .unwrap_or(false);
-    if is_prod {
+    if cfg.is_prod() {
         return Err(mlua::Error::RuntimeError(
-            "ob:auth: APP_SECRET environment variable is required when APP_ENV=production".into(),
+            "ob:auth: APP_SECRET (env or [app].secret in config.local.toml) is required in production"
+                .into(),
         ));
     }
     Ok("orbita-dev-secret-change-in-production".to_string())
