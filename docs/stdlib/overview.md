@@ -1,34 +1,67 @@
 # Standard Library Overview (`ob:*`)
 
-All built-in Orbita modules are implemented in **Rust**, compiled directly into the `ob` binary, and imported via `require("ob:<module>")`.
+## Introduction
 
-## Module Catalog
+Every module in Orbita's standard library is written in **native Rust**, statically compiled into the single `ob` executable, and imported with zero setup via `require("ob:<module>")`.
 
+Instead of hunting through dozens of third-party packages for routing, SQL pools, Argon2id hashing, JWTs, caching, background jobs, or terminal UI, Orbita gives you one cohesive, batteries-included toolkit designed to work together cleanly across **Web apps (`--web`)**, **REST APIs (`--api`)**, and **CLI tools (`--cli`)**.
+
+---
+
+## Complete Module Catalog
+
+### Web, HTTP & Realtime
 | Module | Purpose | Required Permission |
 | :--- | :--- | :--- |
-| [`ob:http`](http.md) | HTTP/1.1 & HTTP/2 server (`serve`), WebSockets (`ws`), multi-core workers & HTTP client (`fetch`) | `--allow-net` |
-| [`ob:router`](../fullstack/meta-framework.md) | Fullstack file-based & fluent router, Radix Tree, middlewares, CSRF, SSE, `/metrics`, validation | None |
-| [`ob:db`](db.md) | Declarative SQLite ORM/DSL (`table`, `find`, `where`, `join`, `transaction`) with WAL reader pool | `--allow-read` + `--allow-write` (disk files only) |
-| [`ob:cache`](cache.md) | Thread-safe in-memory KV cache (`RwLock` + `Arc`) with TTL, LRU eviction, `remember`, and HTTP/template caching | None |
-| [`ob:log`](observability.md) | Structured JSON logger (`debug`/`info`/`warn`/`error`) & Prometheus `/metrics` exposition | None |
-| [`ob:queue`](jobs.md) | Persistent SQLite WAL background job queue (`push`, `process_once`, `stats`) with exponential backoff | `--allow-read` + `--allow-write` (disk files only) |
-| [`ob:cron`](jobs.md) | Async interval scheduler (`every`) & non-blocking `sleep` | None |
-| [`ob:config`](config.md) | 12-Factor runtime configuration (`config.toml` + `HOST`/`PORT`/`ORBITA_DB` env overrides) | None |
-| [`ob:fs`](fs-and-env.md) | Read, write, list, and inspect files and directories | `--allow-read` / `--allow-write` |
-| [`ob:path`](fs-and-env.md) | Path helpers (`join`, `dirname`, `basename`, `ext`) | None |
-| [`ob:env`](fs-and-env.md) | Environment variables and current working directory (`cwd`) | `--allow-env` / `--allow-read` |
-| [`ob:process`](fs-and-env.md) | CLI arguments, subprocess `exec`, and `exit` | `--allow-run` (`exec` only) |
-| [`ob:sqlite`](data.md) | Bundled SQLite database (zero system dependencies) | `--allow-read` + `--allow-write` (disk files only) |
-| [`ob:json`](data.md) | Fast JSON encoding/decoding via `serde_json` | None |
-| [`ob:crypto`](data.md) | `sha256`, `hex_encode`, `random_hex`, and Argon2id password hashing (`hash_password` / `verify_password`) | None |
-| [`ob:embed`](embed-and-html.md) | Read files embedded in compiled binaries (Go-style) | None |
-| [`ob:html`](embed-and-html.md) | SSR engine for `.html` templates and `.luax` (`template`, `render_template`, `raw`, `island`, `asset`, `jsx`, `render`, `escape`) | None |
+| [`ob:http`](http.md) | HTTP/1.1 & HTTP/2 server (`serve`), WebSockets (`ws`), multi-core `SO_REUSEPORT` workers & pooled HTTP client (`fetch`) | `--allow-net` |
+| [`ob:router`](../fullstack/meta-framework.md) | File-based & fluent Radix router, paired `.tyl`+`.html` views, middlewares, CSRF, CORS, rate limit, validation, SSE & `/metrics` | None |
+| [`ob:html`](embed-and-html.md) | SSR template engine (`template`, `render_template`, `asset`, `island`, `raw`, `escape`, `jsx`, `render`) | None |
+| [`ob:broadcast`](broadcast.md) | Pub/sub realtime channels for WebSockets & Server-Sent Events | None |
 
-## Built-in Globals
+### Data, Caching & Storage
+| Module | Purpose | Required Permission |
+| :--- | :--- | :--- |
+| [`ob:db`](db.md) | Multi-driver SQL DSL & Query Builder (**SQLite WAL**, **PostgreSQL**, **MySQL**) with pools, `JOIN`s, and `transaction()` | `--allow-read`/`write` or `--allow-net` |
+| [`ob:cache`](cache.md) | 3-Layer Cache with pluggable `memory`, `sqlite` (Solid Cache), and `redis` drivers (`remember`, `delete_prefix`) | `--allow-write` (sqlite) / `--allow-net` (redis) |
+| [`ob:sqlite`](data.md) | Low-level bundled SQLite driver (WAL + reader pool, zero system libraries) | `--allow-read` + `--allow-write` |
+| [`ob:storage`](storage.md) | Unified file storage for local disk and S3 / Cloudflare R2 (`put`, `get`, `delete`, `fake`) | `--allow-read`/`write` or `--allow-net` |
+| [`ob:json`](data.md) | High-speed JSON serialization powered by Rust's `serde_json` | None |
 
-Every script also has access to the global `ob` table:
+### Security, Auth & Internationalization
+| Module | Purpose | Required Permission |
+| :--- | :--- | :--- |
+| [`ob:auth`](auth.md) | HS256 JWTs, HMAC-SHA256 signed cookies, and declarative Gates & Policies (`define`, `can`, `authorize`) | None |
+| [`ob:crypto`](data.md) | Argon2id password hashing (`hash_password` / `verify_password`), `sha256`, `hex_encode`, `random_hex` | None |
+| [`ob:i18n`](../guides/modular-architecture.md) | TOML/JSON locale catalogs, interpolation, and per-request locale switching | `--allow-read` |
 
-- `ob.version` — current Orbita runtime version string.
-- `ob.args` — 1-indexed array of extra CLI arguments passed to the script.
-- `ob.class(base?)` — native OOP helper supporting `.new(...)`, callable constructors, `init`, and single inheritance without manual metatable boilerplate.
-- `ob.jsx` / `ob_jsx` — virtual node helper used by the `.luax` transpiler.
+### Background Jobs, Mail & Observability
+| Module | Purpose | Required Permission |
+| :--- | :--- | :--- |
+| [`ob:queue`](jobs.md) | Durable SQLite-backed job queue with atomic leasing and exponential backoff retries | `--allow-read` + `--allow-write` |
+| [`ob:cron`](jobs.md) | Async Tokio interval scheduler (`every`) & non-blocking `sleep` | None |
+| [`ob:workflow`](workflows.md) | Durable, resumable step workflows with memoization and signals | `--allow-read` + `--allow-write` |
+| [`ob:mail`](mail.md) | Transactional email over SMTP, Mailtrap, Resend, or `log` / `fake` drivers | `--allow-net` (SMTP/API) |
+| [`ob:log`](observability.md) | Structured JSON / pretty logger (`debug`, `info`, `warn`, `error`) & Prometheus `/metrics` | None |
+| [`ob:context`](context-and-features.md) | Request-scoped context propagation, feature flags (`ob:feature`), and HMAC signed URLs | None |
+
+### System, Config & CLI
+| Module | Purpose | Required Permission |
+| :--- | :--- | :--- |
+| [`ob:config`](config.md) | Spring Boot-style TOML profiles (`config.toml`, `config.<profile>.toml`, `config.local.toml`), `${VAR:default}`, `.env` fallback | None |
+| [`ob:cli`](cli.md) | Subcommand & flag parser + Charm/SymfonyStyle terminal UI (`title`, `table`, `box`, `progress`, `ask`, `confirm`, `choose`) | None |
+| [`ob:fs`](fs-and-env.md) | Sandboxed filesystem reads, writes, directory listings, and metadata (`stat`) | `--allow-read` / `--allow-write` |
+| [`ob:path`](fs-and-env.md) | Cross-platform path helpers (`join`, `dirname`, `basename`, `ext`) | None |
+| [`ob:env`](fs-and-env.md) | Environment variable lookup (OS env → `.env` fallback) & working directory (`cwd`) | `--allow-env` / `--allow-read` |
+| [`ob:process`](fs-and-env.md) | CLI arguments (`args`), subprocess execution (`exec`), and process exit (`exit`) | `--allow-run` (`exec` only) |
+| [`ob:embed`](embed-and-html.md) | Read files bundled inside single-file compiled binaries (`ob build --compile`) | None |
+
+---
+
+## Built-In Globals (`ob.*`)
+
+Every TypeLua script also has access to the read-only global `ob` table without calling `require`:
+
+- `ob.version` — Current Orbita runtime version string (e.g. `"0.5.0"`).
+- `ob.args` — 1-indexed array of extra CLI arguments passed after `--`.
+- `ob.class(base?)` — Ergonomic OOP class factory with `init` constructors and single inheritance.
+- `ob.jsx` / `ob_jsx` — VNode helper used internally by `.luax` files.

@@ -1,55 +1,92 @@
-# `ob:embed` & `ob:html`
+# Embedded Assets & HTML Rendering (`ob:embed`, `ob:html`)
 
-## `ob:embed` (Go-Style Embedded Files)
+## Introduction
 
-Read static assets (HTML templates, SQL migrations, JSON configs, CSS) seamlessly across development and production:
+Orbita makes building self-contained web apps and CLI tools effortless by unifying how templates and static files are read across development and production:
+- **`ob:embed`** reads bundled assets transparently from disk in `ob run` and from RAM inside `ob build --compile` executables.
+- **`ob:html`** powers Orbita's server-side `.html` template engine, content-hashed asset URLs (`asset()`), reactive Island hydration tags (`island()`), and automatic XSS escaping.
 
-- **In development (`ob run`):** reads directly from your project directory on disk.
-- **In production (`ob build --compile`):** reads straight from the in-memory archive embedded inside the standalone executable — **no external files or `--allow-read` needed**.
+---
 
-### API
+## `ob:embed` — Go-Style Embedded Files
 
-- `embed.read(rel_path)` — returns the embedded file contents as a string.
-- `embed.exists(rel_path)` — returns `boolean`.
-- `embed.list()` — returns a sorted array of all embedded asset paths.
+Any files matching `[embed].include` in `ob.toml` (or `--embed` CLI flags) are packed directly into your compiled binary. Read them anywhere with **zero `--allow-read` permission required in production**:
+
+| Function | Returns | Description |
+| :--- | :--- | :--- |
+| `embed.read(rel_path)` | `string` | Reads the file from disk (dev) or from the embedded bundle (compiled binary). |
+| `embed.exists(rel_path)` | `boolean` | Checks whether the embedded/local file exists. |
+| `embed.list()` | `{ string }` | Returns a sorted list of all embedded asset paths. |
 
 ```lua
 local embed = require("ob:embed")
+local json  = require("ob:json")
 
-if embed.exists("assets/banner.txt") then
-    print(embed.read("assets/banner.txt"))
+if embed.exists("locales/pt-BR.json") then
+    local catalog = json.decode(embed.read("locales/pt-BR.json"))
+    print(catalog.welcome)
 end
 ```
 
 ---
 
-## `ob:html` (SSR Templates & `.luax` Engine)
+## `ob:html` — Server-Side Rendering, Assets & Islands
 
-Provides server-side HTML rendering for both **Angular/Vue-style `.html` templates** and `.luax` / `.tylx` components:
+While paired routes (`index.tyl` + `index.html`) render templates automatically, you can also invoke `ob:html` directly inside services, emails, HTMX/partial responses, or custom components:
 
-- `html.template(rel_path, data?)` — loads, compiles (cached in memory via [Layer 1 cache](cache.md)), and renders an `.html` template file with `data`. Works identically from disk (`ob run`) and inside compiled binaries (`ob build --compile`).
-- `html.render_template(raw_html, data?)` — compiles and renders an inline `.html` template string.
-- `html.asset(path)` — resolves a static asset path to a content-hashed URL (e.g. `"/public/styles.css?v=9f3a1c2d"`). Also injected automatically as `asset(...)` inside every `.html` template.
-- `html.raw(raw_html)` — wraps pre-rendered HTML so it is inserted without escaping.
-- `html.island(name, props?, fallback?)` — emits a client-side hydration island container (`data-orb-island` + `data-orb-props`).
-- `html.jsx(tag, props?, children?)` — creates a VNode or invokes a function component.
-- `html.render(node)` — recursively renders VNodes, fragments, and arrays to HTML with automatic text and attribute escaping.
-- `html.escape(text)` — escapes `&`, `<`, `>`, `"`, and `'`.
+### Rendering `.html` Templates (`html.template` & `html.render_template`)
+`html.template(rel_path, data?)` compiles the template once into Orbita's **Layer 1 RAM Cache** and renders it with automatic HTML escaping:
 
 ```lua
 local html = require("ob:html")
 
--- Render a reusable .html component template
-local card = html.template("apps/tasks/components/task_card/task_card.html", {
-    title = "Ship Orbita v0.2",
-    done = false,
+-- Render a reusable HTML partial (great for email bodies or HTMX fragments)
+local fragment = html.template("src/apps/issues/components/badge/badge.html", {
+    label = "URGENT",
+    tone  = "red",
 })
 
--- Versioned asset URL
-local css_url = html.asset("styles.css") -- "/public/styles.css?v=9f3a1c2d"
+-- Render an inline template string
+local greeting = html.render_template(
+    "<p>Hello, <strong>{{ name }}</strong>!</p>",
+    { name = "Ada" }
+)
+```
 
--- Direct VNode rendering
-local node = html.jsx("div", { class = "alert" }, { "Safe against <script>" })
+### Content-Hashed Static Assets (`html.asset`)
+`html.asset(path)` computes a fast content hash of a file in `public/` and returns a cache-busted URL (automatically available as `{{ asset('...') }}` inside all `.html` templates):
+
+```lua
+local css_url = html.asset("styles.css")
+--> "/public/styles.css?v=9f3a1c2d"
+```
+
+When served via `app:static("/public", "public")`, Orbita sends `Cache-Control: public, max-age=31536000, immutable` for `?v=...` URLs so browsers cache assets permanently until their content changes.
+
+### Mounting Reactive Islands (`html.island`)
+Use `html.island(component_name, props?, fallback?)` to emit a server-rendered hydration slot for a client-side Island compiled from `.luax`:
+
+```lua
+local island_html = html.render(html.island("QuickNotes", {
+    initial_count = #issues,
+}, "Loading quick notes..."))
+```
+
+In your sibling `.html` template, inject it with triple braces `{{{ island_html }}}` so the wrapper `<div>` isn't double-escaped.
+
+### Escaping & Raw HTML (`html.escape`, `html.raw`, `html.jsx`, `html.render`)
+
+```lua
+local html = require("ob:html")
+
+-- Escape untrusted strings manually
+local safe = html.escape("<script>alert(1)</script>")
+--> "&lt;script&gt;alert(1)&lt;/script&gt;"
+
+-- Programmatic VNode construction (used by .luax)
+local node = html.jsx("div", { class = "alert" }, {
+    "Safe text ",
+    html.raw("<strong>Trusted bold</strong>"),
+})
 print(html.render(node))
--- <div class="alert">Safe against &lt;script&gt;</div>
 ```
