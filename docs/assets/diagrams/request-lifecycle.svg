@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="Orbita End-to-End Request Lifecycle">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 570" width="880" height="570" role="img" aria-label="Orbita End-to-End Request Lifecycle">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
@@ -15,7 +15,7 @@
   </defs>
 
   <!-- Card Background -->
-  <rect x="2" y="2" width="876" height="556" rx="14" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+  <rect x="2" y="2" width="876" height="566" rx="14" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
 
   <!-- Header -->
   <text x="32" y="38" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#1e3a8a" letter-spacing="0.04em">ORBITA REQUEST LIFECYCLE</text>
@@ -37,21 +37,20 @@
 
   <!-- Branch right: Fast path response -->
   <line x1="574" y1="112" x2="626" y2="112" stroke="#d97706" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arrow-gold)"/>
-  <text x="583" y="104" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" font-weight="600" fill="#b45309">Hit</text>
+  <text x="600" y="102" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" font-weight="600" fill="#b45309">Hit</text>
 
   <rect x="630" y="78" width="218" height="68" rx="10" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5" filter="url(#shadow)"/>
   <text x="646" y="103" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#92400e">Immediate Response</text>
   <text x="646" y="121" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#92400e">304 Not Modified / immutable</text>
   <text x="646" y="136" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" fill="#b45309">Bypasses TypeLua VM completely</text>
 
-  <!-- Arrow 2 -> 3 (Dynamic route) -->
+  <!-- Arrow 2 -> 3 (centered under Step 2 at x=449) -->
   <line x1="449" y1="146" x2="449" y2="188" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
-  <text x="459" y="172" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11" font-weight="600" fill="#2563eb">Dynamic request</text>
+  <text x="460" y="172" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11" font-weight="600" fill="#2563eb">Dynamic request</text>
 
   <!-- Step 3: Shared Context + Middleware Pipeline -->
   <rect x="32" y="192" width="816" height="82" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" filter="url(#shadow)"/>
   <text x="50" y="216" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="13" font-weight="700" fill="#1e3a8a">3. Shared Request Context (ctx) &amp; Middleware Pipeline</text>
-  <!-- Middleware pills -->
   <rect x="50" y="228" width="128" height="30" rx="6" fill="#ffffff" stroke="#bfdbfe"/>
   <text x="114" y="247" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" fill="#1e40af">security_headers</text>
   <line x1="178" y1="243" x2="202" y2="243" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrow)"/>
@@ -75,10 +74,10 @@
   <rect x="700" y="228" width="130" height="30" rx="6" fill="#2563eb"/>
   <text x="765" y="247" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#ffffff">next() → Route</text>
 
-  <!-- Arrow 3 -> 4 -->
-  <line x1="449" y1="274" x2="449" y2="308" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <!-- Arrow 3 -> 4 (aligned dead-center onto Step 4 at x=242) -->
+  <line x1="242" y1="274" x2="242" y2="308" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
 
-  <!-- Step 4: Radix Router -->
+  <!-- Step 4: Radix Router (x=32..452, center=242) -->
   <rect x="32" y="312" width="420" height="72" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" filter="url(#shadow)"/>
   <text x="50" y="336" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="13" font-weight="700" fill="#0f172a">4. Radix Router Match &amp; Handler Execution</text>
   <text x="50" y="355" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#2563eb">Static (/posts/new)  &gt;  Param (:id)  &gt;  Catch-all (*slug)</text>
@@ -86,34 +85,35 @@
 
   <!-- Branch right: 404 / 500 -->
   <line x1="452" y1="348" x2="516" y2="348" stroke="#64748b" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arrow)"/>
-  <text x="462" y="340" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" font-weight="600" fill="#64748b">Miss / Err</text>
+  <text x="484" y="338" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" font-weight="600" fill="#64748b">Miss / Err</text>
 
   <rect x="520" y="312" width="328" height="72" rx="10" fill="#fff1f2" stroke="#fda4af" stroke-width="1.5" filter="url(#shadow)"/>
   <text x="538" y="336" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#9f1239">Error &amp; Fallback Boundaries</text>
   <text x="538" y="355" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#be123c">404 → _404.html  ·  500 → _error.html</text>
   <text x="538" y="372" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11" fill="#9f1239">Dev mode: interactive Ignition debugger page</text>
 
-  <!-- Arrow 4 -> 5A & 5B -->
-  <line x1="160" y1="384" x2="160" y2="424" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
-  <line x1="350" y1="384" x2="350" y2="424" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <!-- Orthogonal bus from Step 4 (x=242, y=384) to 5A (center=170) & 5B (center=442) -->
+  <line x1="242" y1="384" x2="242" y2="408" stroke="#2563eb" stroke-width="2"/>
+  <line x1="170" y1="408" x2="442" y2="408" stroke="#2563eb" stroke-width="2"/>
+  <line x1="170" y1="408" x2="170" y2="432" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <line x1="442" y1="408" x2="442" y2="432" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
 
-  <!-- Step 5A: Paired HTML Template -->
-  <rect x="32" y="428" width="276" height="62" rx="10" fill="#ffffff" stroke="#93c5fd" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="48" y="451" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#1e3a8a">5a. Paired .html View (Layer 1 Cache)</text>
-  <text x="48" y="470" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11" fill="#475569">Compiled template → _layout.html &lt;slot /&gt;</text>
+  <!-- Step 5A: Paired HTML Template (x=32..308, center=170) -->
+  <rect x="32" y="436" width="276" height="62" rx="10" fill="#ffffff" stroke="#93c5fd" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="48" y="459" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#1e3a8a">5a. Paired .html View (Layer 1 Cache)</text>
+  <text x="48" y="478" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11" fill="#475569">Compiled template → _layout.html &lt;slot /&gt;</text>
 
-  <!-- Step 5B: JSON / Redirect / Stream -->
-  <rect x="324" y="428" width="236" height="62" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" filter="url(#shadow)"/>
-  <text x="340" y="451" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">5b. JSON / Redirect / Text</text>
-  <text x="340" y="470" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#475569">ctx:json() · ctx:redirect()</text>
+  <!-- Step 5B: JSON / Redirect / Text (x=324..560, center=442) -->
+  <rect x="324" y="436" width="236" height="62" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="340" y="459" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#0f172a">5b. JSON / Redirect / Text</text>
+  <text x="340" y="478" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#475569">ctx:json() · ctx:redirect()</text>
 
-  <!-- Arrows 5A/5B -> 6 -->
-  <line x1="308" y1="459" x2="324" y2="459" stroke="none"/>
-  <line x1="560" y1="459" x2="604" y2="459" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
-  <path d="M 170 490 L 170 518 L 728 518 L 728 494" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <!-- Arrows 5A & 5B -> 6 -->
+  <line x1="560" y1="467" x2="604" y2="467" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <path d="M 170 498 L 170 530 L 728 530 L 728 502" fill="none" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow-blue)"/>
 
-  <!-- Step 6: Response Finalization -->
-  <rect x="608" y="428" width="240" height="62" rx="10" fill="#0f172a" filter="url(#shadow)"/>
-  <text x="626" y="451" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#ffffff">6. Finalize &amp; Send Response</text>
-  <text x="626" y="470" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#93c5fd">Cookies · Flash · Gzip · HTTP/2</text>
+  <!-- Step 6: Response Finalization (x=608..848, center=728) -->
+  <rect x="608" y="436" width="240" height="62" rx="10" fill="#0f172a" filter="url(#shadow)"/>
+  <text x="626" y="459" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#ffffff">6. Finalize &amp; Send Response</text>
+  <text x="626" y="478" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#93c5fd">Cookies · Flash · Gzip · HTTP/2</text>
 </svg>
