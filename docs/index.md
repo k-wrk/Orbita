@@ -51,6 +51,13 @@ hide:
 
 ### Install `ob` in seconds
 
+=== "macOS / Linux"
+
+    ```bash
+    curl -fsSL https://k-wrk.github.io/Orbita/install.sh | sh
+    ob --version
+    ```
+
 === "Cargo (Git)"
 
     ```bash

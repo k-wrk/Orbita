@@ -554,7 +554,11 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                         }
                     });
 
-                    let builder = AutoServerBuilder::new(TokioExecutor::new());
+                    let mut builder = AutoServerBuilder::new(TokioExecutor::new());
+                    builder
+                        .http1()
+                        .timer(hyper_util::rt::TokioTimer::new())
+                        .header_read_timeout(Duration::from_secs(15));
                     let conn = builder
                         .serve_connection_with_upgrades(io, service)
                         .into_owned();

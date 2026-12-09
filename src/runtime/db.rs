@@ -262,7 +262,8 @@ enum DbBackend {
         reader_idx: Arc<AtomicUsize>,
     },
     Postgres {
-        client: Arc<Mutex<Option<postgres::Client>>>,
+        clients: Vec<Mutex<Option<postgres::Client>>>,
+        rr: AtomicUsize,
     },
     Mysql {
         pool: Arc<Mutex<Option<mysql::Pool>>>,
@@ -317,12 +318,19 @@ fn open_orb_db(target: &str, perms: &crate::permissions::Permissions) -> LuaResu
             perms
                 .check_net(target)
                 .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-            let client = postgres::Client::connect(target, postgres::NoTls).map_err(|e| {
+            let primary = postgres::Client::connect(target, postgres::NoTls).map_err(|e| {
                 mlua::Error::RuntimeError(format!("ob:db postgres connect: {e}"))
             })?;
+            let mut clients = vec![Mutex::new(Some(primary))];
+            for _ in 0..3 {
+                if let Ok(extra) = postgres::Client::connect(target, postgres::NoTls) {
+                    clients.push(Mutex::new(Some(extra)));
+                }
+            }
             Ok(OrbDb {
                 backend: Arc::new(DbBackend::Postgres {
-                    client: Arc::new(Mutex::new(Some(client))),
+                    clients,
+                    rr: AtomicUsize::new(0),
                 }),
                 dialect: DbDialect::Postgres,
                 in_tx: Arc::new(AtomicBool::new(false)),
@@ -553,12 +561,17 @@ impl OrbDb {
                         mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})"))
                     })
             }
-            DbBackend::Postgres { client } => {
+            DbBackend::Postgres { clients, rr } => {
                 let pg_sql = rewrite_pg_placeholders(sql);
                 let boxed = pg_params_box(params);
                 let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
                     boxed.iter().map(|b| b.as_ref()).collect();
-                let mut guard = client
+                let slot = if self.in_tx.load(Ordering::Relaxed) {
+                    0
+                } else {
+                    rr.fetch_add(1, Ordering::Relaxed) % clients.len()
+                };
+                let mut guard = clients[slot]
                     .lock()
                     .map_err(|_| mlua::Error::RuntimeError("ob:db postgres lock poisoned".into()))?;
                 let c = guard
@@ -621,12 +634,17 @@ impl OrbDb {
                     })?;
                 Ok(c.last_insert_rowid())
             }
-            DbBackend::Postgres { client } => {
+            DbBackend::Postgres { clients, rr } => {
                 let pg_sql = format!("{} RETURNING {pk_col}", rewrite_pg_placeholders(sql));
                 let boxed = pg_params_box(params);
                 let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
                     boxed.iter().map(|b| b.as_ref()).collect();
-                let mut guard = client
+                let slot = if self.in_tx.load(Ordering::Relaxed) {
+                    0
+                } else {
+                    rr.fetch_add(1, Ordering::Relaxed) % clients.len()
+                };
+                let mut guard = clients[slot]
                     .lock()
                     .map_err(|_| mlua::Error::RuntimeError("ob:db postgres lock poisoned".into()))?;
                 let c = guard
@@ -698,12 +716,17 @@ impl OrbDb {
                     .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
                 run_db_cached_query(lua, c, sql, params)
             }
-            DbBackend::Postgres { client } => {
+            DbBackend::Postgres { clients, rr } => {
                 let pg_sql = rewrite_pg_placeholders(sql);
                 let boxed = pg_params_box(params);
                 let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
                     boxed.iter().map(|b| b.as_ref()).collect();
-                let mut guard = client
+                let slot = if self.in_tx.load(Ordering::Relaxed) {
+                    0
+                } else {
+                    rr.fetch_add(1, Ordering::Relaxed) % clients.len()
+                };
+                let mut guard = clients[slot]
                     .lock()
                     .map_err(|_| mlua::Error::RuntimeError("ob:db postgres lock poisoned".into()))?;
                 let c = guard
@@ -822,8 +845,10 @@ impl OrbDb {
             DbBackend::Sqlite { conn, .. } => {
                 *conn.lock().unwrap() = None;
             }
-            DbBackend::Postgres { client } => {
-                *client.lock().unwrap() = None;
+            DbBackend::Postgres { clients, .. } => {
+                for c in clients {
+                    *c.lock().unwrap() = None;
+                }
             }
             DbBackend::Mysql { pool, tx_conn } => {
                 *tx_conn.lock().unwrap() = None;

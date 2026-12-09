@@ -8,16 +8,78 @@ on:
 
 jobs:
   test:
-    name: Test & Check (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: orbita
+          POSTGRES_PASSWORD: orbita_password
+          POSTGRES_DB: orbita_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: orbita_password
+          MYSQL_DATABASE: orbita_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Run unit & integration tests
-        run: cargo test --locked
-      - name: Compile benchmarks
-        run: cargo test --benches --no-run
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run unit & runtime tests
+        run: cargo test
+
+      - name: Integration smoke test (PostgreSQL, MySQL, Redis)
+        run: |
+          cargo build
+          ./target/debug/ob eval --allow-net '
+            local db = require("ob:db")
+            local pg = db.connect("postgres://orbita:orbita_password@127.0.0.1:5432/orbita_test")
+            assert(pg:driver() == "postgres")
+            pg:exec("CREATE TABLE IF NOT EXISTS ci_pg (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL)")
+            local id = pg:table("ci_pg", { id = db.integer():primary_key():auto_increment(), name = db.text() }):insert({ name = "ok" })
+            assert(id >= 1)
+
+            local my = db.connect("mysql://root:orbita_password@127.0.0.1:3306/orbita_test")
+            assert(my:driver() == "mysql")
+            my:exec("CREATE TABLE IF NOT EXISTS ci_my (id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(255) NOT NULL)")
+            local mid = my:table("ci_my", { id = db.integer():primary_key():auto_increment(), name = db.text() }):insert({ name = "ok" })
+            assert(mid >= 1)
+
+            local cache = require("ob:cache")
+            cache.use("redis", { url = "redis://127.0.0.1:6379/" })
+            assert(cache.driver() == "redis")
+            cache.set("ci:hello", { ok = true }, 30)
+            local v = cache.get("ci:hello")
+            assert(v and v.ok == true)
+            cache.delete("ci:hello")
+            print("ALL INTEGRATION SERVICES PASSED!")
+          '

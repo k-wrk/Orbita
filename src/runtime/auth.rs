@@ -19,6 +19,14 @@ fn resolve_secret(explicit: Option<String>) -> LuaResult<String> {
     {
         return Ok(env_secret);
     }
+    let is_prod = std::env::var("APP_ENV")
+        .map(|v| v.eq_ignore_ascii_case("production"))
+        .unwrap_or(false);
+    if is_prod {
+        return Err(mlua::Error::RuntimeError(
+            "ob:auth: APP_SECRET environment variable is required when APP_ENV=production".into(),
+        ));
+    }
     Ok("orbita-dev-secret-change-in-production".to_string())
 }
 
