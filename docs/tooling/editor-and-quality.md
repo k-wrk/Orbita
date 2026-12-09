@@ -1,78 +1,78 @@
-# Formatting, Linting & Editor Integration (`ob fmt`, `ob lint`, `ob lsp`)
+# Formatting, Linting & LSP
 
-Orbita ships built-in code quality tools and a Language Server Protocol (LSP) backend so large teams maintain consistent style and catch bugs before deploy.
+## Introduction
+
+Consistent code style and instant editor feedback shouldn't require configuring ESLint, Prettier, and three separate language servers. **Orbita** ships with a built-in **formatter (`ob fmt`)**, **linter (`ob lint`)**, and **Language Server (`ob lsp`)** inside the single `ob` binary.
 
 ---
 
-## `ob fmt` — Code Formatter
+## Formatting Code (`ob fmt`)
 
-Formats `.lua`, `.tyl`, `.luax`, and `.tylx` files with consistent 4-space indentation, LF line endings, trimmed trailing whitespace, and a single trailing newline:
+Format all `.tyl`, `.lua`, and `.luax` files in your project (or a specific path):
 
 ```bash
-# Format the entire project
+# Format the entire project in place
 ob fmt
 
-# Format specific files or folders
-ob fmt src/apps/billing
+# Format a single directory or file
+ob fmt src/apps/issues/
 
-# CI check mode (exits with status 1 if any file needs formatting)
+# Check formatting in CI without modifying files (exits non-zero if unformatted)
 ob fmt --check
 ```
 
 ---
 
-## `ob lint` — Syntax & Static Linter
+## Static Linting (`ob lint`)
 
-`ob lint` parses every `.lua`, `.tyl`, `.luax`, `.tylx`, and `.html` template file through Orbita's real Luau parser and HTML template compiler, reporting syntax errors and static warnings:
+Catch syntax errors, unused variables, accidental globals, and style issues before running your app:
 
 ```bash
+# Lint all TypeLua files in the project
 ob lint
-ob lint src/
-```
 
-Checks performed:
-- **E001:** Invalid `@if` / `@for` / `{{ }}` syntax in Orbita `.html` templates.
-- **E002:** Luau / TypeLua / LuaX parse or transpilation errors.
-- **W001:** Trailing whitespace.
-- **W002:** Discouraged `loadstring()` calls in production code.
-
-### Recommended CI Step (GitHub Actions)
-
-```yaml
-- name: Format & Lint
-  run: |
-    ob fmt --check
-    ob lint
-    ob test
+# Lint a specific path
+ob lint src/apps/billing/
 ```
 
 ---
 
-## `ob lsp` — Language Server Protocol
+## Built-In Language Server (`ob lsp`)
 
-Start Orbita's built-in stdio JSON-RPC 2.0 Language Server:
+Orbita includes a native **LSP (Language Server Protocol)** server over stdio (`ob lsp`) providing:
+- Real-time syntax & type diagnostics as you type.
+- Hover documentation for `ob:*` standard library modules and local functions.
+- Autocompletion for `require("ob:...")`, `@src/` aliases, and project symbols.
+- Go-to-definition across modules.
 
-```bash
-ob lsp
+### VS Code, Cursor & Antigravity Extension
+Install the official **Orbita Language Extension** (`orbita-lang`), which automatically:
+1. Launches `ob lsp` in the background whenever you open a `.tyl` or `.luax` file.
+2. Highlights **TypeLua (`.tyl`)**, **LuaX (`.luax`)**, and **Orbita HTML templates (`.html`)** including `@if`, `@for`, `@empty`, `{{ }}`, `{{{ }}}`, `:attr`, and `@event`.
+
+### Neovim (`nvim-lspconfig`)
+Point Neovim directly to `ob lsp`:
+
+```lua
+-- init.lua
+vim.api.nvim_create_autocmd("FileType", {
+    pattern = { "typelua", "luax" },
+    callback = function()
+        vim.lsp.start({
+            name = "orbita-lsp",
+            cmd  = { "ob", "lsp" },
+            root_dir = vim.fs.root(0, { "ob.toml", ".git" }),
+        })
+    end,
+})
 ```
-
-Features:
-- Real-time diagnostics (`textDocument/publishDiagnostics`) on file open and edit for `.tyl`, `.luax`, `.lua`, and `.html` templates.
-- Module completions for all 16 `ob:*` stdlib modules (`ob:http`, `ob:router`, `ob:db`, `ob:sqlite`, `ob:cache`, `ob:log`, `ob:queue`, `ob:cron`, `ob:json`, `ob:crypto`, etc.).
 
 ---
 
-## VS Code Extension (`editors/vscode-orbita/`)
+## CI Quality Gate Example
 
-The repository includes a ready-to-use VS Code extension in `editors/vscode-orbita/` with:
-- TextMate syntax highlighting for `.tyl`, `.luax`, and `.tylx` (including TypeLua types, `ob:*` modules, and JSX tags).
-- HTML grammar injection highlighting `@if`, `@for`, `@empty`, `{{ expr }}`, `:attr`, and `@click` inside `.html` files.
-- Code snippets (`ob-router`, `ob-cache`, `ob-queue`).
-
-### Installing Locally in VS Code
+Combine `ob fmt --check`, `ob lint`, and `ob test` into a single fast CI check:
 
 ```bash
-ln -s "$(pwd)/editors/vscode-orbita" "$HOME/.vscode/extensions/k-wrk.orbita-lang"
+ob fmt --check && ob lint && ob test
 ```
-
-Reload VS Code (`Cmd+Shift+P` → **Developer: Reload Window**) to activate highlighting and snippets immediately.

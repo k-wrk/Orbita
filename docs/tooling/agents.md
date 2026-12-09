@@ -1,56 +1,63 @@
-# AI Agents
+# AI Agents & Machine-Readable Docs
 
-Orbita is designed to work cleanly with AI coding agents (**Claude Code**, **Cursor**, **Codex**, **Antigravity**, and others) without API hallucinations — using three zero-setup tools inspired by modern agent-first frameworks.
+## Introduction
+
+**Orbita** is designed from the ground up to be **AI-agent friendly** — whether you work with Antigravity, Claude Code, Cursor, GitHub Copilot, or custom autonomous workflows. Instead of letting AI agents guess outdated Lua patterns or hallucinate React hooks, Orbita gives agents direct, authoritative, zero-latency access to exact framework APIs right from the CLI and the docs site.
 
 ---
 
-## 1. Generate `AGENTS.md` (`ob init --agent-init`)
+## 1. Generate `AGENTS.md` in Any Project (`--agent-init`)
 
-Opt-in to generating a tailored **`AGENTS.md`** in any new or existing Orbita project:
+Add a concise, project-ready **`AGENTS.md`** guide to any existing or new Orbita project with one command:
 
 ```bash
-# Add AGENTS.md to an existing project
+# Generate AGENTS.md in an existing project
 ob init --agent-init
 
-# Or combine with any scaffold
-ob init my-app --web --agent-init
-ob init my-api --api --agent-init
-ob init my-tool --cli --agent-init
+# Or generate it alongside a new project scaffold
+ob init --web --agent-init my-app
+ob init --api --agent-init my-api
+ob init --cli --agent-init my-cli
 ```
 
-`AGENTS.md` gives your coding agent the exact TypeLua rules (`~=` instead of `!=`, 1-indexed arrays, `@src/` path aliases), architecture conventions (`ob.toml` vs `config.toml`, paired `.tyl`+`.html` views, `reactive()` Islands), and verification commands (`ob test`, `ob fmt`, `ob lint`).
+`AGENTS.md` teaches AI coding assistants your project's exact conventions:
+- `.tyl` + `.html` paired views (never React/JSX for server views) and `reactive()` / `signal()` for browser Islands.
+- `ob:db` fluent Query Builder & multi-driver SQLite/Postgres/MySQL patterns.
+- `ob:config` Spring Boot-style TOML profiles (`config.toml`, `config.local.toml`) and `[permissions]` in `ob.toml`.
+- `@src/` and `[paths]` aliases, `ob g` generators, `ob db migrate`, and `ob test`.
 
 ---
 
-## 2. Offline Docs CLI (`ob docs` & `ob search`)
+## 2. Offline CLI Documentation (`ob docs` & `ob search`)
 
-Instead of guessing `ob:*` APIs from outdated training data, agents can query the exact reference built right into your installed `ob` binary — **100% offline**:
+AI agents and developers can query Orbita's built-in documentation **offline**, straight from the terminal, without burning browser fetches or hitting rate limits:
 
 ```bash
-# List all built-in reference topics
+# List all available documentation topics
 ob docs
 
-# Read a specific topic
-ob docs typelua
-ob docs ob:router
-ob docs ob:db
-ob docs ob:cache
-ob docs ob:auth
-ob docs ob:cli
+# Read a specific topic directly in the terminal
+ob docs db
+ob docs auth
+ob docs cache
+ob docs router
+ob docs cli
 ob docs templates
 
-# Search across every topic
-ob search jwt
-ob search rollback
-ob search reactive
+# Full-text search across built-in docs
+ob search "transaction"
+ob search "jwt_sign"
+ob search "reactive"
 ```
 
 ---
 
-## 3. `llms.txt` for Web-Connected Agents
+## 3. Machine-Readable `llms.txt`
 
-Orbita publishes a structured [`llms.txt`](https://k-wrk.github.io/Orbita/llms.txt) index following the [llmstxt.org](https://llmstxt.org) convention so web-enabled agents and IDEs can discover every guide and API reference cleanly:
+Orbita publishes an official **`llms.txt`** index at:
 
 ```text
 https://k-wrk.github.io/Orbita/llms.txt
 ```
+
+Point any LLM or agentic IDE to `llms.txt` to load a structured map of Orbita's TypeLua guide, `ob:*` standard library, security model, deployment guides, and cookbook recipes in a single request.

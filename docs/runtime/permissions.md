@@ -1,35 +1,75 @@
-# Security Permissions
+# Permissions & Sandbox
 
-Inspired by **Deno**, Orbita is **secure by default**: no script can read files, write to disk, access the network, read environment variables, or spawn subprocesses unless explicitly allowed.
+## Introduction
 
-## Available Flags
+By default, TypeLua scripts executed with `ob run` or `ob eval` run inside a **zero-trust capability sandbox** inspired by Deno. A script cannot read your filesystem, write files, open network sockets, read secret environment variables, or spawn subprocesses unless you explicitly grant those capabilities.
 
-| Flag | Capability Granted | Granular Example |
-| :--- | :--- | :--- |
-| `--allow-read` | Read files and directories | `--allow-read=./data,ob.toml` |
-| `--allow-write` | Write, create, and remove files | `--allow-write=./dist` |
-| `--allow-net` | HTTP requests (`fetch`) and servers (`serve`) | `--allow-net=api.github.com,127.0.0.1:3000` |
-| `--allow-env` | Read environment variables | `--allow-env=PORT,APP_ENV` |
-| `--allow-run` | Execute external processes (`ob:process.exec`) | `--allow-run=git,ls` |
-| `-A`, `--allow-all` | Grant all permissions above | `ob run -A src/main.tyl` |
+This gives you two huge wins:
+1. **Safe third-party code & scripts**: Running an untrusted utility script can't silently exfiltrate `~/.ssh/id_rsa` or `AWS_SECRET_ACCESS_KEY`.
+2. **Explicit least-privilege production binaries**: When compiling with `ob build --compile`, only the exact paths, hosts, and env vars your app needs are baked into the executable.
 
-!!! note "Use `=` for granular allow-lists"
-    To scope a permission to specific paths, hosts, or variables, pass values with `=`:
-    ```bash
-    ob run --allow-read=./config --allow-net=api.github.com src/app.tyl
-    ```
-    Without `=`, the flag grants unrestricted access for that capability (`ob run --allow-read src/app.tyl`).
+---
 
-## Default Behavior (Permission Denied)
+## Two Ways to Grant Permissions
 
-```bash
-ob eval 'print(require("ob:fs").read_file("ob.toml"))'
+### 1. Declaratively in `ob.toml` (Recommended for Projects)
+Define your project's required capabilities once under `[permissions]` in `ob.toml`:
+
+```toml
+# ob.toml
+[permissions]
+read  = ["."]
+write = ["storage", "public"]
+net   = ["127.0.0.1:3000", "0.0.0.0:3000", "api.stripe.com"]
+env   = ["APP_ENV", "APP_SECRET", "DATABASE_URL", "PORT"]
+# run = ["git"]
+# allow_all = false
 ```
 
-If `--allow-read` is omitted, Orbita blocks the call and tells you the exact flag needed to allow it.
+Now `ob run src/main.tyl`, `ob test`, `ob repl`, and `ob build --compile` automatically honor those permissions with zero extra flags.
 
-## Always-Safe Operations
+### 2. Explicitly via CLI Flags (Overrides `ob.toml`)
+Pass granular flags on any command (any explicit flag overrides `[permissions]` in `ob.toml` for that run):
 
-- `ob:sqlite.open(":memory:")` — pure in-memory databases require no filesystem permissions.
-- `ob:embed.read(...)` in compiled binaries — reads only assets bundled inside the executable itself.
-- `ob:json`, `ob:html`, `ob:crypto`, `ob:path` — pure operations with no OS side effects.
+| Flag | Scoped Example | Allows |
+| :--- | :--- | :--- |
+| `--allow-read` | `--allow-read=src,storage` | Reading files, templates, SQLite DBs, and directories |
+| `--allow-write` | `--allow-write=storage` | Writing files, SQLite DBs, uploads, and cache files |
+| `--allow-net` | `--allow-net=127.0.0.1:3000,api.github.com` | Binding HTTP servers, PostgreSQL/MySQL/Redis sockets, and `http.fetch()` |
+| `--allow-env` | `--allow-env=PORT,DATABASE_URL` | Reading environment variables via `ob:env` |
+| `--allow-run` | `--allow-run=git,convert` | Spawning external subprocesses via `ob:process` |
+| `-A` / `--allow-all` | `ob run -A src/main.tyl` | Grants all capabilities (convenient for local scripts & quick debugging) |
+
+---
+
+## What Happens When a Permission Is Denied?
+
+If code attempts an unpermitted action (for example, opening `storage/app.db` without read access), Orbita stops immediately and prints a **Rust-style diagnostic** pinpointing the exact file, line, and flag needed:
+
+```text
+error[PermissionError]: permission denied: read access to 'storage/app.db'. Run again with `--allow-read` or `-A`
+  --> src/apps/auth/model.tyl:2
+   |
+ 1 | local db = require("ob:db")
+ 2 | local conn = db.default()
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^ permission denied: read access to 'storage/app.db'
+```
+
+---
+
+## Baking Permissions into Compiled Binaries
+
+When you compile a standalone executable with `ob build --compile`, Orbita embeds the resolved permissions (from `[permissions]` in `ob.toml` or CLI flags) directly into the binary so end-users or servers simply run `./dist/my-app` without passing flags:
+
+```bash
+# Uses [permissions] from ob.toml automatically
+ob build src/main.tyl --compile -o dist/my-app
+
+# Or override explicitly for a restricted container build
+ob build src/main.tyl --compile \
+  --allow-read=storage,config.toml \
+  --allow-write=storage \
+  --allow-net=0.0.0.0:3000,postgres:5432 \
+  --allow-env=APP_ENV,APP_SECRET,DATABASE_URL,PORT \
+  -o dist/my-app
+```

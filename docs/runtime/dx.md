@@ -1,79 +1,109 @@
-# REPL, Eval & Watch Mode
+# Developer Experience (DX)
 
-`ob` includes built-in developer tools to speed up iteration without external utilities.
+## Introduction
 
-## `ob eval`
+Fast feedback loops make building software joyful. **Orbita** ships with a complete suite of integrated developer tools — inspired by **Laravel Artisan/Ignition**, **Rails Console**, and **Rust `rustc`** — so you spend your time building features instead of fighting tooling.
 
-Evaluate a Lua or TypeLua snippet directly from the command line:
+---
 
-```bash
-ob eval 'local x: number = 21; print(x * 2)'
-```
+## Live Reload & Auto-Compilation (`ob run --watch`)
 
-Supports all permission flags (`--allow-read`, `--allow-net`, `-A`, etc.):
+Start your development server with `--watch`:
 
 ```bash
-ob eval --allow-read=ob.toml 'print(require("ob:fs").read_file("ob.toml"))'
+ob run dev
+# equivalent to: ob run --watch src/main.tyl
 ```
 
-## `ob repl`
+Whenever you save a `.tyl`, `.html`, `.css`, or `.luax` file:
+1. **Reactive Islands** in `src/**/islands/*.luax` are automatically recompiled to `public/islands/*.js`.
+2. **Layer 1 `.html` template caches** are invalidated immediately.
+3. **The TypeLua server restarts cleanly** in milliseconds and notifies open browser tabs via `/__orbita/reload` to refresh automatically.
 
-Start an interactive Luau / TypeLua console. Simple expressions are automatically evaluated and printed:
+---
 
-```bash
-ob repl
-```
+## Interactive Error Debugger & Rust-Style CLI Diagnostics
+
+When something goes wrong in development (`APP_ENV != "production"`), Orbita gives you immediate clarity in **both** the terminal and the browser:
+
+### Terminal (Rust `rustc`-Style)
+Uncaught errors in `ob run`, `ob test`, `ob cmd`, or HTTP handlers print a colored diagnostic with the exact file, line number, surrounding code snippet, red `^^^` carets, and clean application stack trace:
 
 ```text
-Orbita v0.2.0 (Luau / TypeLua REPL)
+error[DatabaseError]: ob:db invalid SQL identifier 'bad..col'
+  --> src/apps/issues/routes/issues/[id].tyl:12
+   |
+11 |     :left_join("users", "issues.author_id", "users.id")
+12 |     :where("bad..col", "=", id)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ ob:db invalid SQL identifier 'bad..col'
+13 |     :first()
+   |
+  stack trace:
+     1. src/apps/issues/routes/issues/[id].tyl:12 in ?
+     2. src/apps/issues/routes/issues/[id].tyl:8  in function 'load'
+```
 
-ob> 2 + 2
+### Browser (Laravel Ignition–Style 500 Debugger)
+In development mode, unhandled HTTP 500 errors render the interactive **Orbita Error Debugger**:
+- Clickable **Stack Frames** distinguishing `APP` frames from `RUNTIME` frames.
+- Dark code editor showing **±6 lines** around the failing line with inline error callout.
+- **Request Context** table (`Method`, `Path`, `Query String`, `Route Params`).
+- For API callers sending `Accept: application/json`, returns clean structured JSON (`status`, `kind`, `error`, `file`, `line`).
+- In `APP_ENV=production`, all internal details are hidden automatically.
+
+---
+
+## Built-In Dev Profiler (`/__orbita/debug`)
+
+While running in development mode, open **`http://127.0.0.1:3000/__orbita/debug`** in your browser to inspect:
+- Every registered HTTP route (method + pattern).
+- Active database driver (`sqlite` / `postgres` / `mysql`) and cache driver (`memory` / `sqlite` / `redis`).
+- Layer 1 compiled template cache count and Layer 2 asset ETag cache count.
+
+*(Automatically disabled when `APP_ENV=production`.)*
+
+---
+
+## Interactive Console (`ob console` / `ob tinker`)
+
+Just like `php artisan tinker` or `rails console`, launch an interactive REPL wired into your project's `config.toml`, `ob:db`, and `@src/` modules:
+
+```bash
+ob console
+```
+
+```lua
+> local Users = require("@auth/model")
+> print(Users:count())
 4
-ob> require("ob:json").encode({ runtime = "Orbita" })
-"{\"runtime\":\"Orbita\"}"
-ob> .exit
-```
-
-## `ob run --watch` & Live Reload
-
-Watches `.lua`, `.tyl`, `.luax`, `.tylx`, `.html`, `.css`, `.js`, `ob.toml`, and `config.toml` files in your project and automatically restarts your script or HTTP server whenever a file changes:
-
-```bash
-ob run src/main.tyl --watch
-```
-
-When running a web app with `ob:router` under `--watch`:
-
-- **Clean server restarts**: long-running HTTP servers are restarted automatically on save without lingering port conflicts.
-- **Automatic Browser Live Reload**: Orbita injects a tiny live-reload client (`/__orbita/client.js` polling `/__orbita/live`) into HTML responses, refreshing your browser automatically whenever code, templates, or CSS change.
-- **Zero-stale-cache dev**: compiled `.html` templates and static assets (`Cache-Control: no-cache`) revalidate automatically on every edit.
-
-Combine with permission flags as needed:
-
-```bash
-ob run --watch --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=storage src/main.tyl
+> local u = Users:find(1)
+> print(u.email)
+admin@orbita.dev
 ```
 
 ---
 
-## `ob console` (`ob tinker`)
+## Code Generators (`ob g`)
 
-Start a project-aware interactive console (inspired by `rails console` / `php artisan tinker`) with `db`, `config`, `cache`, `auth`, `i18n`, `json`, and `crypto` preloaded and automatic JSON pretty-printing for Lua tables:
-
-```bash
-ob console
-# or:
-ob tinker
-```
-
-## Local Dev Profiler (`/__orbita/debug`)
-
-When running in development (whenever `APP_ENV ~= "production"`), visit **`http://127.0.0.1:3000/__orbita/debug`** to inspect registered routes, active database driver, compiled template cache count, asset cache count, and `--watch` boot count.
-
-## Zero-Node Tailwind CSS v4 (`ob tailwind`)
-
-Run the official standalone Tailwind CSS v4 CLI without installing Node.js — Orbita automatically downloads and caches the platform binary on demand in `~/.cache/ob/tools/tailwindcss`:
+Scaffold consistent feature modules, routes, components, auth, migrations, and custom CLI commands in seconds:
 
 ```bash
-ob tailwind -i src/app.css -o public/styles.css --watch
+ob g app billing                  # creates src/apps/billing/{model,service,routes/}
+ob g route billing invoices       # creates paired invoices.tyl + invoices.html
+ob g component billing badge      # creates badge.{tyl,html,css}
+ob g auth                         # full session/JWT auth + login/register + policies
+ob g command sync_invoices        # creates src/commands/sync_invoices.tyl (`ob cmd sync_invoices`)
+ob db make create_invoices        # creates timestamped SQL Up/Down migration
 ```
+
+---
+
+## Standalone Tailwind CSS v4 (`ob tailwind`)
+
+Use Tailwind CSS v4 with **zero Node.js or `npm`**:
+
+```bash
+ob tailwind -i src/styles/input.css -o public/styles.css --watch
+```
+
+Orbita automatically downloads and caches the official standalone Tailwind CSS binary for your OS/CPU on first run.

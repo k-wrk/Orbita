@@ -1,54 +1,76 @@
-# Single-File Binary & Embedded Assets
+# Single-File Binary & Asset Embedding (`ob build`)
 
-Inspired by `go build` (with `//go:embed`) and `bun build --compile`, Orbita packages your entire project into a **single self-contained executable**.
+## Introduction
 
-## How It Works
+One of Orbita's standout superpowers is compiling your entire application — TypeLua scripts, paired `.html` templates, compiled JavaScript Islands, CSS, images, and SQL migrations — into a **single, zero-dependency native executable**.
 
-When you run `ob build <entry> --compile`:
+Copy that one file onto any Linux or macOS server (or into a minimal `debian:bookworm-slim` Docker image) and run it directly. No `ob` CLI installation, no Node.js, no Lua runtime, and no `node_modules` folder required on the target machine.
 
-1. Orbita collects all `.lua`, `.tyl`, `.luax`, and `.tylx` files in your project and `.ob/packages/`.
-2. It collects all static assets matching `[embed]` in `ob.toml` as well as any `--embed` CLI globs.
-3. Everything is packed into a `.tar.gz` archive alongside metadata (entry point + permissions) and appended to a copy of the `ob` binary with a magic footer (`ORBITA_BUNDLE_V1`).
-4. When launched, the compiled binary detects the footer and boots straight from memory — **no `ob` installation or loose source files required on the target machine**.
+---
 
-## Example
-
-### 1. Declare `[embed]` in `ob.toml`
-
-```toml
-[package]
-name = "my-app"
-version = "0.1.0"
-entry = "src/app.tyl"
-
-[embed]
-include = ["assets/**"]
-```
-
-### 2. Read assets with `ob:embed`
-
-```lua
--- src/app.tyl
-local embed = require("ob:embed")
-
-local template: string = embed.read("assets/index.html")
-print(template)
-```
-
-### 3. Compile and run
+## Compiling a Standalone Executable (`--compile`)
 
 ```bash
-ob build src/app.tyl --compile -o dist/my-app
+ob build src/main.tyl --compile -o dist/my-app
+```
+
+When `--compile` runs, Orbita:
+1. Automatically compiles any reactive Islands under `src/**/islands/*.luax` into `public/islands/*.js`.
+2. Packs every script in `src/`, every installed package in `.ob/packages/`, and every file matching `[embed].include` in `ob.toml` (plus any `--embed` globs) into an in-memory bundle.
+3. Embeds your resolved sandbox permissions (from `[permissions]` in `ob.toml` or CLI flags).
+4. Appends the bundle cleanly to a self-contained copy of the native Orbita runtime at `dist/my-app`.
+
+Run your compiled binary directly:
+
+```bash
 ./dist/my-app
 ```
 
-## Baking Permissions into the Binary
+---
 
-You can pre-grant permissions at compile time:
+## Embedding Static Assets (`[embed]` & `--embed`)
+
+Declare asset patterns once in `ob.toml`:
+
+```toml
+# ob.toml
+[embed]
+include = ["public/**", "migrations/**", "locales/**"]
+```
+
+Or pass additional patterns on the command line:
 
 ```bash
-ob build src/server.luax --compile \
-  --allow-net=0.0.0.0:8080 \
-  --embed "public/**" \
-  -o dist/my-server
+ob build src/main.tyl --compile \
+  --embed 'public/**' \
+  --embed 'migrations/**' \
+  -o dist/my-app
 ```
+
+Inside your app, `app:static("/public", "public")`, paired `.html` templates, and `ob:embed` (`embed.read("locales/pt-BR.json")`) all read seamlessly from the embedded bundle in memory when running as a compiled executable, and from disk during development (`ob run --watch`).
+
+---
+
+## Building Standalone CLI Tools (`--cli`)
+
+`ob build --compile` isn't only for web servers — it's ideal for shipping internal DevOps or developer CLI tools (`ob init --cli`):
+
+```bash
+ob build src/main.tyl --compile -o dist/ops-cli
+./dist/ops-cli --help
+./dist/ops-cli deploy --env prod --dry-run
+```
+
+All command-line arguments passed to `./dist/ops-cli` are forwarded directly to `ob:cli`'s `app:run()`.
+
+---
+
+## Transpiling to Plain Lua or Browser JS (`--target`)
+
+In addition to `--compile`, `ob build` supports two transpilation targets:
+
+| Command | Output | Use Case |
+| :--- | :--- | :--- |
+| `ob build src/main.tyl --compile -o dist/app` | Standalone native binary | Production web apps, APIs, and CLI tools |
+| `ob build src/app.tyl --target lua -o dist/app.lua` | Plain Lua 5.1/Luau | Embedding inside external Lua hosts |
+| `ob build src/islands/notes.luax --target js -o public/islands/notes.js` | ES Module `.js` | Reactive browser Islands (`reactive()`, `signal()`) |
