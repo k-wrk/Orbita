@@ -1,64 +1,139 @@
 # Classes & OOP (`ob.class`)
 
-In classic Lua, writing classes requires manual `__index` and `setmetatable` boilerplate. Orbita provides a built-in **`ob.class(base?)`** global so you can write clean, readable classes and inheritance out of the box.
+## Introduction
+
+In most Orbita apps, **plain modules (`service.tyl`, `model.tyl`) and typed tables** are all you need — they are lightweight, composable, and zero-ceremony. However, when you are modeling stateful domain objects (such as a shopping cart, a state machine, a custom HTTP client, or a reusable formatter), Orbita includes a clean, ergonomic class helper built right into the runtime: **`ob.class`**.
+
+You don't need to wire `setmetatable({}, cls)` boilerplate by hand — `ob.class()` gives you constructors (`init`), callable instantiation (`ClassName(...)`), methods, and single inheritance out of the box.
 
 ---
 
 ## Defining a Class
 
-Define an `init` method for the constructor and regular `:method()` functions on the class table:
+Call `ob.class()` to create a new class, define an `init(self, ...)` constructor, and attach methods using colon (`:`) syntax:
 
 ```lua
-local Account = ob.class()
+local Invoice = ob.class()
 
-function Account:init(owner: string, balance: number?)
-    self.owner = owner
-    self.balance = balance or 0
+function Invoice:init(id: number, customer: string, amount_cents: number)
+    self.id           = id
+    self.customer     = customer
+    self.amount_cents = amount_cents
+    self.paid         = false
 end
 
-function Account:deposit(amount: number)
-    self.balance += amount
+function Invoice:mark_paid()
+    self.paid = true
 end
 
-function Account:summary(): string
-    return `{self.owner}: ${self.balance}`
+function Invoice:formatted_total(): string
+    return string.format("$%.2f", self.amount_cents / 100)
 end
 
--- Both `.new(...)` and callable `Account(...)` work:
-local acc = Account.new("Ada", 100)
-acc:deposit(50)
-print(acc:summary()) -- Ada: $150
+-- Instantiate by calling the class directly!
+local inv = Invoice(101, "Acme Corp", 49900)
+print(inv:formatted_total()) --> "$499.00"
+inv:mark_paid()
+print(inv.paid)              --> true
 ```
 
 ---
 
-## Single Inheritance
+## Inheritance (`ob.class(BaseClass)`)
 
-Pass a parent class to `ob.class(Parent)` to inherit all methods and override selectively:
+Pass a parent class to `ob.class(Parent)` to inherit all of its methods and override or extend behavior cleanly:
 
 ```lua
-local SavingsAccount = ob.class(Account)
+local Notifier = ob.class()
 
-function SavingsAccount:init(owner: string, balance: number?, rate: number?)
-    Account.init(self, owner, balance)
-    self.rate = rate or 0.05
+function Notifier:init(channel: string)
+    self.channel = channel
 end
 
-function SavingsAccount:apply_interest()
-    self.balance = self.balance * (1 + self.rate)
+function Notifier:send(message: string): string
+    return `[{self.channel}] {message}`
 end
 
-local sav = SavingsAccount("Grace", 200, 0.10)
-sav:apply_interest()
-print(sav:summary()) -- Grace: $220
+-- Subclass extending Notifier
+local EmailNotifier = ob.class(Notifier)
+
+function EmailNotifier:init(recipient: string)
+    -- Call parent constructor explicitly
+    Notifier.init(self, "email")
+    self.recipient = recipient
+end
+
+function EmailNotifier:send(message: string): string
+    local base = Notifier.send(self, message)
+    return `{base} -> {self.recipient}`
+end
+
+local mail = EmailNotifier("ada@orbita.dev")
+print(mail:send("Deploy succeeded!"))
+--> "[email] Deploy succeeded! -> ada@orbita.dev"
 ```
 
 ---
 
-## When to Use `ob.class` vs Plain Tables
+## Real-World Example: Stateful Service Client
 
-- Use **plain tables** (and `type` aliases) for DTOs, database rows, JSON responses, and simple stateless modules (`local M = {}`).
-- Use **`ob.class`** for stateful services, domain entities, custom clients, or polymorphic strategies where shared behavior and inheritance shine.
+`ob.class` shines when encapsulating configuration (base URL, API key, default headers) across multiple calls:
+
+```lua
+-- src/shared/stripe_client.tyl
+local http = require("ob:http")
+local json = require("ob:json")
+
+local StripeClient = ob.class()
+
+function StripeClient:init(api_key: string)
+    self.api_key  = api_key
+    self.base_url = "https://api.stripe.com/v1"
+end
+
+function StripeClient:headers()
+    return {
+        ["Authorization"] = `Bearer {self.api_key}`,
+        ["Content-Type"]  = "application/json",
+    }
+end
+
+function StripeClient:get_customer(customer_id: string)
+    local res = http.fetch(`{self.base_url}/customers/{customer_id}`, {
+        method  = "GET",
+        headers = self:headers(),
+    })
+    if res.status ~= 200 then
+        return nil, `Stripe API returned {res.status}`
+    end
+    return json.decode(res.body), nil
+end
+
+return StripeClient
+```
+
+Usage in any service:
+
+```lua
+local config       = require("ob:config")
+local StripeClient = require("@shared/stripe_client")
+
+local stripe = StripeClient(config.get("stripe.secret_key", ""))
+local customer, err = stripe:get_customer("cus_123")
+```
+
+---
+
+## When to Use Classes vs. Plain Modules
+
+| Prefer a **Plain Module (`local M = {}`)** when... | Prefer **`ob.class()`** when... |
+| :--- | :--- |
+| Writing stateless services (`IssueService.create(...)`) | You need multiple independent instances with their own state |
+| Writing route handlers (`load(ctx)` / `action(ctx)`) | Wrapping external API clients with per-instance credentials |
+| Writing pure validation rules or policy checks | Building stateful domain models, parsers, or builders |
+
+!!! tip "Keep It Simple"
+    In Orbita, 90% of your web application (routes, models, services, policies, CLI commands) will be cleanest as plain TypeLua modules. Reach for `ob.class()` when multiple stateful instances genuinely make the design clearer.
 
 ---
 
