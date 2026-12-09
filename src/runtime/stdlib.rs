@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use argon2::{
@@ -279,6 +279,20 @@ fn build_env_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 // orb:http (fetch + serve)
 // ============================================================================
 
+fn shared_http_client() -> Result<&'static reqwest::Client, mlua::Error> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    let res = CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(concat!("ob/", env!("CARGO_PKG_VERSION")))
+            .tcp_nodelay(true)
+            .pool_max_idle_per_host(64)
+            .pool_idle_timeout(Duration::from_secs(60))
+            .build()
+            .map_err(|e| format!("http.fetch: {e}"))
+    });
+    res.as_ref().map_err(|e| mlua::Error::RuntimeError(e.clone()))
+}
+
 fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     let t = lua.create_table()?;
 
@@ -293,10 +307,7 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     .check_net(&url)
                     .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
 
-                let client = reqwest::Client::builder()
-                    .user_agent(concat!("ob/", env!("CARGO_PKG_VERSION")))
-                    .build()
-                    .map_err(|e| mlua::Error::RuntimeError(format!("http.fetch: {e}")))?;
+                let client = shared_http_client()?;
 
                 let method_str = opts
                     .as_ref()
