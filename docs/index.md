@@ -80,18 +80,18 @@ hide:
   From paired <code>.tyl</code> + <code>.html</code> views and multi-driver SQL to reactive Islands and standalone executables — everything works out of the box.
 </p>
 
-=== "Fullstack Route + .html"
+=== "Server-Rendered Page"
 
     ```lua
-    -- src/apps/posts/routes/index.tyl
-    local Posts = require("../model")
+    -- Controller (src/apps/posts/routes/index.tyl)
+    local Posts = require("@src/apps/posts/model")
 
     return {
         load = function(ctx)
             local posts = Posts
-                :select("posts.id", "posts.title", "users.name AS author")
-                :join("users", "users.id = posts.author_id")
-                :order_by("posts.id DESC")
+                :select({ "posts.id", "posts.title", "users.name as author" })
+                :join("users", "users.id", "posts.author_id")
+                :order_by("posts.id", "desc")
                 :all()
             return { posts = posts }
         end,
@@ -99,7 +99,7 @@ hide:
     ```
 
     ```html
-    <!-- src/apps/posts/routes/index.html -->
+    <!-- View Template (src/apps/posts/routes/index.html) -->
     <h1>Latest Posts</h1>
     @for (post in posts) {
       <article>
