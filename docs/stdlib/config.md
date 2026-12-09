@@ -4,7 +4,7 @@
 
 Modern applications run in multiple environments — your local laptop, CI test runners, staging, and production — and need a clean, predictable way to manage settings without ever leaking secrets into Git.
 
-**Orbita** uses a **100% TOML, Spring Boot–inspired configuration system** with environment profiles, `${ENV_VAR:default}` placeholder interpolation, and strict 12-Factor environment variable precedence — **no `.env` parser required**.
+**Orbita** uses a **100% TOML, Spring Boot–inspired configuration system** with environment profiles, `${ENV_VAR:default}` placeholder interpolation, optional `.env` auto-loading, and strict 12-Factor environment variable precedence.
 
 ---
 
@@ -18,6 +18,7 @@ Orbita keeps project metadata cleanly separated from runtime configuration and l
 | **`config.toml`** | **Yes** | Base runtime configuration for all environments (`[app]`, `[server]`, `[database]`, `[cache]`, `[mail]`, `[storage]`, `[log]`), using `${ENV_VAR:default}` for secrets. |
 | **`config.<profile>.toml`** | **Yes** *(optional)* | Environment-specific overrides (e.g., `config.dev.toml`, `config.prod.toml`, `config.test.toml`), automatically activated by `APP_ENV` / `ORBITA_ENV`. |
 | **`config.local.toml`** | **No** (`.gitignore`) | Developer-local overrides and secrets on your machine. Ship **`config.local.example.toml`** in Git as a template. |
+| **`.env`** | **No** (`.gitignore`) | *Optional.* If present in the project root, automatically loaded for any variable not already defined in the OS environment. |
 
 ---
 
@@ -26,10 +27,14 @@ Orbita keeps project metadata cleanly separated from runtime configuration and l
 When `ob:config` (or any built-in module like `ob:db`, `ob:cache`, `ob:auth`) loads configuration, values are resolved in this exact order:
 
 1. **OS / Container Environment Variables** (`APP_ENV`, `APP_SECRET`, `HOST`, `PORT`, `DATABASE_URL`, `CACHE_DRIVER`, `REDIS_URL`, `MAIL_*`, `LOG_*`) — *highest priority, ideal for Docker, Kubernetes, Fly.io, and Railway.*
-2. **`config.local.toml`** — *gitignored local overrides & dev secrets.*
-3. **`config.<profile>.toml`** — *profile file matching `APP_ENV` (accepts both short and full names: `dev`/`development`, `prod`/`production`, `test`).*
-4. **`config.toml`** — *base configuration with `${ENV_VAR:default}` interpolation.*
-5. **Built-in Orbita defaults** — *sensible zero-config defaults (`127.0.0.1:3000`, `storage/app.db`, `memory` cache, `log` mail driver).*
+2. **`.env` file (optional, if present)** — *automatically loaded for any variable not already defined by the OS. Feeds both `${ENV_VAR:default}` placeholders in TOML and `ob:env` (`env.get()`).*
+3. **`config.local.toml`** — *gitignored local TOML overrides & dev secrets.*
+4. **`config.<profile>.toml`** — *profile file matching `APP_ENV` (accepts both short and full names: `dev`/`development`, `prod`/`production`, `test`).*
+5. **`config.toml`** — *base configuration with `${ENV_VAR:default}` interpolation.*
+6. **Built-in Orbita defaults** — *sensible zero-config defaults (`127.0.0.1:3000`, `storage/app.db`, `memory` cache, `log` mail driver).*
+
+!!! tip "TOML-first, `.env`-compatible"
+    You never *have* to create a `.env` file — `config.local.toml` handles local secrets cleanly in pure TOML. However, if your team or Docker Compose setup already uses `.env`, Orbita picks it up automatically without ever overwriting real OS environment variables.
 
 ---
 

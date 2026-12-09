@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -247,8 +248,76 @@ fn default_db_path() -> String {
     "storage/app.db".to_string()
 }
 
-/// Interpolates Spring Boot-style `${ENV_VAR}` and `${ENV_VAR:default}` placeholders inside a string.
-pub fn interpolate_env_placeholders(input: &str) -> String {
+/// Parses a `.env` file (`KEY=VALUE`, optional `export `, `#` comments, single/double quotes).
+pub fn parse_dotenv(raw: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let stripped = trimmed
+            .strip_prefix("export ")
+            .map(str::trim)
+            .unwrap_or(trimmed);
+        let Some((k, v)) = stripped.split_once('=') else {
+            continue;
+        };
+        let key = k.trim();
+        if key.is_empty() {
+            continue;
+        }
+        let mut val = v.trim();
+        if (val.starts_with('"') && val.ends_with('"') && val.len() >= 2)
+            || (val.starts_with('\'') && val.ends_with('\'') && val.len() >= 2)
+        {
+            val = &val[1..val.len() - 1];
+        } else if let Some((before_comment, _)) = val.split_once(" #") {
+            val = before_comment.trim();
+        }
+        map.insert(key.to_string(), val.to_string());
+    }
+    map
+}
+
+/// Loads `.env` from `project_dir` (or current working directory) if present.
+pub fn load_dotenv_map(project_dir: &Path) -> HashMap<String, String> {
+    let p = project_dir.join(".env");
+    if p.is_file()
+        && let Ok(raw) = fs::read_to_string(&p)
+    {
+        return parse_dotenv(&raw);
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        let cwd_env = cwd.join(".env");
+        if cwd_env.is_file()
+            && let Ok(raw) = fs::read_to_string(&cwd_env)
+        {
+            return parse_dotenv(&raw);
+        }
+    }
+    HashMap::new()
+}
+
+/// Looks up an environment variable with precedence: OS env var -> `.env` file (if present).
+pub fn lookup_env(key: &str, dotenv: &HashMap<String, String>) -> Option<String> {
+    if let Ok(val) = std::env::var(key)
+        && !val.trim().is_empty()
+    {
+        return Some(val);
+    }
+    dotenv
+        .get(key)
+        .filter(|v| !v.trim().is_empty())
+        .cloned()
+}
+
+/// Interpolates Spring Boot-style `${ENV_VAR}` and `${ENV_VAR:default}` placeholders inside a string,
+/// checking OS environment variables first and `.env` second.
+pub fn interpolate_env_placeholders_with(
+    input: &str,
+    dotenv: &HashMap<String, String>,
+) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     while let Some(start) = rest.find("${") {
@@ -260,9 +329,7 @@ pub fn interpolate_env_placeholders(input: &str) -> String {
                 Some((k, d)) => (k.trim(), Some(d)),
                 None => (expr.trim(), None),
             };
-            if let Ok(val) = std::env::var(var_name)
-                && !val.is_empty()
-            {
+            if let Some(val) = lookup_env(var_name, dotenv) {
                 out.push_str(&val);
             } else if let Some(def) = default_val {
                 out.push_str(def);
@@ -277,21 +344,25 @@ pub fn interpolate_env_placeholders(input: &str) -> String {
     out
 }
 
-fn interpolate_toml_value(val: &mut toml::Value) {
+pub fn interpolate_env_placeholders(input: &str) -> String {
+    interpolate_env_placeholders_with(input, &HashMap::new())
+}
+
+fn interpolate_toml_value(val: &mut toml::Value, dotenv: &HashMap<String, String>) {
     match val {
         toml::Value::String(s) => {
             if s.contains("${") {
-                *s = interpolate_env_placeholders(s);
+                *s = interpolate_env_placeholders_with(s, dotenv);
             }
         }
         toml::Value::Array(arr) => {
             for item in arr.iter_mut() {
-                interpolate_toml_value(item);
+                interpolate_toml_value(item, dotenv);
             }
         }
         toml::Value::Table(tbl) => {
             for (_, v) in tbl.iter_mut() {
-                interpolate_toml_value(v);
+                interpolate_toml_value(v, dotenv);
             }
         }
         _ => {}
@@ -353,14 +424,16 @@ fn profile_candidates(profile: &str) -> Vec<String> {
 }
 
 impl AppConfig {
-    /// Spring Boot-style TOML profile loader with 12-Factor precedence:
+    /// Spring Boot-style TOML profile loader with strict precedence:
     /// 1. OS Environment variables (`APP_ENV`, `APP_SECRET`, `HOST`, `PORT`, `DATABASE_URL`, etc.)
-    /// 2. `config.local.toml` (gitignored local developer overrides & secrets)
-    /// 3. `config.<profile>.toml` (e.g. `config.prod.toml`, `config.dev.toml`, `config.test.toml`)
-    /// 4. `config.toml` (base config committed to Git, supporting `${ENV_VAR:default}`)
-    /// 5. Built-in Orbita defaults
+    /// 2. `.env` file (optional — if present, fills vars not already set by the OS)
+    /// 3. `config.local.toml` (gitignored local developer overrides & secrets)
+    /// 4. `config.<profile>.toml` (e.g. `config.prod.toml`, `config.dev.toml`, `config.test.toml`)
+    /// 5. `config.toml` (base config committed to Git, supporting `${ENV_VAR:default}`)
+    /// 6. Built-in Orbita defaults
     pub fn load_merged_toml(project_dir: &Path) -> toml::Value {
         let root = resolve_config_root(project_dir);
+        let dotenv = load_dotenv_map(&root);
         let mut merged = toml::Value::Table(toml::map::Map::new());
 
         // 1. Base: config.toml
@@ -368,17 +441,15 @@ impl AppConfig {
             merge_toml_values(&mut merged, base_val);
         }
 
-        // Determine active profile (APP_ENV / ORBITA_ENV -> [app].env -> "development")
+        // Determine active profile (OS env / .env -> [app].env -> "development")
         let env_from_toml = merged
             .get("app")
             .and_then(|a| a.get("env"))
             .and_then(|e| e.as_str())
-            .map(interpolate_env_placeholders);
+            .map(|s| interpolate_env_placeholders_with(s, &dotenv));
 
-        let active_profile = std::env::var("APP_ENV")
-            .or_else(|_| std::env::var("ORBITA_ENV"))
-            .ok()
-            .filter(|s| !s.trim().is_empty())
+        let active_profile = lookup_env("APP_ENV", &dotenv)
+            .or_else(|| lookup_env("ORBITA_ENV", &dotenv))
             .or_else(|| env_from_toml.filter(|s| !s.trim().is_empty()))
             .unwrap_or_else(default_app_env);
 
@@ -396,101 +467,74 @@ impl AppConfig {
             merge_toml_values(&mut merged, local_val);
         }
 
-        // 4. Interpolate `${VAR}` and `${VAR:default}` placeholders across all strings
-        interpolate_toml_value(&mut merged);
+        // 4. Interpolate `${VAR}` and `${VAR:default}` placeholders (OS env -> .env -> default)
+        interpolate_toml_value(&mut merged, &dotenv);
 
         merged
     }
 
     pub fn load(project_dir: &Path) -> Self {
+        let root = resolve_config_root(project_dir);
+        let dotenv = load_dotenv_map(&root);
         let merged = Self::load_merged_toml(project_dir);
         let mut cfg = merged.try_into::<AppConfig>().unwrap_or_default();
 
-        // 5. Explicit 12-Factor environment variable overrides (highest precedence)
-        if let Ok(v) = std::env::var("APP_ENV").or_else(|_| std::env::var("ORBITA_ENV"))
-            && !v.trim().is_empty()
-        {
+        // 5. Explicit environment variable overrides (OS env -> .env)
+        if let Some(v) = lookup_env("APP_ENV", &dotenv).or_else(|| lookup_env("ORBITA_ENV", &dotenv)) {
             cfg.app.env = v;
         }
-        if let Ok(v) = std::env::var("APP_SECRET")
-            && !v.trim().is_empty()
-        {
+        if let Some(v) = lookup_env("APP_SECRET", &dotenv) {
             cfg.app.secret = v;
         }
-        if let Ok(v) = std::env::var("APP_URL")
-            && !v.trim().is_empty()
-        {
+        if let Some(v) = lookup_env("APP_URL", &dotenv) {
             cfg.app.url = v;
         }
-        if let Ok(v) = std::env::var("APP_LOCALE")
-            && !v.trim().is_empty()
-        {
+        if let Some(v) = lookup_env("APP_LOCALE", &dotenv) {
             cfg.app.locale = v;
         }
-        if let Ok(h) = std::env::var("HOST")
-            && !h.trim().is_empty()
-        {
+        if let Some(h) = lookup_env("HOST", &dotenv) {
             cfg.server.host = h;
         }
-        if let Ok(p) = std::env::var("PORT")
+        if let Some(p) = lookup_env("PORT", &dotenv)
             && let Ok(port_num) = p.trim().parse::<u16>()
         {
             cfg.server.port = port_num;
         }
-        if let Ok(db) = std::env::var("ORBITA_DB").or_else(|_| std::env::var("DATABASE_URL"))
-            && !db.trim().is_empty()
-        {
+        if let Some(db) = lookup_env("ORBITA_DB", &dotenv).or_else(|| lookup_env("DATABASE_URL", &dotenv)) {
             cfg.database.path = db;
         }
-        if let Ok(driver) =
-            std::env::var("ORBITA_CACHE_DRIVER").or_else(|_| std::env::var("CACHE_DRIVER"))
-            && !driver.trim().is_empty()
+        if let Some(driver) =
+            lookup_env("ORBITA_CACHE_DRIVER", &dotenv).or_else(|| lookup_env("CACHE_DRIVER", &dotenv))
         {
             cfg.cache.driver = driver;
         }
-        if let Ok(redis_url) = std::env::var("REDIS_URL")
-            && !redis_url.trim().is_empty()
-        {
+        if let Some(redis_url) = lookup_env("REDIS_URL", &dotenv) {
             cfg.cache.url = redis_url;
         }
-        if let Ok(v) = std::env::var("MAIL_DRIVER")
-            && !v.trim().is_empty()
-        {
+        if let Some(v) = lookup_env("MAIL_DRIVER", &dotenv) {
             cfg.mail.driver = v;
         }
-        if let Ok(v) = std::env::var("MAIL_HOST")
-            && !v.trim().is_empty()
-        {
+        if let Some(v) = lookup_env("MAIL_HOST", &dotenv) {
             cfg.mail.host = v;
         }
-        if let Ok(v) = std::env::var("MAIL_PORT")
+        if let Some(v) = lookup_env("MAIL_PORT", &dotenv)
             && let Ok(port_num) = v.trim().parse::<u16>()
         {
             cfg.mail.port = port_num;
         }
-        if let Ok(v) = std::env::var("MAIL_USER")
-            && !v.trim().is_empty()
-        {
+        if let Some(v) = lookup_env("MAIL_USER", &dotenv) {
             cfg.mail.user = v;
         }
-        if let Ok(v) = std::env::var("MAIL_PASS")
-            && !v.trim().is_empty()
-        {
+        if let Some(v) = lookup_env("MAIL_PASS", &dotenv) {
             cfg.mail.pass = v;
         }
-        if let Ok(v) = std::env::var("MAIL_FROM")
-            && !v.trim().is_empty()
-        {
+        if let Some(v) = lookup_env("MAIL_FROM", &dotenv) {
             cfg.mail.from = v;
         }
-        if let Ok(v) = std::env::var("LOG_LEVEL")
-            && !v.trim().is_empty()
-        {
+        if let Some(v) = lookup_env("LOG_LEVEL", &dotenv) {
             cfg.log.level = v;
         }
-        if let Ok(v) = std::env::var("LOG_FORMAT")
-            && !v.trim().is_empty()
-        {
+        if let Some(v) = lookup_env("LOG_FORMAT", &dotenv) {
             cfg.log.format = v;
         }
 
@@ -598,6 +642,16 @@ pass = "smtp-local-pass"
         assert_eq!(cfg.mail.from, "base@orbita.dev");
         assert_eq!(cfg.mail.pass, "smtp-local-pass");
         assert_eq!(cfg.log.level, "debug");
+
+        // Now add `.env` — it must take precedence over `config.local.toml`!
+        fs::write(
+            dir.join(".env"),
+            "# comment\nAPP_SECRET=\"dotenv-secret-wins\"\nexport MAIL_PORT=2525\n",
+        )
+        .unwrap();
+        let cfg_env = AppConfig::load(&dir);
+        assert_eq!(cfg_env.app.secret, "dotenv-secret-wins");
+        assert_eq!(cfg_env.mail.port, 2525);
 
         let _ = fs::remove_dir_all(&dir);
     }
