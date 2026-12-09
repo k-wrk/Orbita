@@ -104,18 +104,18 @@ Register `PostCard` in `components` and query published posts with a `JOIN`:
 **`src/apps/posts/routes/index.tyl`**
 
 ```lua
-local Posts = require("../model")
-local PostCard = require("../components/post_card/post_card")
+local Posts = require("@src/apps/posts/model")
+local PostCard = require("@src/apps/posts/components/post_card/post_card")
 
 return {
     components = { PostCard = PostCard },
 
     load = function(ctx)
         local rows = Posts
-            :select("posts.id", "posts.title", "posts.body", "posts.created_at", "users.name AS author_name")
-            :join("users", "users.id = posts.author_id")
-            :where("posts.published = ?", 1)
-            :order_by("posts.id DESC")
+            :select({ "posts.id", "posts.title", "posts.body", "posts.created_at", "users.name as author_name" })
+            :join("users", "users.id", "posts.author_id")
+            :where("posts.published", "=", 1)
+            :order_by("posts.id", "desc")
             :all()
 
         for _, p in ipairs(rows) do

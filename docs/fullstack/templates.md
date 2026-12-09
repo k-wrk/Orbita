@@ -143,8 +143,8 @@ end
 Register it in your route's `components` table and use it as a PascalCase tag:
 
 ```lua
--- routes/index.tyl
-local TaskCard = require("../components/task_card/task_card")
+-- src/apps/tasks/routes/index.tyl
+local TaskCard = require("@src/apps/tasks/components/task_card/task_card")
 
 return {
     components = { TaskCard = TaskCard },

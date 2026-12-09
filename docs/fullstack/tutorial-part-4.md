@@ -18,16 +18,16 @@ Dynamic routes like `/posts/1` and `/posts/999` share **one compiled template** 
 
 ```lua
 local cache = require("ob:cache")
-local Posts = require("../../model")
+local Posts = require("@src/apps/posts/model")
 
 return {
     load = function(ctx)
         local id = ctx.params.id
         local post = cache.remember("post:" .. id, 300, function()
             return Posts
-                :select("posts.*", "users.name AS author_name")
-                :join("users", "users.id = posts.author_id")
-                :where("posts.id = ?", id)
+                :select({ "posts.*", "users.name as author_name" })
+                :join("users", "users.id", "posts.author_id")
+                :where("posts.id", "=", id)
                 :first()
         end)
 
@@ -61,7 +61,7 @@ Paired routes handle `GET` via `load(ctx)` and `POST` via `action(ctx)`:
 
 ```lua
 local cache = require("ob:cache")
-local Posts = require("../../model")
+local Posts = require("@src/apps/posts/model")
 
 return {
     load = function(ctx)
@@ -191,8 +191,8 @@ And in your login route (`src/apps/auth/routes/login.tyl`), verify credentials w
 
 ```lua
 local crypto = require("ob:crypto")
-local Users = require("../model")
-local auth = require("../middleware")
+local Users = require("@src/apps/auth/model")
+local auth = require("@src/apps/auth/middleware")
 
 -- inside action(ctx):
 local user = Users:find_by("email", data.email)

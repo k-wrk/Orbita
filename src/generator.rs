@@ -629,8 +629,8 @@ return M
     write_if_missing(
         &routes_dir.join("login.tyl"),
         r#"local crypto = require("ob:crypto")
-local Users = require("../model")
-local session = require("../middleware")
+local Users = require("@src/apps/auth/model")
+local session = require("@src/apps/auth/middleware")
 
 return {
     load = function(ctx)
@@ -684,8 +684,8 @@ return {
     write_if_missing(
         &routes_dir.join("register.tyl"),
         r#"local crypto = require("ob:crypto")
-local Users = require("../model")
-local session = require("../middleware")
+local Users = require("@src/apps/auth/model")
+local session = require("@src/apps/auth/middleware")
 
 return {
     load = function(ctx)
@@ -742,7 +742,7 @@ return {
 
     write_if_missing(
         &routes_dir.join("logout.tyl"),
-        r#"local session = require("../middleware")
+        r#"local session = require("@src/apps/auth/middleware")
 
 return {
     action = function(ctx)
@@ -952,7 +952,7 @@ http.serve(app:handler())
 
     write_if_missing(
         &project_dir.join("src/apps/items/items_test.tyl"),
-        r#"local create_app = require("../../app")
+        r#"local create_app = require("@src/app")
 
 describe("API /api/v1/items", function()
     test("GET /api/health returns 200 ok", function()
