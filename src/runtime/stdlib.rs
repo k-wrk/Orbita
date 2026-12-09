@@ -65,6 +65,9 @@ pub fn load_builtin_module(lua: &Lua, name: &str, ctx: &RuntimeContext) -> LuaRe
         "ob:storage" => crate::runtime::storage::build_storage_module(lua, ctx.clone())?,
         "ob:mail" => crate::runtime::mail::build_mail_module(lua, ctx.clone())?,
         "ob:broadcast" => crate::runtime::broadcast::build_broadcast_module(lua)?,
+        "ob:auth" => crate::runtime::auth::build_auth_module(lua)?,
+        "ob:i18n" => crate::runtime::i18n::build_i18n_module(lua, ctx.clone())?,
+        "ob:cli" => crate::runtime::cli_mod::build_cli_module(lua, ctx.clone())?,
         _ => return Ok(None),
     };
     Ok(Some(module))

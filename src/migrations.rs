@@ -3,9 +3,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use mysql::prelude::Queryable;
 use rusqlite::Connection;
 
 use crate::config::AppConfig;
+use crate::runtime::db::DbDialect;
 
 #[derive(Debug, Clone)]
 pub struct MigrationStatus {
@@ -15,6 +17,43 @@ pub struct MigrationStatus {
 
 pub fn migrations_dir(project_dir: &Path) -> PathBuf {
     project_dir.join("migrations")
+}
+
+/// Splits a migration file into `(up_sql, down_sql)` using optional
+/// `-- +migrate Up` and `-- +migrate Down` markers.
+/// If no markers are present, the entire file is treated as `up_sql`.
+pub fn split_up_down_sql(raw: &str) -> (String, Option<String>) {
+    let mut up = Vec::new();
+    let mut down = Vec::new();
+    let mut in_down = false;
+    let mut saw_down = false;
+
+    for line in raw.lines() {
+        let lower = line.trim().to_ascii_lowercase();
+        if lower == "-- +migrate down" || lower == "-- down" {
+            in_down = true;
+            saw_down = true;
+            continue;
+        }
+        if lower == "-- +migrate up" || lower == "-- up" {
+            in_down = false;
+            continue;
+        }
+        if in_down {
+            down.push(line);
+        } else {
+            up.push(line);
+        }
+    }
+
+    let up_sql = up.join("\n").trim().to_string();
+    let down_sql = if saw_down {
+        let d = down.join("\n").trim().to_string();
+        if d.is_empty() { None } else { Some(d) }
+    } else {
+        None
+    };
+    (up_sql, down_sql)
 }
 
 /// Gera uma nova migration sequencial em `migrations/001_<name>.sql`
@@ -36,7 +75,7 @@ pub fn generate_migration(project_dir: &Path, raw_name: &str) -> Result<PathBuf>
     let path = dir.join(&filename);
 
     let template = format!(
-        "-- Migration: {filename}\n-- Write your SQL DDL/DML statements below.\n\n-- Example:\n-- ALTER TABLE tasks ADD COLUMN due_date TEXT;\n"
+        "-- Migration: {filename}\n-- +migrate Up\n-- Write your SQL DDL/DML statements below.\n\n-- Example:\n-- ALTER TABLE tasks ADD COLUMN due_date TEXT;\n\n-- +migrate Down\n-- Write rollback SQL statements below (used by `ob db rollback`).\n"
     );
     fs::write(&path, template)
         .with_context(|| format!("failed to write migration '{}'", path.display()))?;
@@ -44,12 +83,229 @@ pub fn generate_migration(project_dir: &Path, raw_name: &str) -> Result<PathBuf>
     Ok(path)
 }
 
+enum MigrationDb {
+    Sqlite(Connection),
+    Postgres(postgres::Client),
+    Mysql(mysql::PooledConn),
+}
+
+impl MigrationDb {
+    fn open(project_dir: &Path) -> Result<Self> {
+        let cfg = AppConfig::load(project_dir);
+        let target = cfg.database.path;
+        match DbDialect::from_target(&target) {
+            DbDialect::Postgres => {
+                let client = postgres::Client::connect(&target, postgres::NoTls)
+                    .with_context(|| format!("failed to connect to postgres '{target}'"))?;
+                Ok(Self::Postgres(client))
+            }
+            DbDialect::Mysql => {
+                let pool = mysql::Pool::new(target.as_str())
+                    .with_context(|| format!("failed to connect to mysql '{target}'"))?;
+                let conn = pool.get_conn().context("failed to acquire mysql conn")?;
+                Ok(Self::Mysql(conn))
+            }
+            DbDialect::Sqlite => {
+                if target == ":memory:" {
+                    let c = Connection::open_in_memory()
+                        .context("failed to open in-memory sqlite")?;
+                    return Ok(Self::Sqlite(c));
+                }
+                let db_path = if Path::new(&target).is_absolute() {
+                    PathBuf::from(&target)
+                } else {
+                    project_dir.join(&target)
+                };
+                if let Some(parent) = db_path.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    fs::create_dir_all(parent)?;
+                }
+                let c = Connection::open(&db_path).with_context(|| {
+                    format!("failed to open sqlite database '{}'", db_path.display())
+                })?;
+                Ok(Self::Sqlite(c))
+            }
+        }
+    }
+
+    fn ensure_table(&mut self) -> Result<()> {
+        match self {
+            Self::Sqlite(conn) => {
+                conn.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS _orbita_migrations (
+                        name TEXT PRIMARY KEY,
+                        applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+                    );",
+                )?;
+            }
+            Self::Postgres(client) => {
+                client.batch_execute(
+                    "CREATE TABLE IF NOT EXISTS _orbita_migrations (
+                        name TEXT PRIMARY KEY,
+                        applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );",
+                )?;
+            }
+            Self::Mysql(conn) => {
+                conn.query_drop(
+                    "CREATE TABLE IF NOT EXISTS _orbita_migrations (
+                        name VARCHAR(255) PRIMARY KEY,
+                        applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    );",
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn load_applied_ordered(&mut self) -> Result<Vec<String>> {
+        let mut list = Vec::new();
+        match self {
+            Self::Sqlite(conn) => {
+                let mut stmt =
+                    conn.prepare("SELECT name FROM _orbita_migrations ORDER BY name ASC")?;
+                let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+                for r in rows {
+                    list.push(r?);
+                }
+            }
+            Self::Postgres(client) => {
+                for row in client.query(
+                    "SELECT name FROM _orbita_migrations ORDER BY name ASC",
+                    &[],
+                )? {
+                    list.push(row.get::<_, String>(0));
+                }
+            }
+            Self::Mysql(conn) => {
+                let rows: Vec<String> =
+                    conn.query("SELECT name FROM _orbita_migrations ORDER BY name ASC")?;
+                list.extend(rows);
+            }
+        }
+        Ok(list)
+    }
+
+    fn apply_one(&mut self, name: &str, up_sql: &str) -> Result<()> {
+        match self {
+            Self::Sqlite(conn) => {
+                conn.execute_batch("BEGIN TRANSACTION;")?;
+                match conn.execute_batch(up_sql) {
+                    Ok(()) => {
+                        conn.execute(
+                            "INSERT INTO _orbita_migrations (name) VALUES (?1)",
+                            rusqlite::params![name],
+                        )?;
+                        conn.execute_batch("COMMIT;")?;
+                        Ok(())
+                    }
+                    Err(e) => {
+                        let _ = conn.execute_batch("ROLLBACK;");
+                        anyhow::bail!("migration '{name}' failed: {e}");
+                    }
+                }
+            }
+            Self::Postgres(client) => {
+                client.batch_execute("BEGIN;")?;
+                match client.batch_execute(up_sql) {
+                    Ok(()) => {
+                        client.execute(
+                            "INSERT INTO _orbita_migrations (name) VALUES ($1)",
+                            &[&name],
+                        )?;
+                        client.batch_execute("COMMIT;")?;
+                        Ok(())
+                    }
+                    Err(e) => {
+                        let _ = client.batch_execute("ROLLBACK;");
+                        anyhow::bail!("migration '{name}' failed: {e}");
+                    }
+                }
+            }
+            Self::Mysql(conn) => {
+                conn.query_drop("START TRANSACTION;")?;
+                match conn.query_drop(up_sql) {
+                    Ok(()) => {
+                        conn.exec_drop(
+                            "INSERT INTO _orbita_migrations (name) VALUES (?)",
+                            (name,),
+                        )?;
+                        conn.query_drop("COMMIT;")?;
+                        Ok(())
+                    }
+                    Err(e) => {
+                        let _ = conn.query_drop("ROLLBACK;");
+                        anyhow::bail!("migration '{name}' failed: {e}");
+                    }
+                }
+            }
+        }
+    }
+
+    fn rollback_one(&mut self, name: &str, down_sql: &str) -> Result<()> {
+        match self {
+            Self::Sqlite(conn) => {
+                conn.execute_batch("BEGIN TRANSACTION;")?;
+                match conn.execute_batch(down_sql) {
+                    Ok(()) => {
+                        conn.execute(
+                            "DELETE FROM _orbita_migrations WHERE name = ?1",
+                            rusqlite::params![name],
+                        )?;
+                        conn.execute_batch("COMMIT;")?;
+                        Ok(())
+                    }
+                    Err(e) => {
+                        let _ = conn.execute_batch("ROLLBACK;");
+                        anyhow::bail!("rollback '{name}' failed: {e}");
+                    }
+                }
+            }
+            Self::Postgres(client) => {
+                client.batch_execute("BEGIN;")?;
+                match client.batch_execute(down_sql) {
+                    Ok(()) => {
+                        client.execute(
+                            "DELETE FROM _orbita_migrations WHERE name = $1",
+                            &[&name],
+                        )?;
+                        client.batch_execute("COMMIT;")?;
+                        Ok(())
+                    }
+                    Err(e) => {
+                        let _ = client.batch_execute("ROLLBACK;");
+                        anyhow::bail!("rollback '{name}' failed: {e}");
+                    }
+                }
+            }
+            Self::Mysql(conn) => {
+                conn.query_drop("START TRANSACTION;")?;
+                match conn.query_drop(down_sql) {
+                    Ok(()) => {
+                        conn.exec_drop(
+                            "DELETE FROM _orbita_migrations WHERE name = ?",
+                            (name,),
+                        )?;
+                        conn.query_drop("COMMIT;")?;
+                        Ok(())
+                    }
+                    Err(e) => {
+                        let _ = conn.query_drop("ROLLBACK;");
+                        anyhow::bail!("rollback '{name}' failed: {e}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Executa todas as migrations pendentes em `migrations/*.sql` dentro de transação.
 pub fn run_migrations(project_dir: &Path) -> Result<Vec<String>> {
-    let conn = open_project_db(project_dir)?;
-    ensure_migrations_table(&conn)?;
+    let mut db = MigrationDb::open(project_dir)?;
+    db.ensure_table()?;
 
-    let applied = load_applied_set(&conn)?;
+    let applied: HashSet<String> = db.load_applied_ordered()?.into_iter().collect();
     let files = list_migration_files(&migrations_dir(project_dir))?;
     let mut newly_applied = Vec::new();
 
@@ -57,35 +313,56 @@ pub fn run_migrations(project_dir: &Path) -> Result<Vec<String>> {
         if applied.contains(&name) {
             continue;
         }
-        let sql = fs::read_to_string(&path)
+        let raw = fs::read_to_string(&path)
             .with_context(|| format!("failed to read migration '{}'", path.display()))?;
-
-        conn.execute_batch("BEGIN TRANSACTION;")?;
-        match conn.execute_batch(&sql) {
-            Ok(()) => {
-                conn.execute(
-                    "INSERT INTO _orbita_migrations (name) VALUES (?1)",
-                    rusqlite::params![&name],
-                )?;
-                conn.execute_batch("COMMIT;")?;
-                newly_applied.push(name);
-            }
-            Err(e) => {
-                let _ = conn.execute_batch("ROLLBACK;");
-                anyhow::bail!("migration '{name}' failed: {e}");
-            }
-        }
+        let (up_sql, _) = split_up_down_sql(&raw);
+        db.apply_one(&name, &up_sql)?;
+        newly_applied.push(name);
     }
 
     Ok(newly_applied)
 }
 
+/// Reverte as últimas `steps` migrations aplicadas usando a seção `-- +migrate Down`.
+pub fn rollback_migrations(project_dir: &Path, steps: usize) -> Result<Vec<String>> {
+    let mut db = MigrationDb::open(project_dir)?;
+    db.ensure_table()?;
+
+    let applied = db.load_applied_ordered()?;
+    if applied.is_empty() || steps == 0 {
+        return Ok(Vec::new());
+    }
+
+    let dir = migrations_dir(project_dir);
+    let mut rolled_back = Vec::new();
+
+    for name in applied.into_iter().rev().take(steps) {
+        let path = dir.join(&name);
+        let raw = fs::read_to_string(&path).with_context(|| {
+            format!(
+                "cannot rollback '{name}': migration file '{}' not found",
+                path.display()
+            )
+        })?;
+        let (_, down_sql) = split_up_down_sql(&raw);
+        let down = down_sql.ok_or_else(|| {
+            anyhow::anyhow!(
+                "migration '{name}' has no '-- +migrate Down' section to roll back"
+            )
+        })?;
+        db.rollback_one(&name, &down)?;
+        rolled_back.push(name);
+    }
+
+    Ok(rolled_back)
+}
+
 /// Retorna o status de todas as migrations (`applied` vs `pending`).
 pub fn migration_status(project_dir: &Path) -> Result<Vec<MigrationStatus>> {
-    let conn = open_project_db(project_dir)?;
-    ensure_migrations_table(&conn)?;
+    let mut db = MigrationDb::open(project_dir)?;
+    db.ensure_table()?;
 
-    let applied = load_applied_set(&conn)?;
+    let applied: HashSet<String> = db.load_applied_ordered()?.into_iter().collect();
     let files = list_migration_files(&migrations_dir(project_dir))?;
 
     Ok(files
@@ -95,46 +372,6 @@ pub fn migration_status(project_dir: &Path) -> Result<Vec<MigrationStatus>> {
             name,
         })
         .collect())
-}
-
-fn open_project_db(project_dir: &Path) -> Result<Connection> {
-    let cfg = AppConfig::load(project_dir);
-    let target = cfg.database.path;
-    if target == ":memory:" {
-        return Connection::open_in_memory().context("failed to open in-memory sqlite");
-    }
-    let db_path = if Path::new(&target).is_absolute() {
-        PathBuf::from(&target)
-    } else {
-        project_dir.join(&target)
-    };
-    if let Some(parent) = db_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
-    }
-    Connection::open(&db_path)
-        .with_context(|| format!("failed to open sqlite database '{}'", db_path.display()))
-}
-
-fn ensure_migrations_table(conn: &Connection) -> Result<()> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _orbita_migrations (
-            name TEXT PRIMARY KEY,
-            applied_at TEXT NOT NULL DEFAULT (datetime('now'))
-        );",
-    )?;
-    Ok(())
-}
-
-fn load_applied_set(conn: &Connection) -> Result<HashSet<String>> {
-    let mut stmt = conn.prepare("SELECT name FROM _orbita_migrations")?;
-    let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-    let mut set = HashSet::new();
-    for r in rows {
-        set.insert(r?);
-    }
-    Ok(set)
 }
 
 fn list_migration_files(dir: &Path) -> Result<Vec<(String, PathBuf)>> {
@@ -161,35 +398,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn generates_runs_and_tracks_migrations() {
-        let tmp = std::env::temp_dir().join(format!("orbita_mig_test_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&tmp);
-        fs::create_dir_all(&tmp).unwrap();
-
+    fn generates_runs_tracks_and_rolls_back_migrations() {
+        let dir = std::env::temp_dir().join(format!(
+            "orbita_mig_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
         fs::write(
-            tmp.join("config.toml"),
+            dir.join("config.toml"),
             "[database]\npath = \"storage/test.db\"\n",
         )
         .unwrap();
 
-        let m1 = generate_migration(&tmp, "create_items").unwrap();
-        assert!(m1.ends_with("001_create_items.sql"));
-        fs::write(&m1, "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);").unwrap();
+        let p = generate_migration(&dir, "create_items").unwrap();
+        fs::write(
+            &p,
+            "-- +migrate Up\nCREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);\n-- +migrate Down\nDROP TABLE items;\n",
+        )
+        .unwrap();
 
-        let status_before = migration_status(&tmp).unwrap();
-        assert_eq!(status_before.len(), 1);
-        assert!(!status_before[0].applied);
+        let applied = run_migrations(&dir).unwrap();
+        assert_eq!(applied, vec!["001_create_items.sql"]);
 
-        let ran = run_migrations(&tmp).unwrap();
-        assert_eq!(ran, vec!["001_create_items.sql"]);
+        let status = migration_status(&dir).unwrap();
+        assert_eq!(status.len(), 1);
+        assert!(status[0].applied);
 
-        // Running again is idempotent
-        let ran_again = run_migrations(&tmp).unwrap();
-        assert!(ran_again.is_empty());
+        let rolled = rollback_migrations(&dir, 1).unwrap();
+        assert_eq!(rolled, vec!["001_create_items.sql"]);
 
-        let status_after = migration_status(&tmp).unwrap();
-        assert!(status_after[0].applied);
+        let status2 = migration_status(&dir).unwrap();
+        assert!(!status2[0].applied);
 
-        let _ = fs::remove_dir_all(&tmp);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -6,9 +6,74 @@ use mlua::{
     AnyUserData, Function, Lua, MultiValue, Result as LuaResult, Table, UserData, UserDataMethods,
     Value,
 };
+use mysql::prelude::Queryable;
 use rusqlite::{Connection, types::Value as SqlValue};
 
 use crate::runtime::stdlib::RuntimeContext;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DbDialect {
+    Sqlite,
+    Postgres,
+    Mysql,
+}
+
+impl DbDialect {
+    pub fn from_target(target: &str) -> Self {
+        let lower = target.trim().to_ascii_lowercase();
+        if lower.starts_with("postgres://") || lower.starts_with("postgresql://") {
+            Self::Postgres
+        } else if lower.starts_with("mysql://") {
+            Self::Mysql
+        } else {
+            Self::Sqlite
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Sqlite => "sqlite",
+            Self::Postgres => "postgres",
+            Self::Mysql => "mysql",
+        }
+    }
+}
+
+/// Rewrites SQLite/MySQL `?` placeholders into PostgreSQL `$1, $2, ...`
+/// while ignoring `?` inside single or double-quoted string literals.
+pub fn rewrite_pg_placeholders(sql: &str) -> String {
+    let mut out = String::with_capacity(sql.len() + 16);
+    let mut chars = sql.chars().peekable();
+    let mut in_quote: Option<char> = None;
+    let mut idx = 1usize;
+
+    while let Some(ch) = chars.next() {
+        if let Some(q) = in_quote {
+            out.push(ch);
+            if ch == q {
+                if chars.peek() == Some(&q) {
+                    out.push(chars.next().unwrap());
+                } else {
+                    in_quote = None;
+                }
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' => {
+                in_quote = Some(ch);
+                out.push(ch);
+            }
+            '?' => {
+                out.push('$');
+                out.push_str(&idx.to_string());
+                idx += 1;
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
 
 // ============================================================================
 // Column definition builder (Kotlin Exposed style)
@@ -38,14 +103,51 @@ impl ColumnSpec {
         }
     }
 
-    fn to_ddl(&self, name: &str) -> String {
-        let mut parts = vec![name.to_string(), self.sql_type.clone()];
-        if self.primary_key {
-            parts.push("PRIMARY KEY".to_string());
+    fn to_ddl_for(&self, name: &str, dialect: DbDialect) -> String {
+        let mut parts = vec![name.to_string()];
+
+        match dialect {
+            DbDialect::Sqlite => {
+                parts.push(self.sql_type.clone());
+                if self.primary_key {
+                    parts.push("PRIMARY KEY".to_string());
+                }
+                if self.auto_increment {
+                    parts.push("AUTOINCREMENT".to_string());
+                }
+            }
+            DbDialect::Postgres => {
+                if self.primary_key && self.auto_increment {
+                    parts.push("BIGSERIAL PRIMARY KEY".to_string());
+                } else {
+                    let pg_type = match self.sql_type.as_str() {
+                        "REAL" => "DOUBLE PRECISION",
+                        "BLOB" => "BYTEA",
+                        other => other,
+                    };
+                    parts.push(pg_type.to_string());
+                    if self.primary_key {
+                        parts.push("PRIMARY KEY".to_string());
+                    }
+                }
+            }
+            DbDialect::Mysql => {
+                let my_type = match self.sql_type.as_str() {
+                    "INTEGER" => "BIGINT",
+                    "TEXT" if self.unique || self.primary_key => "VARCHAR(255)",
+                    "REAL" => "DOUBLE",
+                    other => other,
+                };
+                parts.push(my_type.to_string());
+                if self.primary_key {
+                    parts.push("PRIMARY KEY".to_string());
+                }
+                if self.auto_increment {
+                    parts.push("AUTO_INCREMENT".to_string());
+                }
+            }
         }
-        if self.auto_increment {
-            parts.push("AUTOINCREMENT".to_string());
-        }
+
         if self.not_null {
             parts.push("NOT NULL".to_string());
         }
@@ -53,7 +155,12 @@ impl ColumnSpec {
             parts.push("UNIQUE".to_string());
         }
         if let Some(ref def) = self.default_sql {
-            parts.push(format!("DEFAULT {def}"));
+            let norm_def = if dialect != DbDialect::Sqlite && def == "(datetime('now'))" {
+                "CURRENT_TIMESTAMP"
+            } else {
+                def.as_str()
+            };
+            parts.push(format!("DEFAULT {norm_def}"));
         }
         if let Some((ref r_tbl, ref r_col)) = self.references {
             parts.push(format!("REFERENCES {r_tbl}({r_col})"));
@@ -145,14 +252,28 @@ impl UserData for ColumnBuilder {
 }
 
 // ============================================================================
-// Database connection (OrbDb)
+// Database connection (OrbDb — SQLite, PostgreSQL, MySQL)
 // ============================================================================
+
+enum DbBackend {
+    Sqlite {
+        conn: Arc<Mutex<Option<Connection>>>,
+        readers: Arc<Vec<Mutex<Connection>>>,
+        reader_idx: Arc<AtomicUsize>,
+    },
+    Postgres {
+        client: Arc<Mutex<Option<postgres::Client>>>,
+    },
+    Mysql {
+        pool: Arc<Mutex<Option<mysql::Pool>>>,
+        tx_conn: Arc<Mutex<Option<mysql::PooledConn>>>,
+    },
+}
 
 #[derive(Clone)]
 struct OrbDb {
-    conn: Arc<Mutex<Option<Connection>>>,
-    readers: Arc<Vec<Mutex<Connection>>>,
-    reader_idx: Arc<AtomicUsize>,
+    backend: Arc<DbBackend>,
+    dialect: DbDialect,
     in_tx: Arc<AtomicBool>,
 }
 
@@ -180,10 +301,69 @@ fn db_open_with_pool(target: &str, conn: Connection) -> OrbDb {
     }
 
     OrbDb {
-        conn: Arc::new(Mutex::new(Some(conn))),
-        readers: Arc::new(readers),
-        reader_idx: Arc::new(AtomicUsize::new(0)),
+        backend: Arc::new(DbBackend::Sqlite {
+            conn: Arc::new(Mutex::new(Some(conn))),
+            readers: Arc::new(readers),
+            reader_idx: Arc::new(AtomicUsize::new(0)),
+        }),
+        dialect: DbDialect::Sqlite,
         in_tx: Arc::new(AtomicBool::new(false)),
+    }
+}
+
+fn open_orb_db(target: &str, perms: &crate::permissions::Permissions) -> LuaResult<OrbDb> {
+    match DbDialect::from_target(target) {
+        DbDialect::Postgres => {
+            perms
+                .check_net(target)
+                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+            let client = postgres::Client::connect(target, postgres::NoTls).map_err(|e| {
+                mlua::Error::RuntimeError(format!("ob:db postgres connect: {e}"))
+            })?;
+            Ok(OrbDb {
+                backend: Arc::new(DbBackend::Postgres {
+                    client: Arc::new(Mutex::new(Some(client))),
+                }),
+                dialect: DbDialect::Postgres,
+                in_tx: Arc::new(AtomicBool::new(false)),
+            })
+        }
+        DbDialect::Mysql => {
+            perms
+                .check_net(target)
+                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+            let pool = mysql::Pool::new(target)
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:db mysql connect: {e}")))?;
+            Ok(OrbDb {
+                backend: Arc::new(DbBackend::Mysql {
+                    pool: Arc::new(Mutex::new(Some(pool))),
+                    tx_conn: Arc::new(Mutex::new(None)),
+                }),
+                dialect: DbDialect::Mysql,
+                in_tx: Arc::new(AtomicBool::new(false)),
+            })
+        }
+        DbDialect::Sqlite => {
+            let conn = if target == ":memory:" {
+                Connection::open_in_memory()
+            } else {
+                let p = Path::new(target);
+                perms
+                    .check_read(p)
+                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                perms
+                    .check_write(p)
+                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                if let Some(parent) = p.parent()
+                    && !parent.as_os_str().is_empty()
+                {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                Connection::open(p)
+            }
+            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db sqlite('{target}'): {e}")))?;
+            Ok(db_open_with_pool(target, conn))
+        }
     }
 }
 
@@ -259,53 +439,398 @@ fn run_db_cached_query(
     Ok(result)
 }
 
+fn sql_value_to_mysql(v: &SqlValue) -> mysql::Value {
+    match v {
+        SqlValue::Null => mysql::Value::NULL,
+        SqlValue::Integer(n) => mysql::Value::Int(*n),
+        SqlValue::Real(f) => mysql::Value::Double(*f),
+        SqlValue::Text(s) => mysql::Value::Bytes(s.as_bytes().to_vec()),
+        SqlValue::Blob(b) => mysql::Value::Bytes(b.clone()),
+    }
+}
+
+fn pg_params_box(params: &[SqlValue]) -> Vec<Box<dyn postgres::types::ToSql + Sync>> {
+    params
+        .iter()
+        .map(|v| -> Box<dyn postgres::types::ToSql + Sync> {
+            match v {
+                SqlValue::Null => Box::new(Option::<String>::None),
+                SqlValue::Integer(n) => Box::new(*n),
+                SqlValue::Real(f) => Box::new(*f),
+                SqlValue::Text(s) => Box::new(s.clone()),
+                SqlValue::Blob(b) => Box::new(b.clone()),
+            }
+        })
+        .collect()
+}
+
+fn pg_row_value_to_lua(lua: &Lua, row: &postgres::Row, idx: usize) -> LuaResult<Value> {
+    use postgres::types::Type;
+    let col_type = row.columns()[idx].type_();
+    let val = match *col_type {
+        Type::BOOL => match row.try_get::<_, Option<bool>>(idx) {
+            Ok(Some(b)) => Value::Boolean(b),
+            Ok(None) => Value::Nil,
+            Err(_) => Value::Nil,
+        },
+        Type::INT2 => match row.try_get::<_, Option<i16>>(idx) {
+            Ok(Some(n)) => Value::Integer(n as i32),
+            _ => Value::Nil,
+        },
+        Type::INT4 => match row.try_get::<_, Option<i32>>(idx) {
+            Ok(Some(n)) => Value::Integer(n),
+            _ => Value::Nil,
+        },
+        Type::INT8 => match row.try_get::<_, Option<i64>>(idx) {
+            Ok(Some(n)) => {
+                if let Ok(i32_v) = i32::try_from(n) {
+                    Value::Integer(i32_v)
+                } else {
+                    Value::Number(n as f64)
+                }
+            }
+            _ => Value::Nil,
+        },
+        Type::FLOAT4 => match row.try_get::<_, Option<f32>>(idx) {
+            Ok(Some(f)) => Value::Number(f as f64),
+            _ => Value::Nil,
+        },
+        Type::FLOAT8 => match row.try_get::<_, Option<f64>>(idx) {
+            Ok(Some(f)) => Value::Number(f),
+            _ => Value::Nil,
+        },
+        Type::BYTEA => match row.try_get::<_, Option<Vec<u8>>>(idx) {
+            Ok(Some(b)) => Value::String(lua.create_string(&b)?),
+            _ => Value::Nil,
+        },
+        _ => match row.try_get::<_, Option<String>>(idx) {
+            Ok(Some(s)) => Value::String(lua.create_string(&s)?),
+            _ => Value::Nil,
+        },
+    };
+    Ok(val)
+}
+
+fn mysql_val_to_lua(lua: &Lua, val: mysql::Value) -> LuaResult<Value> {
+    Ok(match val {
+        mysql::Value::NULL => Value::Nil,
+        mysql::Value::Int(n) => {
+            if let Ok(i32_v) = i32::try_from(n) {
+                Value::Integer(i32_v)
+            } else {
+                Value::Number(n as f64)
+            }
+        }
+        mysql::Value::UInt(n) => {
+            if let Ok(i32_v) = i32::try_from(n) {
+                Value::Integer(i32_v)
+            } else {
+                Value::Number(n as f64)
+            }
+        }
+        mysql::Value::Float(f) => Value::Number(f as f64),
+        mysql::Value::Double(f) => Value::Number(f),
+        mysql::Value::Bytes(b) => Value::String(lua.create_string(&b)?),
+        other => Value::String(lua.create_string(format!("{other:?}"))?),
+    })
+}
+
 impl OrbDb {
     fn exec_sql(&self, sql: &str, params: &[SqlValue]) -> LuaResult<usize> {
-        let guard = self
-            .conn
-            .lock()
-            .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
-        let conn = guard
-            .as_ref()
-            .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
-        let mut stmt = conn
-            .prepare_cached(sql)
-            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})")))?;
-        stmt.execute(rusqlite::params_from_iter(params.iter()))
-            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})")))
+        match self.backend.as_ref() {
+            DbBackend::Sqlite { conn, .. } => {
+                let guard = conn
+                    .lock()
+                    .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
+                let c = guard
+                    .as_ref()
+                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+                let mut stmt = c.prepare_cached(sql).map_err(|e| {
+                    mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})"))
+                })?;
+                stmt.execute(rusqlite::params_from_iter(params.iter()))
+                    .map_err(|e| {
+                        mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})"))
+                    })
+            }
+            DbBackend::Postgres { client } => {
+                let pg_sql = rewrite_pg_placeholders(sql);
+                let boxed = pg_params_box(params);
+                let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
+                    boxed.iter().map(|b| b.as_ref()).collect();
+                let mut guard = client
+                    .lock()
+                    .map_err(|_| mlua::Error::RuntimeError("ob:db postgres lock poisoned".into()))?;
+                let c = guard
+                    .as_mut()
+                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+                let n = c.execute(&pg_sql, &refs).map_err(|e| {
+                    mlua::Error::RuntimeError(format!("ob:db postgres exec: {e} (SQL: {pg_sql})"))
+                })?;
+                Ok(n as usize)
+            }
+            DbBackend::Mysql { pool, tx_conn } => {
+                let my_params: Vec<mysql::Value> = params.iter().map(sql_value_to_mysql).collect();
+                if self.in_tx.load(Ordering::Relaxed) {
+                    let mut tx_guard = tx_conn.lock().map_err(|_| {
+                        mlua::Error::RuntimeError("ob:db mysql tx lock poisoned".into())
+                    })?;
+                    if let Some(ref mut c) = *tx_guard {
+                        c.exec_drop(sql, mysql::Params::Positional(my_params))
+                            .map_err(|e| {
+                                mlua::Error::RuntimeError(format!(
+                                    "ob:db mysql exec: {e} (SQL: {sql})"
+                                ))
+                            })?;
+                        return Ok(c.affected_rows() as usize);
+                    }
+                }
+                let pool_guard = pool
+                    .lock()
+                    .map_err(|_| mlua::Error::RuntimeError("ob:db mysql lock poisoned".into()))?;
+                let p = pool_guard
+                    .as_ref()
+                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+                let mut c = p.get_conn().map_err(|e| {
+                    mlua::Error::RuntimeError(format!("ob:db mysql get_conn: {e}"))
+                })?;
+                c.exec_drop(sql, mysql::Params::Positional(my_params))
+                    .map_err(|e| {
+                        mlua::Error::RuntimeError(format!("ob:db mysql exec: {e} (SQL: {sql})"))
+                    })?;
+                Ok(c.affected_rows() as usize)
+            }
+        }
     }
 
-    fn last_insert_rowid(&self) -> LuaResult<i64> {
-        let guard = self
-            .conn
-            .lock()
-            .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
-        let conn = guard
-            .as_ref()
-            .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
-        Ok(conn.last_insert_rowid())
+    fn exec_insert_id(&self, sql: &str, params: &[SqlValue], pk_col: &str) -> LuaResult<i64> {
+        match self.backend.as_ref() {
+            DbBackend::Sqlite { conn, .. } => {
+                let guard = conn
+                    .lock()
+                    .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
+                let c = guard
+                    .as_ref()
+                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+                let mut stmt = c.prepare_cached(sql).map_err(|e| {
+                    mlua::Error::RuntimeError(format!("ob:db insert: {e} (SQL: {sql})"))
+                })?;
+                stmt.execute(rusqlite::params_from_iter(params.iter()))
+                    .map_err(|e| {
+                        mlua::Error::RuntimeError(format!("ob:db insert: {e} (SQL: {sql})"))
+                    })?;
+                Ok(c.last_insert_rowid())
+            }
+            DbBackend::Postgres { client } => {
+                let pg_sql = format!("{} RETURNING {pk_col}", rewrite_pg_placeholders(sql));
+                let boxed = pg_params_box(params);
+                let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
+                    boxed.iter().map(|b| b.as_ref()).collect();
+                let mut guard = client
+                    .lock()
+                    .map_err(|_| mlua::Error::RuntimeError("ob:db postgres lock poisoned".into()))?;
+                let c = guard
+                    .as_mut()
+                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+                let row = c.query_one(&pg_sql, &refs).map_err(|e| {
+                    mlua::Error::RuntimeError(format!("ob:db postgres insert: {e} (SQL: {pg_sql})"))
+                })?;
+                if let Ok(id) = row.try_get::<_, i64>(0) {
+                    Ok(id)
+                } else if let Ok(id) = row.try_get::<_, i32>(0) {
+                    Ok(id as i64)
+                } else {
+                    Ok(0)
+                }
+            }
+            DbBackend::Mysql { pool, tx_conn } => {
+                let my_params: Vec<mysql::Value> = params.iter().map(sql_value_to_mysql).collect();
+                if self.in_tx.load(Ordering::Relaxed) {
+                    let mut tx_guard = tx_conn.lock().map_err(|_| {
+                        mlua::Error::RuntimeError("ob:db mysql tx lock poisoned".into())
+                    })?;
+                    if let Some(ref mut c) = *tx_guard {
+                        c.exec_drop(sql, mysql::Params::Positional(my_params))
+                            .map_err(|e| {
+                                mlua::Error::RuntimeError(format!("ob:db mysql insert: {e}"))
+                            })?;
+                        return Ok(c.last_insert_id() as i64);
+                    }
+                }
+                let pool_guard = pool
+                    .lock()
+                    .map_err(|_| mlua::Error::RuntimeError("ob:db mysql lock poisoned".into()))?;
+                let p = pool_guard
+                    .as_ref()
+                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+                let mut c = p.get_conn().map_err(|e| {
+                    mlua::Error::RuntimeError(format!("ob:db mysql get_conn: {e}"))
+                })?;
+                c.exec_drop(sql, mysql::Params::Positional(my_params))
+                    .map_err(|e| mlua::Error::RuntimeError(format!("ob:db mysql insert: {e}")))?;
+                Ok(c.last_insert_id() as i64)
+            }
+        }
     }
 
     fn query_rows(&self, lua: &Lua, sql: &str, params: &[SqlValue]) -> LuaResult<Table> {
-        if !self.readers.is_empty()
-            && !self.in_tx.load(Ordering::Relaxed)
-            && !db_query_uses_writer(sql)
-        {
-            let idx = self.reader_idx.fetch_add(1, Ordering::Relaxed) % self.readers.len();
-            let guard = self.readers[idx]
-                .lock()
-                .map_err(|_| mlua::Error::RuntimeError("ob:db reader lock poisoned".into()))?;
-            return run_db_cached_query(lua, &guard, sql, params);
-        }
+        match self.backend.as_ref() {
+            DbBackend::Sqlite {
+                conn,
+                readers,
+                reader_idx,
+            } => {
+                if !readers.is_empty()
+                    && !self.in_tx.load(Ordering::Relaxed)
+                    && !db_query_uses_writer(sql)
+                {
+                    let idx = reader_idx.fetch_add(1, Ordering::Relaxed) % readers.len();
+                    let guard = readers[idx].lock().map_err(|_| {
+                        mlua::Error::RuntimeError("ob:db reader lock poisoned".into())
+                    })?;
+                    return run_db_cached_query(lua, &guard, sql, params);
+                }
+                let guard = conn
+                    .lock()
+                    .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
+                let c = guard
+                    .as_ref()
+                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+                run_db_cached_query(lua, c, sql, params)
+            }
+            DbBackend::Postgres { client } => {
+                let pg_sql = rewrite_pg_placeholders(sql);
+                let boxed = pg_params_box(params);
+                let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
+                    boxed.iter().map(|b| b.as_ref()).collect();
+                let mut guard = client
+                    .lock()
+                    .map_err(|_| mlua::Error::RuntimeError("ob:db postgres lock poisoned".into()))?;
+                let c = guard
+                    .as_mut()
+                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+                let rows = c.query(&pg_sql, &refs).map_err(|e| {
+                    mlua::Error::RuntimeError(format!("ob:db postgres query: {e} (SQL: {pg_sql})"))
+                })?;
+                let result = lua.create_table()?;
+                for (row_idx, row) in rows.iter().enumerate() {
+                    let cols = row.columns();
+                    let row_tbl = lua.create_table_with_capacity(0, cols.len())?;
+                    for (ci, col) in cols.iter().enumerate() {
+                        let v = pg_row_value_to_lua(lua, row, ci)?;
+                        row_tbl.raw_set(col.name(), v)?;
+                    }
+                    result.raw_set(row_idx + 1, row_tbl)?;
+                }
+                Ok(result)
+            }
+            DbBackend::Mysql { pool, tx_conn } => {
+                let my_params: Vec<mysql::Value> = params.iter().map(sql_value_to_mysql).collect();
+                let mut rows_out: Vec<mysql::Row> = if self.in_tx.load(Ordering::Relaxed) {
+                    let mut tx_guard = tx_conn.lock().map_err(|_| {
+                        mlua::Error::RuntimeError("ob:db mysql tx lock poisoned".into())
+                    })?;
+                    if let Some(ref mut c) = *tx_guard {
+                        c.exec(sql, mysql::Params::Positional(my_params))
+                            .map_err(|e| {
+                                mlua::Error::RuntimeError(format!(
+                                    "ob:db mysql query: {e} (SQL: {sql})"
+                                ))
+                            })?
+                    } else {
+                        Vec::new()
+                    }
+                } else {
+                    let pool_guard = pool.lock().map_err(|_| {
+                        mlua::Error::RuntimeError("ob:db mysql lock poisoned".into())
+                    })?;
+                    let p = pool_guard.as_ref().ok_or_else(|| {
+                        mlua::Error::RuntimeError("ob:db connection is closed".into())
+                    })?;
+                    let mut c = p.get_conn().map_err(|e| {
+                        mlua::Error::RuntimeError(format!("ob:db mysql get_conn: {e}"))
+                    })?;
+                    c.exec(sql, mysql::Params::Positional(my_params))
+                        .map_err(|e| {
+                            mlua::Error::RuntimeError(format!(
+                                "ob:db mysql query: {e} (SQL: {sql})"
+                            ))
+                        })?
+                };
 
-        let guard = self
-            .conn
-            .lock()
-            .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
-        let conn = guard
-            .as_ref()
-            .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
-        run_db_cached_query(lua, conn, sql, params)
+                let result = lua.create_table()?;
+                for (row_idx, row) in rows_out.drain(..).enumerate() {
+                    let cols = row.columns_ref().to_vec();
+                    let row_tbl = lua.create_table_with_capacity(0, cols.len())?;
+                    let vals = row.unwrap();
+                    for (col, val) in cols.iter().zip(vals.into_iter()) {
+                        let name = col.name_str();
+                        row_tbl.raw_set(name.as_ref(), mysql_val_to_lua(lua, val)?)?;
+                    }
+                    result.raw_set(row_idx + 1, row_tbl)?;
+                }
+                Ok(result)
+            }
+        }
+    }
+
+    fn begin_tx(&self) -> LuaResult<()> {
+        if let DbBackend::Mysql { pool, tx_conn } = self.backend.as_ref() {
+            let pool_guard = pool
+                .lock()
+                .map_err(|_| mlua::Error::RuntimeError("ob:db mysql lock poisoned".into()))?;
+            let p = pool_guard
+                .as_ref()
+                .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+            let mut c = p
+                .get_conn()
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:db mysql tx: {e}")))?;
+            c.query_drop("START TRANSACTION")
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:db mysql tx: {e}")))?;
+            *tx_conn.lock().unwrap() = Some(c);
+            return Ok(());
+        }
+        self.exec_sql("BEGIN", &[])?;
+        Ok(())
+    }
+
+    fn commit_tx(&self) -> LuaResult<()> {
+        if let DbBackend::Mysql { tx_conn, .. } = self.backend.as_ref() {
+            if let Some(mut c) = tx_conn.lock().unwrap().take() {
+                c.query_drop("COMMIT")
+                    .map_err(|e| mlua::Error::RuntimeError(format!("ob:db mysql commit: {e}")))?;
+            }
+            return Ok(());
+        }
+        self.exec_sql("COMMIT", &[])?;
+        Ok(())
+    }
+
+    fn rollback_tx(&self) -> LuaResult<()> {
+        if let DbBackend::Mysql { tx_conn, .. } = self.backend.as_ref() {
+            if let Some(mut c) = tx_conn.lock().unwrap().take() {
+                let _ = c.query_drop("ROLLBACK");
+            }
+            return Ok(());
+        }
+        let _ = self.exec_sql("ROLLBACK", &[]);
+        Ok(())
+    }
+
+    fn close(&self) -> LuaResult<()> {
+        match self.backend.as_ref() {
+            DbBackend::Sqlite { conn, .. } => {
+                *conn.lock().unwrap() = None;
+            }
+            DbBackend::Postgres { client } => {
+                *client.lock().unwrap() = None;
+            }
+            DbBackend::Mysql { pool, tx_conn } => {
+                *tx_conn.lock().unwrap() = None;
+                *pool.lock().unwrap() = None;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -353,18 +878,21 @@ impl UserData for OrbDb {
             Ok(())
         });
 
+        // db:driver() -> "sqlite" | "postgres" | "mysql"
+        methods.add_method("driver", |_, this, ()| Ok(this.dialect.as_str()));
+
         // db:transaction(function() ... end)
         methods.add_method("transaction", |_, this, func: Function| {
             this.in_tx.store(true, Ordering::Relaxed);
             let res = (|| {
-                this.exec_sql("BEGIN TRANSACTION", &[])?;
+                this.begin_tx()?;
                 match func.call::<Value>(()) {
                     Ok(val) => {
-                        this.exec_sql("COMMIT", &[])?;
+                        this.commit_tx()?;
                         Ok(val)
                     }
                     Err(err) => {
-                        let _ = this.exec_sql("ROLLBACK", &[]);
+                        let _ = this.rollback_tx();
                         Err(err)
                     }
                 }
@@ -397,14 +925,7 @@ impl UserData for OrbDb {
             },
         );
 
-        methods.add_method("close", |_, this, ()| {
-            let mut guard = this
-                .conn
-                .lock()
-                .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
-            *guard = None;
-            Ok(())
-        });
+        methods.add_method("close", |_, this, ()| this.close());
     }
 }
 
@@ -422,10 +943,11 @@ struct OrbTable {
 
 impl OrbTable {
     fn build_create_sql(&self) -> String {
+        let dialect = self.db.dialect;
         let col_defs: Vec<String> = self
             .columns
             .iter()
-            .map(|(name, spec)| spec.to_ddl(name))
+            .map(|(name, spec)| spec.to_ddl_for(name, dialect))
             .collect();
         format!(
             "CREATE TABLE IF NOT EXISTS {} (\n  {}\n)",
@@ -459,8 +981,7 @@ impl OrbTable {
             cols.join(", "),
             placeholders.join(", ")
         );
-        self.db.exec_sql(&sql, &params)?;
-        self.db.last_insert_rowid()
+        self.db.exec_insert_id(&sql, &params, &self.pk_col)
     }
 }
 
@@ -1042,26 +1563,7 @@ pub fn build_db_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
             }
             let cfg = crate::config::AppConfig::load(&proj_dir_def);
             let target = cfg.database.path;
-            let conn = if target == ":memory:" {
-                Connection::open_in_memory()
-            } else {
-                let p = Path::new(&target);
-                perms_def
-                    .check_read(p)
-                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-                perms_def
-                    .check_write(p)
-                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-                if let Some(parent) = p.parent()
-                    && !parent.as_os_str().is_empty()
-                {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                Connection::open(p)
-            }
-            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db default('{target}'): {e}")))?;
-
-            let db = db_open_with_pool(&target, conn);
+            let db = open_orb_db(&target, &perms_def)?;
             *slot_def.lock().unwrap() = Some(db.clone());
             lua.create_userdata(db)
         })?,
@@ -1071,26 +1573,8 @@ pub fn build_db_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
         "connect",
         lua.create_function(move |lua, path: Option<String>| {
             let target = path.unwrap_or_else(|| ":memory:".to_string());
-            let conn = if target == ":memory:" {
-                Connection::open_in_memory()
-            } else {
-                let p = Path::new(&target);
-                perms
-                    .check_read(p)
-                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-                perms
-                    .check_write(p)
-                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-                if let Some(parent) = p.parent()
-                    && !parent.as_os_str().is_empty()
-                {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                Connection::open(p)
-            }
-            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db connect('{target}'): {e}")))?;
-
-            lua.create_userdata(db_open_with_pool(&target, conn))
+            let db = open_orb_db(&target, &perms)?;
+            lua.create_userdata(db)
         })?,
     )?;
 
@@ -1214,6 +1698,26 @@ mod tests {
 
     use crate::permissions::Permissions;
     use crate::runtime::OrbRuntime;
+
+    #[test]
+    fn rewrites_pg_placeholders_and_generates_multi_dialect_ddl() {
+        use super::{ColumnSpec, DbDialect, rewrite_pg_placeholders};
+        assert_eq!(
+            rewrite_pg_placeholders("SELECT * FROM users WHERE email = ? AND bio != 'what?' AND id = ?"),
+            "SELECT * FROM users WHERE email = $1 AND bio != 'what?' AND id = $2"
+        );
+        assert_eq!(DbDialect::from_target("postgres://u:p@localhost/app"), DbDialect::Postgres);
+        assert_eq!(DbDialect::from_target("postgresql://localhost/app"), DbDialect::Postgres);
+        assert_eq!(DbDialect::from_target("mysql://u:p@localhost/app"), DbDialect::Mysql);
+        assert_eq!(DbDialect::from_target("storage/app.db"), DbDialect::Sqlite);
+
+        let mut id_col = ColumnSpec::new("INTEGER");
+        id_col.primary_key = true;
+        id_col.auto_increment = true;
+        assert_eq!(id_col.to_ddl_for("id", DbDialect::Sqlite), "id INTEGER PRIMARY KEY AUTOINCREMENT");
+        assert_eq!(id_col.to_ddl_for("id", DbDialect::Postgres), "id BIGSERIAL PRIMARY KEY");
+        assert_eq!(id_col.to_ddl_for("id", DbDialect::Mysql), "id BIGINT PRIMARY KEY AUTO_INCREMENT");
+    }
 
     #[tokio::test]
     async fn exposed_style_schema_dsl_dao_and_transaction() {

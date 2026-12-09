@@ -65,6 +65,9 @@ pub struct Manifest {
     #[serde(default)]
     pub scripts: BTreeMap<String, String>,
 
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paths: BTreeMap<String, String>,
+
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embed: Option<EmbedConfig>,
 }
@@ -92,6 +95,7 @@ impl Manifest {
             },
             dependencies: BTreeMap::new(),
             scripts,
+            paths: BTreeMap::new(),
             embed: Some(EmbedConfig {
                 include: vec!["assets/**".to_string()],
             }),

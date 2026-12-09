@@ -2,6 +2,7 @@ mod bundler;
 mod cache;
 mod cli;
 mod config;
+mod docs_cli;
 mod fetcher;
 mod fmt_lint;
 mod generator;
@@ -16,6 +17,7 @@ mod repl;
 mod runner;
 mod runtime;
 mod spec;
+mod tailwind;
 mod template;
 mod test_runner;
 mod watch;
@@ -65,17 +67,54 @@ async fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Init { name, web } => {
-            if web {
-                let files = generator::init_web_project(&cwd, name)?;
-                println!("Initialized Orbita web project ({} file(s)):", files.len());
-                for f in files {
-                    let rel = f.strip_prefix(&cwd).unwrap_or(&f);
-                    println!("  + {}", rel.display());
-                }
-                println!("\nRun `ob run dev` to start the server with live reload.");
+        Commands::Init {
+            name,
+            web,
+            api,
+            cli,
+            agent_init,
+        } => {
+            if agent_init && !web && !api && !cli && name.is_none() {
+                let path = docs_cli::generate_agents_md(&cwd)?;
+                let rel = path.strip_prefix(&cwd).unwrap_or(&path);
+                println!("Generated AI agent guide:\n  + {}", rel.display());
             } else {
-                cmd_init(&cwd, name)?;
+                if web {
+                    let files = generator::init_web_project(&cwd, name)?;
+                    println!("Initialized Orbita web project ({} file(s)):", files.len());
+                    for f in files {
+                        let rel = f.strip_prefix(&cwd).unwrap_or(&f);
+                        println!("  + {}", rel.display());
+                    }
+                    println!("\nRun `ob run dev` to start the server with live reload.");
+                } else if api {
+                    let files = generator::init_api_project(&cwd, name)?;
+                    println!("Initialized Orbita API project ({} file(s)):", files.len());
+                    for f in files {
+                        let rel = f.strip_prefix(&cwd).unwrap_or(&f);
+                        println!("  + {}", rel.display());
+                    }
+                    println!(
+                        "\nRun `ob run dev` to start the JSON API server (or `ob test` to run tests)."
+                    );
+                } else if cli {
+                    let files = generator::init_cli_project(&cwd, name)?;
+                    println!("Initialized Orbita CLI project ({} file(s)):", files.len());
+                    for f in files {
+                        let rel = f.strip_prefix(&cwd).unwrap_or(&f);
+                        println!("  + {}", rel.display());
+                    }
+                    println!(
+                        "\nRun `ob run src/main.tyl -- greet --name Orbita` or `ob run build` for a single binary."
+                    );
+                } else {
+                    cmd_init(&cwd, name)?;
+                }
+                if agent_init {
+                    let path = docs_cli::generate_agents_md(&cwd)?;
+                    let rel = path.strip_prefix(&cwd).unwrap_or(&path);
+                    println!("  + {} (AI agent guide)", rel.display());
+                }
             }
         }
         Commands::Generate { kind } => match kind {
@@ -111,6 +150,19 @@ async fn run() -> Result<ExitCode> {
                 let rel = path.strip_prefix(&cwd).unwrap_or(&path);
                 println!("Generated migration:\n  + {}", rel.display());
             }
+            GenerateKind::Auth => {
+                let files = generator::generate_auth(&cwd)?;
+                println!("Generated Auth module ({} file(s)):", files.len());
+                for f in files {
+                    let rel = f.strip_prefix(&cwd).unwrap_or(&f);
+                    println!("  + {}", rel.display());
+                }
+            }
+            GenerateKind::Command { name } => {
+                let path = generator::generate_command(&cwd, &name)?;
+                let rel = path.strip_prefix(&cwd).unwrap_or(&path);
+                println!("Generated custom command:\n  + {}", rel.display());
+            }
         },
         Commands::Db { command } => match command {
             DbCommands::Migrate => {
@@ -123,6 +175,40 @@ async fn run() -> Result<ExitCode> {
                         println!("  [OK] {name}");
                     }
                 }
+            }
+            DbCommands::Rollback { steps } => {
+                let rolled = migrations::rollback_migrations(&cwd, steps)?;
+                if rolled.is_empty() {
+                    println!("Nothing to roll back.");
+                } else {
+                    println!("Rolled back {} migration(s):", rolled.len());
+                    for name in rolled {
+                        println!("  [DOWN] {name}");
+                    }
+                }
+            }
+            DbCommands::Seed { path } => {
+                let seed_file = if let Some(p) = path {
+                    if p.is_absolute() { p } else { cwd.join(p) }
+                } else {
+                    let c1 = cwd.join("seeds/seed.tyl");
+                    let c2 = cwd.join("database/seed.tyl");
+                    if c1.is_file() { c1 } else { c2 }
+                };
+                if !seed_file.is_file() {
+                    anyhow::bail!(
+                        "seed script not found (expected '{}' or pass a path to `ob db seed <path>`)",
+                        seed_file.display()
+                    );
+                }
+                let rt = OrbRuntime::new(
+                    cwd.clone(),
+                    permissions::Permissions::allow_all(),
+                    None,
+                    Vec::new(),
+                )?;
+                rt.run_file(&seed_file).await?;
+                println!("Database seeded via {}", seed_file.display());
             }
             DbCommands::Status => {
                 let list = migrations::migration_status(&cwd)?;
@@ -191,6 +277,20 @@ async fn run() -> Result<ExitCode> {
         Commands::Repl { perms } => {
             repl::run_repl(&cwd, perms.to_permissions()).await?;
         }
+        Commands::Console { perms } => {
+            let p = if perms.allow_all
+                || perms.allow_read.is_some()
+                || perms.allow_write.is_some()
+                || perms.allow_net.is_some()
+                || perms.allow_env.is_some()
+                || perms.allow_run.is_some()
+            {
+                perms.to_permissions()
+            } else {
+                permissions::Permissions::allow_all()
+            };
+            repl::run_console(&cwd, p).await?;
+        }
         Commands::Build {
             entry,
             compile,
@@ -220,6 +320,76 @@ async fn run() -> Result<ExitCode> {
         }
         Commands::Lsp => {
             lsp::run_lsp_stdio()?;
+        }
+        Commands::Cmd { name, perms, args } => {
+            let cmd_dir = cwd.join("src/commands");
+            match name {
+                None => {
+                    if !cmd_dir.is_dir() {
+                        println!("No custom commands found in src/commands/.");
+                        println!("Create one with: ob g command <name>");
+                    } else {
+                        let mut found = Vec::new();
+                        for entry in std::fs::read_dir(&cmd_dir)?.flatten() {
+                            let p = entry.path();
+                            if p.is_file()
+                                && let Some(ext) = p.extension().and_then(|e| e.to_str())
+                                && matches!(ext, "tyl" | "lua")
+                                && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
+                            {
+                                found.push(stem.to_string());
+                            }
+                        }
+                        found.sort();
+                        if found.is_empty() {
+                            println!("No custom commands found in src/commands/.");
+                        } else {
+                            println!("Custom project commands (src/commands/):");
+                            for c in found {
+                                println!("  ob cmd {c}");
+                            }
+                        }
+                    }
+                }
+                Some(cmd_name) => {
+                    let clean = cmd_name.trim().replace([':', '-'], "_");
+                    let candidates = [
+                        cmd_dir.join(format!("{clean}.tyl")),
+                        cmd_dir.join(format!("{clean}.lua")),
+                        cmd_dir.join(format!("{}.tyl", cmd_name.replace(':', "/"))),
+                    ];
+                    let target = candidates.into_iter().find(|p| p.is_file()).ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "custom command '{cmd_name}' not found in src/commands/ (create one with `ob g command {cmd_name}`)"
+                        )
+                    })?;
+                    let p = if perms.allow_all
+                        || perms.allow_read.is_some()
+                        || perms.allow_write.is_some()
+                        || perms.allow_net.is_some()
+                        || perms.allow_env.is_some()
+                        || perms.allow_run.is_some()
+                    {
+                        perms.to_permissions()
+                    } else {
+                        permissions::Permissions::allow_all()
+                    };
+                    let rt = OrbRuntime::new(cwd.clone(), p, None, args)?;
+                    rt.run_file(&target).await?;
+                }
+            }
+        }
+        Commands::Docs { topic } => {
+            docs_cli::print_docs(topic.as_deref())?;
+        }
+        Commands::Search { query } => {
+            docs_cli::search_docs(&query)?;
+        }
+        Commands::Tailwind { args } => {
+            let code = tailwind::run_tailwind(&args).await?;
+            if code != 0 {
+                return Ok(ExitCode::from(code as u8));
+            }
         }
     }
 
@@ -264,6 +434,11 @@ fn cmd_build(
     };
 
     if compile {
+        if let Ok(n) = js_compiler::compile_project_islands(project_dir)
+            && n > 0
+        {
+            println!("Compiled {n} island module(s) into public/islands/.");
+        }
         let out_path = output.unwrap_or_else(|| {
             let stem = entry_path
                 .file_stem()

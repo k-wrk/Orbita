@@ -53,3 +53,27 @@ Combine with permission flags as needed:
 ```bash
 ob run --watch --allow-net=127.0.0.1:3000 --allow-read=. --allow-write=storage src/main.tyl
 ```
+
+---
+
+## `ob console` (`ob tinker`)
+
+Start a project-aware interactive console (inspired by `rails console` / `php artisan tinker`) with `db`, `config`, `cache`, `auth`, `i18n`, `json`, and `crypto` preloaded and automatic JSON pretty-printing for Lua tables:
+
+```bash
+ob console
+# or:
+ob tinker
+```
+
+## Local Dev Profiler (`/__orbita/debug`)
+
+When running in development (whenever `APP_ENV ~= "production"`), visit **`http://127.0.0.1:3000/__orbita/debug`** to inspect registered routes, active database driver, compiled template cache count, asset cache count, and `--watch` boot count.
+
+## Zero-Node Tailwind CSS v4 (`ob tailwind`)
+
+Run the official standalone Tailwind CSS v4 CLI without installing Node.js — Orbita automatically downloads and caches the platform binary on demand in `~/.cache/ob/tools/tailwindcss`:
+
+```bash
+ob tailwind -i src/app.css -o public/styles.css --watch
+```

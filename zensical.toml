@@ -1,7 +1,7 @@
 [project]
-site_name = "Orbita (ob)"
+site_name = "Orbita"
 site_url = "https://k-wrk.github.io/Orbita/"
-site_description = "Orbita (ob) — Fast, secure, all-in-one runtime, package manager, and compiler for Lua"
+site_description = "Orbita — Fast, batteries-included platform for TypeLua"
 repo_url = "https://github.com/k-wrk/Orbita"
 repo_name = "k-wrk/Orbita"
 copyright = "Copyright © 2026 Orbita Contributors — Apache-2.0 License"
@@ -17,13 +17,23 @@ nav = [
         { "Quickstart" = "getting-started/quickstart.md" },
         { "ob.toml Manifest" = "getting-started/manifest.md" },
     ]},
+    { "TypeLua" = [
+        { "Introduction" = "typelua/index.md" },
+        { "Basic Types & Operators" = "typelua/basic-types.md" },
+        { "Tables & Lists" = "typelua/tables-and-lists.md" },
+        { "Control Flow" = "typelua/control-flow.md" },
+        { "Functions & Modules" = "typelua/functions-and-modules.md" },
+        { "Type System" = "typelua/type-system.md" },
+        { "Classes & OOP (ob.class)" = "typelua/classes.md" },
+        { "Error Handling" = "typelua/error-handling.md" },
+        { "Luax (.luax — Islands)" = "fullstack/luax.md" },
+    ]},
     { "Runtime & API" = [
         { "Runtime" = [
-            { "Lua & TypeLua (.tyl)" = "runtime/typelua.md" },
-            { "JSX in Lua (.luax)" = "fullstack/luax.md" },
+            { "VM & Architecture" = "runtime/typelua.md" },
             { "Module Resolution" = "runtime/modules.md" },
             { "Security Permissions" = "runtime/permissions.md" },
-            { "REPL, Eval & Watch" = "runtime/dx.md" },
+            { "REPL, Console & Watch" = "runtime/dx.md" },
         ]},
         { "Stdlib (ob:*)" = [
             { "Overview" = "stdlib/overview.md" },
@@ -31,6 +41,8 @@ nav = [
             { "Real-Time (WebSockets & SSE)" = "stdlib/realtime.md" },
             { "ob:db & Migrations" = "stdlib/db.md" },
             { "ob:cache & HTTP Caching" = "stdlib/cache.md" },
+            { "ob:auth & ob:i18n" = "stdlib/auth.md" },
+            { "ob:cli & Custom Commands" = "stdlib/cli.md" },
             { "ob:queue & ob:cron" = "stdlib/jobs.md" },
             { "ob:workflow (Durable Workflows)" = "stdlib/workflows.md" },
             { "ob:storage (Local & S3/R2)" = "stdlib/storage.md" },
@@ -50,6 +62,7 @@ nav = [
             { "Test Runner (ob test)" = "tooling/testing.md" },
             { "Formatting, Linting & LSP" = "tooling/editor-and-quality.md" },
             { "Single-File Binary & Embed" = "tooling/build-compile.md" },
+            { "AI Agents (llms.txt & ob docs)" = "tooling/agents.md" },
         ]},
     ]},
     { "Architecture & Cookbook" = [
@@ -86,6 +99,7 @@ nav = [
     ]},
     { "Blog" = [
         { "All Posts" = "blog/index.md" },
+        { "Orbita v0.5.0 — Postgres/MySQL, Auth, CLI & Rebrand" = "blog/v0.5.0.md" },
         { "Orbita v0.4.0 — Durable Workflows, Batteries & AI-First" = "blog/v0.4.0.md" },
         { "Orbita v0.3.0 — Multi-Core, Real-Time & Tooling" = "blog/v0.3.0.md" },
         { "Orbita v0.2.2 — 2x–3.6x Faster Runtime" = "blog/v0.2.2.md" },
@@ -120,17 +134,15 @@ features = [
 ]
 
 [[project.theme.palette]]
-media = "(prefers-color-scheme: dark)"
+scheme = "default"
+primary = "white"
+accent = "blue"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
 scheme = "slate"
 primary = "black"
 accent = "amber"
 toggle.icon = "lucide/sun"
 toggle.name = "Switch to light mode"
-
-[[project.theme.palette]]
-media = "(prefers-color-scheme: light)"
-scheme = "default"
-primary = "black"
-accent = "indigo"
-toggle.icon = "lucide/moon"
-toggle.name = "Switch to dark mode"

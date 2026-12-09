@@ -494,6 +494,560 @@ end
     Ok(created)
 }
 
+/// Gera um módulo de autenticação completo (`ob g auth` — estilo Rails 8 / Laravel Breeze):
+/// `src/apps/auth/{model.tyl, middleware.tyl, routes/login.tyl+.html, routes/register.tyl+.html, routes/logout.tyl}`
+/// usando Argon2id (`ob:crypto`), signed cookies (`ob:auth`) e `ob:cache`.
+pub fn generate_auth(project_dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut created = Vec::new();
+    let auth_dir = project_dir.join("src/apps/auth");
+    let routes_dir = auth_dir.join("routes");
+
+    write_if_missing(
+        &auth_dir.join("model.tyl"),
+        r#"local db = require("ob:db")
+local conn = db.default()
+
+local Users = conn:table("users", {
+    id = db.integer():primary_key():auto_increment(),
+    name = db.text():not_null(),
+    email = db.text():not_null():unique(),
+    password_hash = db.text():not_null(),
+    created_at = db.datetime():default_now(),
+})
+
+conn:create_tables(Users)
+
+return Users
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &auth_dir.join("middleware.tyl"),
+        r#"local auth = require("ob:auth")
+local cache = require("ob:cache")
+local crypto = require("ob:crypto")
+local Users = require("./model")
+
+local M = {}
+
+function M.login(ctx, user_id)
+    local sid = crypto.random_hex(32)
+    cache.set("session:" .. sid, { user_id = user_id }, 86400)
+    local signed = auth.sign_value(sid)
+    ctx:set_cookie("ob_sid", signed, {
+        http_only = true,
+        same_site = "Lax",
+        path = "/",
+    })
+end
+
+function M.logout(ctx)
+    local raw = ctx.cookies["ob_sid"]
+    local sid = raw and auth.verify_value(raw)
+    if sid then
+        cache.delete("session:" .. sid)
+    end
+    ctx:clear_cookie("ob_sid")
+end
+
+function M.attach_user()
+    return function(ctx, next)
+        local raw = ctx.cookies["ob_sid"]
+        local sid = raw and auth.verify_value(raw)
+        local sess = sid and cache.get("session:" .. sid)
+        if sess and sess.user_id then
+            ctx.user = Users:find(sess.user_id)
+        end
+        return next()
+    end
+end
+
+function M.require_auth()
+    return function(ctx, next)
+        if not ctx.user then
+            if string.sub(ctx.path, 1, 5) == "/api/" then
+                return ctx:json({ error = "Unauthorized" }, 401)
+            end
+            ctx:flash("error", "Please sign in to continue.")
+            return ctx:redirect("/auth/login", 303)
+        end
+        return next()
+    end
+end
+
+return M
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &routes_dir.join("login.tyl"),
+        r#"local crypto = require("ob:crypto")
+local Users = require("../model")
+local session = require("../middleware")
+
+return {
+    load = function(ctx)
+        if ctx.user then
+            return ctx:redirect("/", 303)
+        end
+        return {}
+    end,
+
+    action = function(ctx)
+        local data, errs = ctx:validate({
+            email = "required|email",
+            password = "required|min:6",
+        })
+        if errs then
+            ctx:flash("error", "Invalid credentials.")
+            return ctx:redirect("/auth/login", 303)
+        end
+
+        local user = Users:find_by({ email = string.lower(data.email) })
+        if not user or not crypto.verify_password(data.password, user.password_hash) then
+            ctx:flash("error", "Invalid email or password.")
+            return ctx:redirect("/auth/login", 303)
+        end
+
+        session.login(ctx, user.id)
+        ctx:flash("success", "Welcome back, " .. user.name .. "!")
+        return ctx:redirect("/", 303)
+    end,
+}
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &routes_dir.join("login.html"),
+        r#"<section class="auth-card">
+  <h1>Sign In</h1>
+  <form method="POST" action="/auth/login">
+    <input type="hidden" name="_csrf" :value="csrf_token" />
+    <label>Email <input type="email" name="email" required /></label>
+    <label>Password <input type="password" name="password" required minlength="6" /></label>
+    <button type="submit">Sign In</button>
+  </form>
+  <p>No account yet? <a href="/auth/register">Create one</a></p>
+</section>
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &routes_dir.join("register.tyl"),
+        r#"local crypto = require("ob:crypto")
+local Users = require("../model")
+local session = require("../middleware")
+
+return {
+    load = function(ctx)
+        return {}
+    end,
+
+    action = function(ctx)
+        local data, errs = ctx:validate({
+            name = "required|min:2|max:80",
+            email = "required|email",
+            password = "required|min:6",
+        })
+        if errs then
+            ctx:flash("error", "Please fill in all fields (password min 6 chars).")
+            return ctx:redirect("/auth/register", 303)
+        end
+
+        local email = string.lower(data.email)
+        if Users:find_by({ email = email }) then
+            ctx:flash("error", "Email already registered.")
+            return ctx:redirect("/auth/register", 303)
+        end
+
+        local user = Users:create({
+            name = data.name,
+            email = email,
+            password_hash = crypto.hash_password(data.password),
+        })
+        session.login(ctx, user.id)
+        ctx:flash("success", "Account created!")
+        return ctx:redirect("/", 303)
+    end,
+}
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &routes_dir.join("register.html"),
+        r#"<section class="auth-card">
+  <h1>Create Account</h1>
+  <form method="POST" action="/auth/register">
+    <input type="hidden" name="_csrf" :value="csrf_token" />
+    <label>Name <input type="text" name="name" required minlength="2" /></label>
+    <label>Email <input type="email" name="email" required /></label>
+    <label>Password <input type="password" name="password" required minlength="6" /></label>
+    <button type="submit">Register</button>
+  </form>
+  <p>Already registered? <a href="/auth/login">Sign In</a></p>
+</section>
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &routes_dir.join("logout.tyl"),
+        r#"local session = require("../middleware")
+
+return {
+    action = function(ctx)
+        session.logout(ctx)
+        ctx:flash("success", "Signed out.")
+        return ctx:redirect("/auth/login", 303)
+    end,
+}
+"#,
+        &mut created,
+    )?;
+
+    Ok(created)
+}
+
+/// Inicializa um projeto REST API enxuto (`ob init --api`, estilo `rails new --api`):
+/// sem `public/`, sem `.html` e sem CSRF de formulário — já vem com `ob:router`, CORS,
+/// Security Headers, Rate Limit, `ob:db`, JWT (`ob:auth`), `/api/health`, `/api/v1/items` e teste in-process.
+pub fn init_api_project(project_dir: &Path, name: Option<String>) -> Result<Vec<PathBuf>> {
+    let pkg_name = name.unwrap_or_else(|| {
+        project_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("orbita-api")
+            .to_string()
+    });
+
+    let mut created = Vec::new();
+
+    write_if_missing(
+        &project_dir.join(".gitignore"),
+        ".ob/\ndist/\nstorage/*.db\nstorage/*.db-*\n.DS_Store\n",
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("ob.toml"),
+        &format!(
+            r#"[package]
+name = "{pkg_name}"
+version = "0.1.0"
+entry = "src/main.tyl"
+
+[dependencies]
+
+[scripts]
+dev = "ob run --watch --allow-net --allow-read=. --allow-write=storage --allow-env src/main.tyl"
+test = "ob test --allow-env=ORBITA_DB --allow-read=."
+
+[embed]
+include = ["src/**", "migrations/**"]
+"#
+        ),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("config.toml"),
+        r#"[server]
+host = "127.0.0.1"
+port = 3000
+
+[database]
+path = "storage/app.db"
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/apps/items/model.tyl"),
+        r#"local db = require("ob:db")
+local conn = db.default()
+
+local Items = conn:table("items", {
+    id = db.integer():primary_key():auto_increment(),
+    name = db.text():not_null(),
+    price = db.real():default(0),
+    created_at = db.datetime():default_now(),
+})
+
+conn:create_tables(Items)
+
+return Items
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/apps/items/routes.tyl"),
+        r#"local Items = require("./model")
+
+return function(app)
+    app:get("/api/v1/items", function(ctx)
+        return ctx:json({ items = Items:order_by("id DESC"):all() })
+    end)
+
+    app:get("/api/v1/items/:id", function(ctx)
+        local item = Items:find(ctx.params.id)
+        if not item then
+            return ctx:json({ error = "Item not found" }, 404)
+        end
+        return ctx:json({ item = item })
+    end)
+
+    app:post("/api/v1/items", function(ctx)
+        local data, errs = ctx:validate({
+            name = "required|min:2|max:120",
+        })
+        if errs then
+            return ctx:json({ errors = errs }, 422)
+        end
+        local item = Items:create({
+            name = data.name,
+            price = tonumber(data.price) or 0,
+        })
+        return ctx:json({ item = item }, 201)
+    end)
+
+    app:delete("/api/v1/items/:id", function(ctx)
+        Items:destroy(ctx.params.id)
+        return ctx:json({ deleted = true })
+    end)
+end
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/app.tyl"),
+        r#"local router = require("ob:router")
+local auth = require("ob:auth")
+local register_items = require("./apps/items/routes")
+
+local function create_app()
+    local app = router.new()
+        :use(router.security_headers())
+        :use(router.cors({ origin = "*" }))
+        :use(router.rate_limit({ max = 120, window = 60 }))
+
+    app:get("/api/health", function(ctx)
+        return ctx:json({ ok = true, service = "orbita-api" })
+    end)
+
+    -- Example JWT token endpoint (HS256 via ob:auth)
+    app:post("/api/v1/token", function(ctx)
+        local body = ctx:json_body() or {}
+        local sub = body.subject or "guest"
+        local token = auth.jwt_sign({ sub = sub, role = "api" }, nil, { ttl = 3600 })
+        return ctx:json({ token = token, token_type = "Bearer" })
+    end)
+
+    register_items(app)
+
+    return app
+end
+
+return create_app
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/main.tyl"),
+        r#"local http = require("ob:http")
+local create_app = require("./app")
+
+local app = create_app()
+http.serve(app:handler())
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/apps/items/items_test.tyl"),
+        r#"local create_app = require("../../app")
+
+describe("API /api/v1/items", function()
+    test("GET /api/health returns 200 ok", function()
+        local app = create_app()
+        local res = app:handle({ method = "GET", path = "/api/health", headers = {} })
+        expect(res.status).to_be(200)
+    end)
+
+    test("POST + GET /api/v1/items creates and lists items", function()
+        local app = create_app()
+        local created = app:handle({
+            method = "POST",
+            path = "/api/v1/items",
+            headers = { ["content-type"] = "application/json" },
+            body = '{"name":"Orbita Pro","price":49.9}',
+        })
+        expect(created.status).to_be(201)
+
+        local list = app:handle({ method = "GET", path = "/api/v1/items", headers = {} })
+        expect(list.status).to_be(200)
+    end)
+end)
+"#,
+        &mut created,
+    )?;
+
+    Ok(created)
+}
+
+/// Inicializa um projeto de ferramenta CLI standalone (`ob init --cli`):
+/// `ob.toml`, `src/main.tyl` com `ob:cli` (subcomandos, tabela, box, flags),
+/// `src/commands/status.tyl` e teste automatizado pronto para compilar em binário único.
+pub fn init_cli_project(project_dir: &Path, name: Option<String>) -> Result<Vec<PathBuf>> {
+    let pkg_name = name.unwrap_or_else(|| {
+        project_dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("orbita-cli")
+            .to_string()
+    });
+
+    let mut created = Vec::new();
+
+    write_if_missing(
+        &project_dir.join(".gitignore"),
+        ".ob/\ndist/\n.DS_Store\n",
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("ob.toml"),
+        &format!(
+            r#"[package]
+name = "{pkg_name}"
+version = "0.1.0"
+entry = "src/main.tyl"
+
+[dependencies]
+
+[scripts]
+dev = "ob run --allow-read=. src/main.tyl -- --help"
+test = "ob test --allow-read=."
+build = "ob build src/main.tyl --compile --allow-read=. -o dist/{pkg_name}"
+"#
+        ),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/commands/greet.tyl"),
+        r#"return function(args, io)
+    local target = args._[1] or args.name or "world"
+    io.title("Greeting")
+    io.box("Orbita CLI", "Hello, " .. target .. "!\nPowered by TypeLua + ob:cli.")
+    io.table({ "Key", "Value" }, {
+        { "Target", target },
+        { "Shout", tostring(args.shout) },
+    })
+    if args.shout then
+        io.success(string.upper("HELLO " .. target .. "!"))
+    else
+        io.success("Completed cleanly.")
+    end
+end
+"#,
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/main.tyl"),
+        &format!(
+            r#"local cli = require("ob:cli")
+local greet_cmd = require("@src/commands/greet")
+
+local app = cli.new("{pkg_name}", "0.1.0", "Standalone CLI built with Orbita & TypeLua")
+
+app:command("greet", "Print a styled greeting in the terminal", {{
+    {{ name = "name", flag = "--name", short = "-n", type = "string", description = "Name to greet" }},
+    {{ name = "shout", flag = "--shout", short = "-s", type = "boolean", default = false, description = "Uppercase output" }},
+}}, greet_cmd)
+
+app:run()
+"#
+        ),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/cli_test.tyl"),
+        r#"local cli = require("ob:cli")
+
+describe("CLI commands", function()
+    test("parses flags and runs subcommand", function()
+        local app = cli.new("demo", "0.1.0")
+        local ran = false
+        app:command("ping", "Ping check", {
+            { name = "count", flag = "--count", type = "number", default = 1 },
+        }, function(args)
+            ran = args.count == 3
+        end)
+        app:run({ "ping", "--count=3" })
+        expect(ran).to_be(true)
+    end)
+end)
+"#,
+        &mut created,
+    )?;
+
+    Ok(created)
+}
+
+/// Gera um comando customizado estilo Laravel Artisan em `src/commands/<name>.tyl`.
+pub fn generate_command(project_dir: &Path, raw_name: &str) -> Result<PathBuf> {
+    let clean = raw_name
+        .trim()
+        .to_ascii_lowercase()
+        .replace([':', '-', ' '], "_");
+    let ident = sanitize_ident(&clean)?;
+    let cmd_dir = project_dir.join("src/commands");
+    fs::create_dir_all(&cmd_dir)?;
+    let path = cmd_dir.join(format!("{ident}.tyl"));
+    let mut created = Vec::new();
+    write_if_missing(
+        &path,
+        &format!(
+            r#"-- Custom Orbita Command: {raw_name}
+-- Run with: ob cmd {ident} [--dry-run]
+local cli = require("ob:cli")
+
+local app = cli.new("{ident}", "1.0.0", "Custom project command '{raw_name}'")
+
+app:command("run", "Execute {raw_name}", {{
+    {{ name = "dry_run", flag = "--dry-run", type = "boolean", default = false, description = "Preview without applying changes" }},
+}}, function(args, io)
+    io.title("Command: {raw_name}")
+    if args.dry_run then
+        io.warn("Dry-run mode enabled.")
+    else
+        io.success("Command '{raw_name}' executed successfully!")
+    end
+end)
+
+-- Forward ob.args directly into the 'run' handler
+local forwarded = {{ "run" }}
+for _, a in ipairs(ob.args or {{}}) do
+    table.insert(forwarded, a)
+end
+app:run(forwarded)
+"#
+        ),
+        &mut created,
+    )?;
+    Ok(path)
+}
+
 fn sanitize_ident(raw: &str) -> Result<String> {
     let s = raw.trim().to_ascii_lowercase().replace('-', "_");
     if s.is_empty()
@@ -548,6 +1102,17 @@ mod tests {
         assert!(tmp.join("src/apps/billing/components/status_badge/status_badge.tyl").is_file());
         assert!(tmp.join("src/apps/billing/components/status_badge/status_badge.html").is_file());
         assert!(tmp.join("src/apps/billing/components/status_badge/status_badge.css").is_file());
+
+        let auth_files = generate_auth(&tmp).unwrap();
+        assert_eq!(auth_files.len(), 7);
+        assert!(tmp.join("src/apps/auth/middleware.tyl").is_file());
+
+        let api_dir = tmp.join("my_api");
+        let api_files = init_api_project(&api_dir, Some("my-api".into())).unwrap();
+        assert_eq!(api_files.len(), 8);
+        assert!(api_dir.join("src/app.tyl").is_file());
+        assert!(api_dir.join("src/apps/items/routes.tyl").is_file());
+        assert!(!api_dir.join("public").exists());
 
         let _ = fs::remove_dir_all(&tmp);
     }

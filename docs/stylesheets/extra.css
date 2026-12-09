@@ -1,114 +1,196 @@
 /* ==========================================================================
-   Orbita (ob) — Bun-inspired Dark-First Theme for Zensical
+   Orbita (ob) — Elixir-inspired Light-First Editorial Theme for Zensical
    ========================================================================== */
 
 :root {
-  --orb-accent: #f59e0b;
-  --orb-accent-soft: rgba(245, 158, 11, 0.14);
-  --orb-indigo: #6366f1;
-  --orb-radius: 14px;
+  --orb-accent: #1d4ed8;
+  --orb-accent-hover: #1e40af;
+  --orb-gold: #d97706;
+  --orb-accent-soft: #eff6ff;
+  --orb-accent-border: rgba(29, 78, 216, 0.22);
+  --orb-radius: 10px;
 }
 
-[data-md-color-scheme="slate"] {
-  --md-default-bg-color: #0b0e14;
-  --md-default-bg-color--light: #111622;
-  --md-code-bg-color: #131825;
-  --orb-card-bg: #121724;
-  --orb-card-border: rgba(255, 255, 255, 0.08);
-  --orb-card-border-hover: rgba(245, 158, 11, 0.45);
-  --orb-text-muted: #94a3b8;
-  --orb-hero-glow: radial-gradient(60% 50% at 50% 0%, rgba(99, 102, 241, 0.22) 0%, rgba(245, 158, 11, 0.08) 45%, transparent 100%);
-}
-
+/* Light Mode (Default — Cobalt Blue & Gold editorial theme) */
 [data-md-color-scheme="default"] {
+  --md-default-bg-color: #ffffff;
+  --md-default-fg-color: #0f172a;
+  --md-default-fg-color--light: #475569;
+  --md-primary-fg-color: #ffffff;
+  --md-primary-bg-color: #0f172a;
+  --md-accent-fg-color: #1d4ed8;
+  --md-typeset-a-color: #1d4ed8;
+  --md-code-bg-color: #f8fafc;
+  --md-code-fg-color: #0f172a;
+  --orb-surface: #f8fafc;
   --orb-card-bg: #ffffff;
-  --orb-card-border: rgba(15, 23, 42, 0.1);
-  --orb-card-border-hover: rgba(99, 102, 241, 0.5);
+  --orb-card-border: #e2e8f0;
+  --orb-card-border-hover: #2563eb;
   --orb-text-muted: #475569;
-  --orb-hero-glow: radial-gradient(60% 50% at 50% 0%, rgba(99, 102, 241, 0.12) 0%, rgba(245, 158, 11, 0.06) 45%, transparent 100%);
+  --orb-code-shell-bg: #0f172a;
+  --orb-code-shell-fg: #e2e8f0;
+  --orb-code-shell-border: #1e293b;
 }
 
-/* Header refinado */
+/* Dark Mode (Refined deep navy, zero harsh neon) */
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #0b1120;
+  --md-default-bg-color--light: #111827;
+  --md-default-fg-color: #f1f5f9;
+  --md-default-fg-color--light: #94a3b8;
+  --md-primary-fg-color: #0f172a;
+  --md-accent-fg-color: #60a5fa;
+  --md-typeset-a-color: #60a5fa;
+  --md-code-bg-color: #111827;
+  --orb-accent: #60a5fa;
+  --orb-accent-hover: #93c5fd;
+  --orb-gold: #fbbf24;
+  --orb-accent-soft: rgba(59, 130, 246, 0.14);
+  --orb-accent-border: rgba(96, 165, 250, 0.28);
+  --orb-surface: #111827;
+  --orb-card-bg: #111827;
+  --orb-card-border: rgba(255, 255, 255, 0.08);
+  --orb-card-border-hover: rgba(96, 165, 250, 0.45);
+  --orb-text-muted: #94a3b8;
+  --orb-code-shell-bg: #111827;
+  --orb-code-shell-fg: #f1f5f9;
+  --orb-code-shell-border: rgba(255, 255, 255, 0.1);
+}
+
+/* Clean header & tabs with larger logo (no double border, no GitHub widget in header) */
 .md-header {
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--orb-card-border);
+  box-shadow: none !important;
+  border-bottom: none !important;
+  padding: 0.25rem 0;
 }
 
-/* Hero estilo Bun */
-.orb-hero {
-  position: relative;
-  text-align: center;
-  padding: 3rem 1.25rem 2.25rem;
-  margin: 0 auto 2.5rem;
+.md-header__source {
+  display: none !important;
+}
+
+.md-header__button.md-logo {
+  padding: 0;
+  margin-right: 0.4rem;
+}
+
+.md-header__button.md-logo img,
+.md-header__button.md-logo svg {
+  height: 2.95rem !important;
+  width: 2.95rem !important;
+}
+
+.md-header__title {
+  font-size: 1.4rem !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.015em;
+}
+
+.md-tabs {
+  box-shadow: none !important;
+  border-top: none !important;
+  border-bottom: 1px solid var(--orb-card-border) !important;
+}
+
+.md-tabs__link {
+  font-weight: 500;
+  opacity: 0.78;
+}
+
+.md-tabs__link--active,
+.md-tabs__link:hover {
+  opacity: 1;
+  color: var(--orb-accent) !important;
+}
+
+/* HexDocs-inspired sidebar polish */
+.md-nav__link--active {
+  font-weight: 600;
+  color: var(--orb-accent) !important;
+}
+
+.orb-card:hover {
+  border-color: var(--orb-card-border-hover);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(29, 78, 216, 0.08);
+}
+
+/* ==========================================================================
+   Elixir-style 2-Column Editorial Hero
+   ========================================================================== */
+.orb-hero-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 2.75rem;
+  align-items: center;
+  padding: 2.25rem 0 2.75rem;
+  border-bottom: 1px solid var(--orb-card-border);
+  margin-bottom: 2.5rem;
 }
 
 .orb-badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.3rem 0.85rem;
+  gap: 0.4rem;
+  padding: 0.24rem 0.75rem;
   border-radius: 999px;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   background: var(--orb-accent-soft);
   color: var(--orb-accent);
-  border: 1px solid rgba(245, 158, 11, 0.3);
-  margin-bottom: 1.25rem;
+  border: 1px solid var(--orb-accent-border);
+  margin-bottom: 1rem;
 }
 
-.orb-hero h1 {
-  font-size: clamp(2.1rem, 4.6vw, 3.4rem);
+.orb-hero-left h1 {
+  font-size: clamp(2rem, 3.6vw, 2.85rem);
   font-weight: 800;
-  line-height: 1.12;
-  letter-spacing: -0.03em;
-  margin: 0 auto 1rem;
-  max-width: 19ch;
+  line-height: 1.14;
+  letter-spacing: -0.028em;
+  margin: 0 0 1rem;
 }
 
-.orb-hero-gradient {
-  background: linear-gradient(110deg, #fbbf24 0%, #f59e0b 45%, #818cf8 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+.orb-hero-accent {
+  color: var(--orb-accent);
 }
 
-.orb-hero p.orb-subtitle {
-  font-size: clamp(1rem, 1.8vw, 1.18rem);
+.orb-hero-left p.orb-subtitle {
+  font-size: 1.04rem;
   color: var(--orb-text-muted);
-  max-width: 60ch;
-  margin: 0 auto 1.85rem;
-  line-height: 1.6;
+  line-height: 1.65;
+  margin: 0 0 1.6rem;
+  max-width: 52ch;
 }
 
 .orb-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.85rem;
-  margin-bottom: 2rem;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
 }
 
 .orb-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.72rem 1.45rem;
-  border-radius: 10px;
+  gap: 0.4rem;
+  padding: 0.64rem 1.3rem;
+  border-radius: 8px;
   font-weight: 600;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   text-decoration: none !important;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 
 .orb-btn-primary {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: #0b0e14 !important;
-  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.25);
+  background: #1d4ed8;
+  color: #ffffff !important;
+  border: 1px solid #1d4ed8;
 }
 
 .orb-btn-primary:hover {
+  background: #1e40af;
+  border-color: #1e40af;
   transform: translateY(-1px);
-  box-shadow: 0 12px 28px rgba(245, 158, 11, 0.38);
 }
 
 .orb-btn-secondary {
@@ -119,68 +201,118 @@
 
 .orb-btn-secondary:hover {
   border-color: var(--orb-card-border-hover);
-  transform: translateY(-1px);
+  color: var(--orb-accent) !important;
 }
 
-/* Strip de pilares */
-.orb-pills {
+.orb-hero-meta {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.55rem;
-  margin-top: 0.5rem;
-}
-
-.orb-pill {
-  font-size: 0.78rem;
-  font-weight: 500;
-  padding: 0.28rem 0.7rem;
-  border-radius: 8px;
-  background: var(--orb-card-bg);
-  border: 1px solid var(--orb-card-border);
+  gap: 0.5rem 1.1rem;
+  font-size: 0.8rem;
   color: var(--orb-text-muted);
 }
 
-/* Grid de Cards — 3 por linha no desktop */
+.orb-hero-meta span::before {
+  content: "✓ ";
+  color: var(--orb-accent);
+  font-weight: 700;
+}
+
+/* Right-hand Hero Code Window */
+.orb-hero-code {
+  background: var(--orb-code-shell-bg);
+  color: var(--orb-code-shell-fg);
+  border: 1px solid var(--orb-code-shell-border);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 12px 32px rgba(31, 28, 46, 0.08);
+}
+
+.orb-hero-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.55rem 0.9rem;
+  font-size: 0.74rem;
+  font-family: var(--md-code-font-family);
+  color: #a9a2c4;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.orb-hero-code pre {
+  margin: 0 !important;
+  padding: 1rem 1.15rem !important;
+  background: transparent !important;
+  color: var(--orb-code-shell-fg) !important;
+  font-size: 0.8rem !important;
+  line-height: 1.62 !important;
+  overflow-x: auto;
+}
+
+.orb-hero-code code {
+  background: transparent !important;
+  color: inherit !important;
+  padding: 0 !important;
+}
+
+.orb-hero-code .md-clipboard,
+.orb-hero-code .md-code__nav,
+.orb-hero-code .md-code__button,
+.orb-hero-code button {
+  display: none !important;
+}
+
+.orb-kw { color: #93c5fd; font-weight: 600; }
+.orb-str { color: #fde047; }
+.orb-ty { color: #60a5fa; }
+.orb-cm { color: #64748b; font-style: italic; }
+
+/* ==========================================================================
+   Editorial Sections & 3-Column Feature Grid
+   ========================================================================== */
+.orb-section-title {
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 2.25rem 0 0.45rem !important;
+}
+
+.orb-section-desc {
+  color: var(--orb-text-muted);
+  margin: 0 0 1.4rem !important;
+  max-width: 66ch;
+}
+
 .orb-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.1rem;
-  margin: 1.75rem 0 2.5rem;
-}
-
-@media (max-width: 56rem) {
-  .orb-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 36rem) {
-  .orb-grid {
-    grid-template-columns: 1fr;
-  }
+  margin: 1.25rem 0 2.5rem;
 }
 
 .orb-card {
   display: flex;
   flex-direction: column;
-  padding: 1.35rem 1.4rem;
+  padding: 1.25rem 1.35rem;
   border-radius: var(--orb-radius);
   background: var(--orb-card-bg);
   border: 1px solid var(--orb-card-border);
   text-decoration: none !important;
   color: inherit !important;
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
 }
 
 .orb-card:hover {
-  transform: translateY(-2px);
   border-color: var(--orb-card-border-hover);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.2);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(91, 33, 182, 0.07);
 }
 
 .orb-card-tag {
-  font-size: 0.72rem;
+  display: inline-block;
+  width: fit-content;
+  font-size: 0.7rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -189,33 +321,32 @@
 }
 
 .orb-card h3 {
-  margin: 0 0 0.5rem !important;
-  font-size: 1.05rem;
-  font-weight: 700;
+  margin: 0 0 0.45rem !important;
+  font-size: 1.02rem !important;
+  font-weight: 700 !important;
 }
 
 .orb-card p {
   margin: 0 !important;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   line-height: 1.55;
   color: var(--orb-text-muted);
 }
 
-/* Blocos de código com borda mais nítida */
-.md-typeset pre > code {
-  border-radius: 10px;
+/* Responsive */
+@media (max-width: 960px) {
+  .orb-hero-split {
+    grid-template-columns: 1fr;
+    gap: 1.75rem;
+    padding: 1.5rem 0 2rem;
+  }
+  .orb-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-.orb-section-title {
-  text-align: center;
-  margin: 2.5rem 0 0.5rem !important;
-  font-weight: 800 !important;
-  letter-spacing: -0.02em;
-}
-
-.orb-section-desc {
-  text-align: center;
-  color: var(--orb-text-muted);
-  margin: 0 auto 1.5rem !important;
-  max-width: 58ch;
+@media (max-width: 620px) {
+  .orb-grid {
+    grid-template-columns: 1fr;
+  }
 }

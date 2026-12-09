@@ -1,16 +1,57 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="orb-planet" x1="16" y1="16" x2="48" y2="48" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#fbbf24"/>
-      <stop offset="55%" stop-color="#f59e0b"/>
-      <stop offset="100%" stop-color="#6366f1"/>
+    <linearGradient id="orb-base" x1="16" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="52%" stop-color="#1d4ed8"/>
+      <stop offset="100%" stop-color="#172554"/>
     </linearGradient>
-    <linearGradient id="orb-ring" x1="6" y1="42" x2="58" y2="22" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#818cf8"/>
-      <stop offset="100%" stop-color="#fcd34d"/>
+    <linearGradient id="orb-facet-light" x1="18" y1="14" x2="36" y2="34" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#dbeafe" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#2563eb" stop-opacity="0.15"/>
     </linearGradient>
+    <linearGradient id="orb-facet-mid" x1="34" y1="16" x2="48" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="orb-ring-grad" x1="6" y1="44" x2="58" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="50%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <clipPath id="orb-sphere-clip">
+      <circle cx="32" cy="32" r="15.5"/>
+    </clipPath>
   </defs>
-  <ellipse cx="32" cy="32" rx="26" ry="10" transform="rotate(-24 32 32)" stroke="url(#orb-ring)" stroke-width="3.2" stroke-linecap="round"/>
-  <circle cx="32" cy="32" r="14" fill="url(#orb-planet)"/>
-  <circle cx="51" cy="21" r="4" fill="#fde68a"/>
+
+  <!-- Back half of orbital ring -->
+  <path
+    d="M 8.6 42.4 A 26 9.8 -24 0 1 55.4 21.6"
+    stroke="url(#orb-ring-grad)"
+    stroke-width="3.2"
+    stroke-linecap="round"
+    opacity="0.52"
+  />
+
+  <!-- Faceted cobalt-blue crystal planet -->
+  <g clip-path="url(#orb-sphere-clip)">
+    <circle cx="32" cy="32" r="15.5" fill="url(#orb-base)"/>
+    <!-- Top-left luminous crystal facet -->
+    <polygon points="16,28 29,14 37,26 24,35" fill="url(#orb-facet-light)"/>
+    <!-- Top-right sky-blue facet -->
+    <polygon points="29,14 48,22 37,26" fill="#60a5fa" opacity="0.55"/>
+    <!-- Center-right shadow facet -->
+    <polygon points="37,26 48,22 46,45 31,40" fill="url(#orb-facet-mid)"/>
+    <!-- Bottom deep navy facet -->
+    <polygon points="24,35 37,26 31,40 18,46" fill="#1e3a8a" opacity="0.65"/>
+    <!-- Crisp inner highlight ridge -->
+    <polygon points="22,22 30,17 33,25 25,28" fill="#eff6ff" opacity="0.5"/>
+  </g>
+
+  <!-- Front half of orbital ring -->
+  <path
+    d="M 55.4 21.6 A 26 9.8 -24 0 1 8.6 42.4"
+    stroke="url(#orb-ring-grad)"
+    stroke-width="3.4"
+    stroke-linecap="round"
+  />
 </svg>

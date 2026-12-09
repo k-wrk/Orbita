@@ -502,6 +502,277 @@ impl CacheStore {
 }
 
 static APP_CACHE: OnceLock<RwLock<CacheStore>> = OnceLock::new();
+static ACTIVE_DRIVER: OnceLock<RwLock<ExternalCacheDriver>> = OnceLock::new();
+
+enum ExternalCacheDriver {
+    Memory,
+    Sqlite(Mutex<rusqlite::Connection>),
+    Redis(Mutex<redis::Connection>),
+}
+
+impl ExternalCacheDriver {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Memory => "memory",
+            Self::Sqlite(_) => "sqlite",
+            Self::Redis(_) => "redis",
+        }
+    }
+}
+
+fn active_driver() -> &'static RwLock<ExternalCacheDriver> {
+    ACTIVE_DRIVER.get_or_init(|| RwLock::new(ExternalCacheDriver::Memory))
+}
+
+fn now_unix_secs() -> f64 {
+    SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+fn open_sqlite_cache(path: &str) -> LuaResult<rusqlite::Connection> {
+    let conn = if path == ":memory:" {
+        rusqlite::Connection::open_in_memory()
+    } else {
+        let p = Path::new(path);
+        if let Some(parent) = p.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        rusqlite::Connection::open(p)
+    }
+    .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache sqlite('{path}'): {e}")))?;
+
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
+         CREATE TABLE IF NOT EXISTS _orbita_cache (
+             k TEXT PRIMARY KEY,
+             v TEXT NOT NULL,
+             expires_at REAL
+         );
+         CREATE INDEX IF NOT EXISTS idx_orbita_cache_exp ON _orbita_cache(expires_at);",
+    )
+    .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache sqlite init: {e}")))?;
+    Ok(conn)
+}
+
+fn cache_get_value(key: &str) -> LuaResult<Option<serde_json::Value>> {
+    let drv = active_driver()
+        .read()
+        .map_err(|_| mlua::Error::RuntimeError("cache driver lock poisoned".into()))?;
+    match &*drv {
+        ExternalCacheDriver::Memory => {
+            let store = app_cache()
+                .read()
+                .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
+            Ok(store.get_shared(key).map(|v| (*v).clone()))
+        }
+        ExternalCacheDriver::Sqlite(conn_mx) => {
+            let conn = conn_mx.lock().unwrap();
+            let now = now_unix_secs();
+            let mut stmt = conn
+                .prepare_cached("SELECT v, expires_at FROM _orbita_cache WHERE k = ?1")
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache sqlite get: {e}")))?;
+            let row = stmt.query_row(rusqlite::params![key], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Option<f64>>(1)?))
+            });
+            match row {
+                Ok((raw, exp)) => {
+                    if let Some(e) = exp
+                        && e <= now
+                    {
+                        let _ = conn.execute(
+                            "DELETE FROM _orbita_cache WHERE k = ?1",
+                            rusqlite::params![key],
+                        );
+                        return Ok(None);
+                    }
+                    let parsed: serde_json::Value = serde_json::from_str(&raw).map_err(|e| {
+                        mlua::Error::RuntimeError(format!("ob:cache sqlite decode: {e}"))
+                    })?;
+                    Ok(Some(parsed))
+                }
+                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+                Err(e) => Err(mlua::Error::RuntimeError(format!(
+                    "ob:cache sqlite get: {e}"
+                ))),
+            }
+        }
+        ExternalCacheDriver::Redis(conn_mx) => {
+            use redis::Commands;
+            let mut conn = conn_mx.lock().unwrap();
+            let raw: Option<String> = conn
+                .get(key)
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache redis get: {e}")))?;
+            match raw {
+                Some(s) => {
+                    let parsed: serde_json::Value = serde_json::from_str(&s).map_err(|e| {
+                        mlua::Error::RuntimeError(format!("ob:cache redis decode: {e}"))
+                    })?;
+                    Ok(Some(parsed))
+                }
+                None => Ok(None),
+            }
+        }
+    }
+}
+
+fn cache_set_value(key: String, value: serde_json::Value, ttl: Option<f64>) -> LuaResult<()> {
+    let drv = active_driver()
+        .read()
+        .map_err(|_| mlua::Error::RuntimeError("cache driver lock poisoned".into()))?;
+    match &*drv {
+        ExternalCacheDriver::Memory => {
+            let mut store = app_cache()
+                .write()
+                .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
+            store.set(key, value, ttl);
+            Ok(())
+        }
+        ExternalCacheDriver::Sqlite(conn_mx) => {
+            let conn = conn_mx.lock().unwrap();
+            let raw = serde_json::to_string(&value)
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache sqlite encode: {e}")))?;
+            let exp = ttl.and_then(|s| {
+                if s > 0.0 && s.is_finite() {
+                    Some(now_unix_secs() + s)
+                } else {
+                    None
+                }
+            });
+            conn.execute(
+                "INSERT INTO _orbita_cache (k, v, expires_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(k) DO UPDATE SET v = excluded.v, expires_at = excluded.expires_at",
+                rusqlite::params![key, raw, exp],
+            )
+            .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache sqlite set: {e}")))?;
+            Ok(())
+        }
+        ExternalCacheDriver::Redis(conn_mx) => {
+            use redis::Commands;
+            let mut conn = conn_mx.lock().unwrap();
+            let raw = serde_json::to_string(&value)
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache redis encode: {e}")))?;
+            if let Some(secs) = ttl
+                && secs > 0.0
+                && secs.is_finite()
+            {
+                let _: () = conn
+                    .set_ex(&key, raw, secs.ceil() as u64)
+                    .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache redis set_ex: {e}")))?;
+            } else {
+                let _: () = conn
+                    .set(&key, raw)
+                    .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache redis set: {e}")))?;
+            }
+            Ok(())
+        }
+    }
+}
+
+fn cache_delete_key(key: &str) -> LuaResult<bool> {
+    let drv = active_driver()
+        .read()
+        .map_err(|_| mlua::Error::RuntimeError("cache driver lock poisoned".into()))?;
+    match &*drv {
+        ExternalCacheDriver::Memory => {
+            let mut store = app_cache()
+                .write()
+                .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
+            Ok(store.delete(key))
+        }
+        ExternalCacheDriver::Sqlite(conn_mx) => {
+            let conn = conn_mx.lock().unwrap();
+            let n = conn
+                .execute(
+                    "DELETE FROM _orbita_cache WHERE k = ?1",
+                    rusqlite::params![key],
+                )
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache sqlite del: {e}")))?;
+            Ok(n > 0)
+        }
+        ExternalCacheDriver::Redis(conn_mx) => {
+            use redis::Commands;
+            let mut conn = conn_mx.lock().unwrap();
+            let n: usize = conn
+                .del(key)
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache redis del: {e}")))?;
+            Ok(n > 0)
+        }
+    }
+}
+
+fn cache_delete_prefix_keys(prefix: &str) -> LuaResult<usize> {
+    let drv = active_driver()
+        .read()
+        .map_err(|_| mlua::Error::RuntimeError("cache driver lock poisoned".into()))?;
+    match &*drv {
+        ExternalCacheDriver::Memory => {
+            let mut store = app_cache()
+                .write()
+                .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
+            Ok(store.delete_prefix(prefix))
+        }
+        ExternalCacheDriver::Sqlite(conn_mx) => {
+            let conn = conn_mx.lock().unwrap();
+            let pattern = format!("{prefix}%");
+            let n = conn
+                .execute(
+                    "DELETE FROM _orbita_cache WHERE k LIKE ?1",
+                    rusqlite::params![pattern],
+                )
+                .map_err(|e| {
+                    mlua::Error::RuntimeError(format!("ob:cache sqlite delete_prefix: {e}"))
+                })?;
+            Ok(n)
+        }
+        ExternalCacheDriver::Redis(conn_mx) => {
+            use redis::Commands;
+            let mut conn = conn_mx.lock().unwrap();
+            let pattern = format!("{prefix}*");
+            let keys: Vec<String> = conn
+                .keys(&pattern)
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache redis keys: {e}")))?;
+            if keys.is_empty() {
+                return Ok(0);
+            }
+            let n: usize = conn
+                .del(keys)
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache redis del: {e}")))?;
+            Ok(n)
+        }
+    }
+}
+
+fn cache_clear_all() -> LuaResult<()> {
+    let drv = active_driver()
+        .read()
+        .map_err(|_| mlua::Error::RuntimeError("cache driver lock poisoned".into()))?;
+    match &*drv {
+        ExternalCacheDriver::Memory => {
+            let mut store = app_cache()
+                .write()
+                .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
+            store.clear();
+            Ok(())
+        }
+        ExternalCacheDriver::Sqlite(conn_mx) => {
+            let conn = conn_mx.lock().unwrap();
+            conn.execute("DELETE FROM _orbita_cache", [])
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache sqlite clear: {e}")))?;
+            Ok(())
+        }
+        ExternalCacheDriver::Redis(conn_mx) => {
+            let mut conn = conn_mx.lock().unwrap();
+            let _: () = redis::cmd("FLUSHDB")
+                .query(&mut *conn)
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache redis flushdb: {e}")))?;
+            Ok(())
+        }
+    }
+}
 
 fn app_cache() -> &'static RwLock<CacheStore> {
     APP_CACHE.get_or_init(|| RwLock::new(CacheStore::new()))
@@ -510,20 +781,65 @@ fn app_cache() -> &'static RwLock<CacheStore> {
 pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
     let t = lua.create_table()?;
 
+    // cache.driver() -> "memory" | "sqlite" | "redis"
+    t.set(
+        "driver",
+        lua.create_function(|_, ()| {
+            let drv = active_driver()
+                .read()
+                .map_err(|_| mlua::Error::RuntimeError("cache driver lock poisoned".into()))?;
+            Ok(drv.name())
+        })?,
+    )?;
+
+    // cache.use("memory" | "sqlite" | "redis", opts?)
+    t.set(
+        "use",
+        lua.create_function(|_, (driver, opts): (String, Option<Table>)| {
+            let new_drv = match driver.trim().to_ascii_lowercase().as_str() {
+                "memory" | "mem" => ExternalCacheDriver::Memory,
+                "sqlite" | "solid" => {
+                    let path = opts
+                        .as_ref()
+                        .and_then(|o| o.get::<String>("path").ok())
+                        .unwrap_or_else(|| "storage/cache.db".to_string());
+                    let conn = open_sqlite_cache(&path)?;
+                    ExternalCacheDriver::Sqlite(Mutex::new(conn))
+                }
+                "redis" | "valkey" => {
+                    let url = opts
+                        .as_ref()
+                        .and_then(|o| o.get::<String>("url").ok())
+                        .or_else(|| std::env::var("REDIS_URL").ok())
+                        .unwrap_or_else(|| "redis://127.0.0.1/".to_string());
+                    let client = redis::Client::open(url.as_str()).map_err(|e| {
+                        mlua::Error::RuntimeError(format!("ob:cache redis('{url}'): {e}"))
+                    })?;
+                    let conn = client.get_connection().map_err(|e| {
+                        mlua::Error::RuntimeError(format!("ob:cache redis connect: {e}"))
+                    })?;
+                    ExternalCacheDriver::Redis(Mutex::new(conn))
+                }
+                other => {
+                    return Err(mlua::Error::RuntimeError(format!(
+                        "ob:cache unknown driver '{other}' (expected 'memory', 'sqlite', or 'redis')"
+                    )));
+                }
+            };
+            let mut drv = active_driver()
+                .write()
+                .map_err(|_| mlua::Error::RuntimeError("cache driver lock poisoned".into()))?;
+            *drv = new_drv;
+            Ok(true)
+        })?,
+    )?;
+
     // cache.get(key) -> value | nil
     t.set(
         "get",
-        lua.create_function(|lua, key: String| {
-            let val = {
-                let store = app_cache()
-                    .read()
-                    .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
-                store.get_shared(&key)
-            };
-            match val {
-                Some(v) => lua.to_value(v.as_ref()),
-                None => Ok(Value::Nil),
-            }
+        lua.create_function(|lua, key: String| match cache_get_value(&key)? {
+            Some(v) => lua.to_value(&v),
+            None => Ok(Value::Nil),
         })?,
     )?;
 
@@ -533,17 +849,11 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
         lua.create_function(
             |lua, (key, value, ttl): (String, Value, Option<f64>)| {
                 if matches!(value, Value::Nil) {
-                    let mut store = app_cache()
-                        .write()
-                        .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
-                    store.delete(&key);
+                    cache_delete_key(&key)?;
                     return Ok(true);
                 }
                 let json_val: serde_json::Value = lua.from_value(value)?;
-                let mut store = app_cache()
-                    .write()
-                    .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
-                store.set(key, json_val, ttl);
+                cache_set_value(key, json_val, ttl)?;
                 Ok(true)
             },
         )?,
@@ -552,69 +862,39 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
     // cache.has(key) -> boolean
     t.set(
         "has",
-        lua.create_function(|_, key: String| {
-            let store = app_cache()
-                .read()
-                .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
-            Ok(store.has(&key))
-        })?,
+        lua.create_function(|_, key: String| Ok(cache_get_value(&key)?.is_some()))?,
     )?;
 
     // cache.delete(key) -> boolean
     t.set(
         "delete",
-        lua.create_function(|_, key: String| {
-            let mut store = app_cache()
-                .write()
-                .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
-            Ok(store.delete(&key))
-        })?,
+        lua.create_function(|_, key: String| cache_delete_key(&key))?,
     )?;
 
     // cache.delete_prefix(prefix) -> integer (count deleted)
     t.set(
         "delete_prefix",
-        lua.create_function(|_, prefix: String| {
-            let mut store = app_cache()
-                .write()
-                .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
-            Ok(store.delete_prefix(&prefix))
-        })?,
+        lua.create_function(|_, prefix: String| cache_delete_prefix_keys(&prefix))?,
     )?;
 
     // cache.clear() -> nil
     t.set(
         "clear",
-        lua.create_function(|_, ()| {
-            let mut store = app_cache()
-                .write()
-                .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
-            store.clear();
-            Ok(())
-        })?,
+        lua.create_function(|_, ()| cache_clear_all())?,
     )?;
 
     // cache.remember(key, ttl_seconds, fn) -> value
     t.set(
         "remember",
         lua.create_function(|lua, (key, ttl, compute): (String, Option<f64>, Function)| {
-            let cached = {
-                let store = app_cache()
-                    .read()
-                    .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
-                store.get_shared(&key)
-            };
-            if let Some(v) = cached {
-                return lua.to_value(v.as_ref());
+            if let Some(v) = cache_get_value(&key)? {
+                return lua.to_value(&v);
             }
 
             let fresh: Value = compute.call(())?;
             if !matches!(fresh, Value::Nil) {
                 let json_val: serde_json::Value = lua.from_value(fresh.clone())?;
-                let mut store = app_cache()
-                    .write()
-                    .map_err(|_| mlua::Error::RuntimeError("cache lock poisoned".into()))?;
-                store.set(key, json_val, ttl);
+                cache_set_value(key, json_val, ttl)?;
             }
             Ok(fresh)
         })?,

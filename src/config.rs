@@ -9,6 +9,48 @@ pub struct AppConfig {
     pub server: ServerConfig,
     #[serde(default)]
     pub database: DatabaseConfig,
+    #[serde(default)]
+    pub cache: CacheConfig,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Deserialize)]
+pub struct CacheConfig {
+    #[serde(default = "default_cache_driver")]
+    pub driver: String,
+    #[serde(default = "default_cache_path")]
+    pub path: String,
+    #[serde(default = "default_redis_url")]
+    pub url: String,
+    #[serde(default = "default_cache_max_entries")]
+    pub max_entries: usize,
+}
+
+impl Default for CacheConfig {
+    fn default() -> Self {
+        Self {
+            driver: default_cache_driver(),
+            path: default_cache_path(),
+            url: default_redis_url(),
+            max_entries: default_cache_max_entries(),
+        }
+    }
+}
+
+fn default_cache_driver() -> String {
+    "memory".to_string()
+}
+
+fn default_cache_path() -> String {
+    "storage/cache.db".to_string()
+}
+
+fn default_redis_url() -> String {
+    "redis://127.0.0.1/".to_string()
+}
+
+fn default_cache_max_entries() -> usize {
+    10_000
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -30,7 +72,7 @@ impl Default for ServerConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct DatabaseConfig {
-    #[serde(default = "default_db_path")]
+    #[serde(default = "default_db_path", alias = "url")]
     pub path: String,
 }
 
@@ -75,9 +117,20 @@ impl AppConfig {
             cfg.server.port = port_num;
         }
         if let Ok(db) = std::env::var("ORBITA_DB")
+            .or_else(|_| std::env::var("DATABASE_URL"))
             && !db.trim().is_empty()
         {
             cfg.database.path = db;
+        }
+        if let Ok(driver) = std::env::var("ORBITA_CACHE_DRIVER")
+            && !driver.trim().is_empty()
+        {
+            cfg.cache.driver = driver;
+        }
+        if let Ok(redis_url) = std::env::var("REDIS_URL")
+            && !redis_url.trim().is_empty()
+        {
+            cfg.cache.url = redis_url;
         }
 
         cfg

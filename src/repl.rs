@@ -7,6 +7,31 @@ use mlua::Value;
 use crate::permissions::Permissions;
 use crate::runtime::OrbRuntime;
 
+/// Inicia o console interativo do projeto (`ob console` / `ob tinker`, estilo Rails Console / Laravel Tinker),
+/// pré-carregando `config`, `cache`, `auth`, `i18n`, `json`, `crypto` e `db` (conexão padrão do projeto).
+pub async fn run_console(project_dir: &Path, permissions: Permissions) -> Result<()> {
+    let rt = OrbRuntime::new(project_dir.to_path_buf(), permissions, None, Vec::new())?;
+    let preload = r#"
+        config = require("ob:config")
+        cache = require("ob:cache")
+        auth = require("ob:auth")
+        i18n = require("ob:i18n")
+        json = require("ob:json")
+        crypto = require("ob:crypto")
+        db_mod = require("ob:db")
+        local ok, conn = pcall(function() return db_mod.default() end)
+        if ok then db = conn end
+    "#;
+    let _ = rt.eval_source(preload, "=console_preload").await;
+
+    println!(
+        "Orbita v{} Console (tinker) — preloaded: db, config, cache, auth, i18n, json, crypto",
+        env!("CARGO_PKG_VERSION")
+    );
+    println!("Type Lua/TypeLua expressions, `.help` for help, or `.exit` to quit.\n");
+    run_interactive_loop(&rt, "console> ").await
+}
+
 /// Inicia o REPL interativo do Orbita (Luau + TypeLua).
 pub async fn run_repl(project_dir: &Path, permissions: Permissions) -> Result<()> {
     let rt = OrbRuntime::new(project_dir.to_path_buf(), permissions, None, Vec::new())?;
@@ -14,13 +39,17 @@ pub async fn run_repl(project_dir: &Path, permissions: Permissions) -> Result<()
     println!("Orbita v{} (Luau / TypeLua REPL)", env!("CARGO_PKG_VERSION"));
     println!("Type Lua/TypeLua code, `.help` for help, or `.exit` to quit.\n");
 
+    run_interactive_loop(&rt, "ob> ").await
+}
+
+async fn run_interactive_loop(rt: &OrbRuntime, prompt: &str) -> Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     let mut reader = stdin.lock();
     let mut line = String::new();
 
     loop {
-        print!("ob> ");
+        print!("{prompt}");
         stdout.flush()?;
         line.clear();
 
@@ -38,11 +67,11 @@ pub async fn run_repl(project_dir: &Path, permissions: Permissions) -> Result<()
             break;
         }
         if trimmed == ".help" {
-            println!("REPL commands:");
+            println!("REPL / Console commands:");
             println!("  .help   Show this help message");
-            println!("  .exit   Exit the REPL");
+            println!("  .exit   Exit the session");
             println!("Built-in modules via require(\"ob:<mod>\"):");
-            println!("  fs, json, env, http, sqlite, embed, html, crypto, path, process");
+            println!("  http, router, db, cache, auth, i18n, config, fs, json, crypto, embed, html, queue, cron");
             continue;
         }
 
@@ -50,7 +79,7 @@ pub async fn run_repl(project_dir: &Path, permissions: Permissions) -> Result<()
         match rt.eval_value(&expr_attempt, "=repl").await {
             Ok(val) => {
                 if !matches!(val, Value::Nil) {
-                    println!("{}", format_lua_value(&val));
+                    println!("{}", format_lua_value(rt.lua(), &val));
                 }
             }
             Err(_) => {
@@ -64,7 +93,7 @@ pub async fn run_repl(project_dir: &Path, permissions: Permissions) -> Result<()
     Ok(())
 }
 
-fn format_lua_value(val: &Value) -> String {
+fn format_lua_value(lua: &mlua::Lua, val: &Value) -> String {
     match val {
         Value::Nil => "nil".to_string(),
         Value::Boolean(b) => b.to_string(),
@@ -74,7 +103,14 @@ fn format_lua_value(val: &Value) -> String {
             Ok(str_val) => format!("{str_val:?}"),
             Err(_) => "<string>".to_string(),
         },
-        Value::Table(_) => "<table>".to_string(),
+        Value::Table(_) => {
+            if let Ok(jv) = mlua::LuaSerdeExt::from_value::<serde_json::Value>(lua, val.clone())
+                && let Ok(pretty) = serde_json::to_string_pretty(&jv)
+            {
+                return pretty;
+            }
+            "<table>".to_string()
+        }
         Value::Function(_) => "<function>".to_string(),
         other => format!("{other:?}"),
     }

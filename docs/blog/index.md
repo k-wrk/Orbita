@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.5.0 — Postgres/MySQL, Auth, `ob:cli`, Path Aliases & Rebrand](v0.5.0.md)** *(2026-12-08)*
+  PostgreSQL & MySQL in `ob:db`, `ob db rollback`/`seed`, SQLite & Redis cache drivers, `ob:auth` (JWT, signed cookies, Policies), `ob:i18n`, `ob:cli` + `ob cmd` + `--api`/`--cli`, `@src/` path aliases, `ob console`, `ob tailwind`, AI Agents (`--agent-init`, `ob docs`, `llms.txt`), TypeLua Guide, and new Blue & Gold rebrand.
 - **[Orbita v0.4.0 — Durable Workflows, Batteries & AI-First DX](v0.4.0.md)** *(2026-12-01)*
   Native Durable Workflows (`ob:workflow` on SQLite WAL + `ob:queue` — no Temporal/Inngest needed), unified `ob:storage` (local + S3/R2/MinIO), `ob:mail` (SMTP/Mailtrap + Resend + `.html` templates), `ob:broadcast` realtime channels, `ob:context`, `ob:feature`, signed URLs, in-process `app:test_request(...)` + `fake()`, and AI-First `ob init` (`AGENTS.md` + skills).
 - **[Orbita v0.3.0 — Multi-Core Workers, Real-Time (WS/SSE), Queues, Observability & Editor Tooling](v0.3.0.md)** *(2026-12-01)*

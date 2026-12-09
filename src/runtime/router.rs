@@ -487,6 +487,13 @@ impl OrbRouter {
                     "application/javascript; charset=utf-8",
                 );
             }
+            if decoded_path == "/__orbita/debug"
+                && !std::env::var("APP_ENV")
+                    .map(|v| v.eq_ignore_ascii_case("production"))
+                    .unwrap_or(false)
+            {
+                return self.render_dev_profiler(lua);
+            }
         }
 
         // 1. Check static mounts first for GET/HEAD
@@ -571,6 +578,13 @@ impl OrbRouter {
                     200,
                     "application/javascript; charset=utf-8",
                 );
+            }
+            if decoded_path == "/__orbita/debug"
+                && !std::env::var("APP_ENV")
+                    .map(|v| v.eq_ignore_ascii_case("production"))
+                    .unwrap_or(false)
+            {
+                return self.render_dev_profiler(lua);
             }
         }
 
@@ -1268,6 +1282,78 @@ impl OrbRouter {
             format!("Internal Server Error: {err_msg}")
         };
         build_text_response(lua, &body_msg, 500, "text/plain; charset=utf-8")
+    }
+
+    fn render_dev_profiler(&self, lua: &Lua) -> LuaResult<Value> {
+        let (routes, statics_count, proj_dir) = {
+            let st = self
+                .state
+                .read()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+            let list: Vec<(String, String)> = st
+                .routes
+                .iter()
+                .map(|r| {
+                    (
+                        r.method.clone().unwrap_or_else(|| "ANY".to_string()),
+                        r.pattern.raw.clone(),
+                    )
+                })
+                .collect();
+            (list, st.statics.len(), st.ctx.project_dir.clone())
+        };
+        let cfg = crate::config::AppConfig::load(&proj_dir);
+        let tpl_cached = crate::runtime::cache::template_cache_len();
+        let asset_cached = crate::runtime::cache::asset_cache_len();
+        let boot_id = crate::watch::watch_boot_id();
+
+        let mut rows_html = String::new();
+        for (m, pat) in &routes {
+            rows_html.push_str(&format!(
+                "<tr><td><code>{m}</code></td><td><code>{pat}</code></td></tr>"
+            ));
+        }
+
+        let html = format!(
+            r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Orbita Dev Profiler</title>
+<style>
+body {{ font-family: ui-sans-serif, system-ui, sans-serif; background:#0b0e14; color:#e2e8f0; margin:0; padding:24px; }}
+.wrap {{ max-width:920px; margin:0 auto; }}
+h1 {{ margin:0 0 16px; font-size:22px; color:#fbbf24; }}
+.grid {{ display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:20px; }}
+.card {{ background:#121724; border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:14px; }}
+.label {{ font-size:12px; color:#94a3b8; }}
+.val {{ font-size:20px; font-weight:700; margin-top:4px; }}
+table {{ width:100%; border-collapse:collapse; background:#121724; border-radius:10px; overflow:hidden; }}
+th, td {{ text-align:left; padding:10px 14px; border-bottom:1px solid rgba(255,255,255,0.06); font-size:13px; }}
+th {{ color:#94a3b8; font-weight:600; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Orbita Dev Profiler (v{ver})</h1>
+  <div class="grid">
+    <div class="card"><div class="label">Database</div><div class="val">{db_driver}</div></div>
+    <div class="card"><div class="label">Templates Cached</div><div class="val">{tpl_cached}</div></div>
+    <div class="card"><div class="label">Assets Cached</div><div class="val">{asset_cached}</div></div>
+    <div class="card"><div class="label">Watch Boot / Statics</div><div class="val">#{boot_id} / {statics_count}</div></div>
+  </div>
+  <table>
+    <thead><tr><th>Method</th><th>Pattern ({route_count} routes)</th></tr></thead>
+    <tbody>{rows_html}</tbody>
+  </table>
+</div>
+</body>
+</html>"#,
+            ver = env!("CARGO_PKG_VERSION"),
+            db_driver = crate::runtime::db::DbDialect::from_target(&cfg.database.path).as_str(),
+            route_count = routes.len(),
+        );
+        build_text_response(lua, &html, 200, "text/html; charset=utf-8")
     }
 
     fn try_serve_static(

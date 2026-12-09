@@ -1,0 +1,43 @@
+# Orbita
+
+> Orbita (`ob`) is a fast, batteries-included platform for **TypeLua (`.tyl`)** — modern Lua with optional gradual static typing, fullstack `.html` templates, reactive Islands, SQLite/PostgreSQL/MySQL (`ob:db`), three-layer caching (`ob:cache`), JWT/Argon2id auth (`ob:auth`), terminal CLI tools (`ob:cli`), and single-file binary deployment (`ob build --compile`).
+
+## Getting Started
+- [Installation](https://k-wrk.github.io/Orbita/getting-started/installation/)
+- [Quickstart (--web, --api, --cli)](https://k-wrk.github.io/Orbita/getting-started/quickstart/)
+- [ob.toml Manifest & Paths](https://k-wrk.github.io/Orbita/getting-started/manifest/)
+
+## TypeLua Language Guide
+- [Introduction](https://k-wrk.github.io/Orbita/typelua/)
+- [Basic Types & Operators](https://k-wrk.github.io/Orbita/typelua/basic-types/)
+- [Tables & Lists](https://k-wrk.github.io/Orbita/typelua/tables-and-lists/)
+- [Control Flow](https://k-wrk.github.io/Orbita/typelua/control-flow/)
+- [Functions & Modules](https://k-wrk.github.io/Orbita/typelua/functions-and-modules/)
+- [Type System](https://k-wrk.github.io/Orbita/typelua/type-system/)
+- [Classes & OOP (ob.class)](https://k-wrk.github.io/Orbita/typelua/classes/)
+- [Error Handling](https://k-wrk.github.io/Orbita/typelua/error-handling/)
+
+## Fullstack Web & Deployment
+- [Overview & Project Structure](https://k-wrk.github.io/Orbita/fullstack/)
+- [Tutorial: Mini Blog (Parts 1-5)](https://k-wrk.github.io/Orbita/fullstack/tutorial-part-1/)
+- [Router Reference (ob:router)](https://k-wrk.github.io/Orbita/fullstack/meta-framework/)
+- [HTML Templates (.html)](https://k-wrk.github.io/Orbita/fullstack/templates/)
+- [Reactive Islands (--target js)](https://k-wrk.github.io/Orbita/fullstack/js-target/)
+- [Deploy with Nginx](https://k-wrk.github.io/Orbita/fullstack/deploy-nginx/)
+
+## Standard Library (ob:*)
+- [Overview](https://k-wrk.github.io/Orbita/stdlib/overview/)
+- [ob:http (Serve, Fetch & WS)](https://k-wrk.github.io/Orbita/stdlib/http/)
+- [ob:db & Migrations (SQLite, Postgres, MySQL)](https://k-wrk.github.io/Orbita/stdlib/db/)
+- [ob:cache & HTTP Caching (Memory, SQLite, Redis)](https://k-wrk.github.io/Orbita/stdlib/cache/)
+- [ob:auth & ob:i18n (JWT, Signed Cookies, Policies)](https://k-wrk.github.io/Orbita/stdlib/auth/)
+- [ob:cli & Custom Commands (ob cmd)](https://k-wrk.github.io/Orbita/stdlib/cli/)
+- [ob:config (config.toml)](https://k-wrk.github.io/Orbita/stdlib/config/)
+- [ob:queue, ob:cron & Durable Workflows](https://k-wrk.github.io/Orbita/stdlib/jobs/)
+
+## Tooling & AI Agents
+- [AI Agents (llms.txt, ob docs, AGENTS.md)](https://k-wrk.github.io/Orbita/tooling/agents/)
+- [Module Resolution & @src/ Path Aliases](https://k-wrk.github.io/Orbita/runtime/modules/)
+- [REPL, Console (tinker), Watch & Tailwind](https://k-wrk.github.io/Orbita/runtime/dx/)
+- [Test Runner (ob test)](https://k-wrk.github.io/Orbita/tooling/testing/)
+- [Single-File Binary & Embed](https://k-wrk.github.io/Orbita/tooling/build-compile/)

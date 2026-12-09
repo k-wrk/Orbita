@@ -63,6 +63,64 @@ ob db migrate
 ob run --watch --allow-net --allow-read=. --allow-write=storage src/main.tyl
 ```
 
+### JSON REST API Only (`--api`)
+
+Building a backend JSON API without HTML templates or static files? Use `--api` (just like `rails new --api`):
+
+```bash
+ob init my-api --api
+cd my-api
+ob run dev
+```
+
+Generated project structure:
+
+```text
+my-api/
+├── ob.toml                      # Project manifest, scripts (dev/test), and [embed]
+├── config.toml                  # Runtime config ([server] host/port, [database] path/url)
+├── .gitignore
+└── src/
+    ├── main.tyl                 # Server entrypoint (calls http.serve(app:handler()))
+    ├── app.tyl                  # Wires middlewares (CORS, Security Headers, Rate Limit), /api/health & /api/v1/token (JWT)
+    └── apps/
+        └── items/               # Modular API domain (Django/Laravel-style)
+            ├── model.tyl        # ob:db table definition (SQLite, Postgres, or MySQL)
+            ├── routes.tyl       # REST endpoints: GET/POST /api/v1/items, GET/DELETE /api/v1/items/:id
+            └── items_test.tyl   # Fast in-process API tests (`ob test`)
+```
+
+- **Why `src/app.tyl` + `src/main.tyl`?** Separating app construction (`create_app()`) from `http.serve(...)` lets `items_test.tyl` run full HTTP requests in-process via `app:handle(...)` with zero port binding.
+- **No HTML overhead:** skips `public/`, `.html` templates, and form CSRF middleware — shipping CORS, Rate Limiting, Security Headers, and HS256 JWT (`ob:auth`) ready out of the box.
+
+### Anatomy of a Module (`src/apps/<name>/`)
+
+Both `--web` and `--api` projects organize features into self-contained **domain modules** (like Django Apps) inside `src/apps/`. Generate a new one anytime with `ob g app <name>`:
+
+| File / Folder | Purpose |
+| :--- | :--- |
+| `model.tyl` | Declares `ob:db` tables & queries for this domain and returns the table/model directly. |
+| `routes/` or `routes.tyl` | HTTP endpoints — paired `.tyl` + `.html` files for `--web` (`app:mount(...)`), or programmatic JSON handlers for `--api`. |
+| `service.tyl` *(optional)* | Business rules, transactions, and orchestration shared across routes and background jobs. |
+| `components/` *(optional)* | Reusable UI components (`.tyl` + `.html` + `.css`) for `--web` apps (`ob g component`). |
+| `middleware.tyl` *(optional)* | Domain-specific guards (auth, tenant checks, policies). |
+| `*_test.tyl` | Co-located tests discovered automatically by `ob test`. |
+
+> For TypeLua file-level `require()` / exports, see [Functions & Modules](../typelua/functions-and-modules.md). For scaling multi-app projects with strict layer boundaries, see [Modular Monolith & Layered Architecture](../guides/modular-architecture.md).
+
+### Standalone Terminal CLI (`--cli`)
+
+Build a compiled terminal tool with subcommands, flags, tables, boxes, and interactive prompts (`ob:cli`):
+
+```bash
+ob init my-tool --cli
+cd my-tool
+ob run --allow-read=. src/main.tyl -- greet --name Orbita
+ob build src/main.tyl --compile --allow-read=. -o dist/my-tool
+```
+
+See [`ob:cli` & Custom Commands (`ob cmd`)](../stdlib/cli.md) for the full terminal UI API and Laravel Artisan-style project commands.
+
 ## 5. Next Steps
 
 - Build modular fullstack apps with the [Meta-Framework (`ob:router`)](../fullstack/meta-framework.md).

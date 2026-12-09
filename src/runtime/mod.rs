@@ -1,8 +1,11 @@
+pub mod auth;
 pub mod broadcast;
 pub mod cache;
+pub mod cli_mod;
 pub mod context;
 pub mod db;
 pub mod feature;
+pub mod i18n;
 pub mod jobs;
 pub mod mail;
 pub mod observability;
@@ -192,12 +195,53 @@ fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
     Ok(())
 }
 
-/// Resolve módulos locais (`./foo`, `src/utils`), TypeLua (`.tyl`), `.luax` e pacotes `.orb/packages/<alias>`.
+/// Expands built-in `@src/...` and custom `[paths]` aliases from `ob.toml` (e.g. `@posts/model` -> `src/apps/posts/model`).
+fn expand_path_alias(ctx: &RuntimeContext, spec: &str) -> String {
+    let raw_manifest = ctx
+        .embedded_files
+        .as_ref()
+        .and_then(|map| map.get("ob.toml").or_else(|| map.get("__embed__/ob.toml")))
+        .map(|b| String::from_utf8_lossy(b).to_string())
+        .or_else(|| std::fs::read_to_string(ctx.project_dir.join("ob.toml")).ok());
+
+    if let Some(raw) = raw_manifest
+        && let Ok(manifest) = toml::from_str::<crate::manifest::Manifest>(&raw)
+        && !manifest.paths.is_empty()
+    {
+        let mut entries: Vec<(&String, &String)> = manifest.paths.iter().collect();
+        entries.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        for (alias, target) in entries {
+            let clean_alias = alias.trim_end_matches('/');
+            let clean_target = target
+                .trim_start_matches("./")
+                .trim_end_matches('/')
+                .replace('\\', "/");
+            if spec == clean_alias {
+                return clean_target;
+            }
+            if let Some(rest) = spec.strip_prefix(&format!("{clean_alias}/")) {
+                return format!("{clean_target}/{rest}");
+            }
+        }
+    }
+
+    // Built-in zero-config alias: `@src/...` -> `src/...`
+    if let Some(rest) = spec.strip_prefix("@src/") {
+        return format!("src/{rest}");
+    }
+    if spec == "@src" {
+        return "src".to_string();
+    }
+
+    spec.to_string()
+}
+
+/// Resolve módulos locais (`./foo`, `@src/utils`, `src/utils`), TypeLua (`.tyl`), `.luax` e pacotes `.ob/packages/<alias>`.
 fn resolve_module_source(ctx: &RuntimeContext, spec: &str) -> Result<(String, String)> {
     let extensions = ["", ".tyl", ".lua", ".luax", ".tylx"];
     let init_files = ["init.tyl", "init.lua", "init.luax", "init.tylx"];
 
-    let normalized = spec.replace('\\', "/");
+    let normalized = expand_path_alias(ctx, &spec.replace('\\', "/"));
     let dot_as_path = if normalized.starts_with("./")
         || normalized.starts_with("../")
         || normalized.contains('/')
@@ -315,6 +359,50 @@ fn create_class_fn(lua: &Lua) -> mlua::Result<mlua::Function> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn resolves_builtin_src_alias_and_custom_manifest_paths() {
+        let mut embedded = HashMap::new();
+        embedded.insert(
+            "ob.toml".to_string(),
+            br#"[package]
+name = "alias-test"
+version = "0.1.0"
+
+[paths]
+"@posts" = "src/apps/posts"
+"#
+            .to_vec(),
+        );
+        embedded.insert(
+            "src/shared/math.tyl".to_string(),
+            b"return { double = function(n) return n * 2 end }".to_vec(),
+        );
+        embedded.insert(
+            "src/apps/posts/model.tyl".to_string(),
+            b"return { table_name = 'posts' }".to_vec(),
+        );
+
+        let rt = OrbRuntime::new(
+            PathBuf::from("."),
+            Permissions::default(),
+            Some(embedded),
+            vec![],
+        )
+        .unwrap();
+
+        rt.eval_source(
+            r#"
+            local m = require("@src/shared/math")
+            local p = require("@posts/model")
+            assert(m.double(21) == 42)
+            assert(p.table_name == "posts")
+            "#,
+            "@alias_test",
+        )
+        .await
+        .unwrap();
+    }
 
     #[tokio::test]
     async fn ob_class_supports_init_call_and_inheritance() {

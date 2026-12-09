@@ -1,27 +1,51 @@
 ---
-title: Orbita (ob) — All-in-One Runtime for Lua
+title: Orbita — The All-in-One Platform for TypeLua
 hide:
   - navigation
   - toc
 ---
 
-<div class="orb-hero">
-  <div class="orb-badge">v0.3.0</div>
-  <h1>The <span class="orb-hero-gradient">all-in-one</span> runtime for Lua.</h1>
-  <p class="orb-subtitle">
-    Run modern Lua with optional typing, native speed, Deno-style security permissions, bundled SQLite, a decentralized package manager, and Go-style single-file executables.
-  </p>
-  <div class="orb-actions">
-    <a class="orb-btn orb-btn-primary" href="getting-started/quickstart/">Get Started →</a>
-    <a class="orb-btn orb-btn-secondary" href="stdlib/overview/">Explore ob:* API</a>
-    <a class="orb-btn orb-btn-secondary" href="https://github.com/k-wrk/Orbita">GitHub</a>
+<div class="orb-hero-split">
+  <div class="orb-hero-left">
+    <div class="orb-badge">v0.5.0 • TypeLua</div>
+    <h1>A fast, batteries-included platform for <span class="orb-hero-accent">TypeLua</span>.</h1>
+    <p class="orb-subtitle">
+      <strong>TypeLua (<code>.tyl</code>)</strong> is modern Lua with optional static typing — 100% Lua-compatible with zero build step. Orbita pairs it with clean <code>.html</code> templates, reactive Islands, SQLite/Postgres/MySQL, durable workflows, and single-file executables.
+    </p>
+    <div class="orb-actions">
+      <a class="orb-btn orb-btn-primary" href="getting-started/quickstart/">Get Started →</a>
+      <a class="orb-btn orb-btn-secondary" href="typelua/">Learn TypeLua</a>
+      <a class="orb-btn orb-btn-secondary" href="fullstack/">Fullstack Guide</a>
+    </div>
+    <div class="orb-hero-meta">
+      <span>Zero Node.js required</span>
+      <span>Single-file binary deploy</span>
+      <span>Deno-style permissions</span>
+    </div>
   </div>
-  <div class="orb-pills">
-    <span class="orb-pill">Embedded Luau VM</span>
-    <span class="orb-pill">--allow-* Permissions</span>
-    <span class="orb-pill">Bundled SQLite</span>
-    <span class="orb-pill">Single-File Binary + Embed</span>
-    <span class="orb-pill">.luax SSR + JS Target</span>
+
+  <div class="orb-hero-code">
+    <div class="orb-hero-code-bar">
+      <span>src/apps/posts/routes/posts/[id].tyl</span>
+      <span>TypeLua</span>
+    </div>
+    <pre><code><span class="orb-kw">local</span> cache = <span class="orb-kw">require</span>(<span class="orb-str">"ob:cache"</span>)
+<span class="orb-kw">local</span> Posts = <span class="orb-kw">require</span>(<span class="orb-str">"@src/apps/posts/model"</span>)
+
+<span class="orb-kw">return</span> {
+  load = <span class="orb-kw">function</span>(ctx)
+    <span class="orb-kw">local</span> id: <span class="orb-ty">string</span> = ctx.params.id
+    <span class="orb-kw">local</span> post = cache.remember(<span class="orb-str">"post:"</span> .. id, 300, <span class="orb-kw">function</span>()
+      <span class="orb-kw">return</span> Posts:find(id)
+    <span class="orb-kw">end</span>)
+
+    <span class="orb-kw">if not</span> post <span class="orb-kw">then</span>
+      <span class="orb-kw">return</span> ctx:not_found()
+    <span class="orb-kw">end</span>
+
+    <span class="orb-kw">return</span> { post = post }
+  <span class="orb-kw">end</span>,
+}</code></pre>
   </div>
 </div>
 
@@ -42,155 +66,137 @@ hide:
     cargo install --path .
     ```
 
-=== "First Project"
-
-    ```bash
-    mkdir my-app && cd my-app
-    ob init my-app
-    ob run src/main.tyl
-    ```
-
 ---
 
-<h2 class="orb-section-title">Write less. Ship everything in a single binary.</h2>
+<h2 class="orb-section-title">Write clean TypeLua. Ship a single binary.</h2>
 <p class="orb-section-desc">
-  From an HTTP server with JSX in Lua to a standalone executable with embedded assets — no <code>LUA_PATH</code> configuration or external dependencies required.
+  From paired <code>.tyl</code> + <code>.html</code> views and multi-driver SQL to reactive Islands and standalone executables — everything works out of the box.
 </p>
 
-=== "HTTP + .luax SSR"
+=== "Fullstack Route + .html"
 
     ```lua
-    -- src/server.luax
-    local http = require("ob:http")
+    -- src/apps/posts/routes/index.tyl
+    local Posts = require("../model")
 
-    local function Page(props: { title: string })
+    return {
+        load = function(ctx)
+            local posts = Posts
+                :select("posts.id", "posts.title", "users.name AS author")
+                :join("users", "users.id = posts.author_id")
+                :order_by("posts.id DESC")
+                :all()
+            return { posts = posts }
+        end,
+    }
+    ```
+
+    ```html
+    <!-- src/apps/posts/routes/index.html -->
+    <h1>Latest Posts</h1>
+    @for (post in posts) {
+      <article>
+        <h2><a href="/posts/{{ post.id }}">{{ post.title }}</a></h2>
+        <p>By {{ post.author }}</p>
+      </article>
+    } @empty {
+      <p>No posts published yet.</p>
+    }
+    ```
+
+=== "SQLite, Postgres & MySQL"
+
+    ```lua
+    -- Works identically on SQLite, PostgreSQL, and MySQL via config.toml / DATABASE_URL
+    local db = require("ob:db")
+    local conn = db.default()
+
+    local Users = conn:table("users", {
+        id = db.integer():primary_key():auto_increment(),
+        name = db.text():not_null(),
+        email = db.text():not_null():unique(),
+    })
+
+    conn:create_tables(Users)
+    Users:create({ name = "Ada Lovelace", email = "ada@orbita.dev" })
+    ```
+
+=== "Reactive Islands"
+
+    ```lua
+    -- src/islands/counter.luax (auto-compiled to ES Modules in --watch & build)
+    return function(props: { initial: number? })
+        local state = reactive({ count = props.initial or 0 })
         return (
-            <html>
-                <body>
-                    <h1>{props.title}</h1>
-                    <p>Rendered directly by Orbita.</p>
-                </body>
-            </html>
+            <button onClick={function() state.count += 1 end}>
+                Clicks: {tostring(state.count)}
+            </button>
         )
     end
+    ```
 
-    http.serve({ port = 3000 }, function(req)
-        return <Page title="Orbita Fullstack" />
+=== "Auth & Policies"
+
+    ```lua
+    local auth = require("ob:auth")
+
+    auth.define("edit-post", function(user, post)
+        return user ~= nil and (user.role == "admin" or user.id == post.author_id)
     end)
+
+    local token = auth.jwt_sign({ sub = 42, role = "admin" }, nil, { ttl = 3600 })
+    local payload, err = auth.jwt_verify(token)
     ```
+
+=== "Single-File Binary"
 
     ```bash
-    ob run --allow-net=127.0.0.1:3000 src/server.luax
-    ```
-
-=== "Bundled SQLite"
-
-    ```lua
-    -- src/db.tyl
-    local sqlite = require("ob:sqlite")
-    local json = require("ob:json")
-
-    local db = sqlite.open(":memory:")
-    db:exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
-    db:exec("INSERT INTO users (name) VALUES (?)", { "Ada Lovelace" })
-
-    local rows = db:query("SELECT id, name FROM users")
-    print(json.encode(rows))
-    db:close()
-    ```
-
-    ```bash
-    ob run src/db.tyl
-    ```
-
-=== "Test Runner"
-
-    ```lua
-    -- src/math_test.tyl
-    describe("Typed Math", function()
-        test("adds two numbers", function()
-            local function add(a: number, b: number): number
-                return a + b
-            end
-            expect(add(2, 3)).to_be(5)
-        end)
-    end)
-    ```
-
-    ```bash
-    ob test
-    ```
-
-=== "Single-File Binary + Embed"
-
-    ```lua
-    -- src/app.tyl
-    local embed = require("ob:embed")
-    local html: string = embed.read("assets/index.html")
-    print(html)
-    ```
-
-    ```bash
-    # Compiles runtime + code + assets/** into a single executable
-    ob build src/app.tyl --compile -o dist/my-app
-    ./dist/my-app
-    ```
-
-=== "Compile to JS"
-
-    ```lua
-    -- src/card.luax
-    function Card(props: { title: string })
-        local msg: string = "Card: " .. props.title
-        return <section class="card"><h2>{msg}</h2></section>
-    end
-    ```
-
-    ```bash
-    ob build src/card.luax --target js -o dist/card.js
+    # Compiles runtime + TypeLua + .html templates + public/ into one executable
+    ob build src/main.tyl --compile -o dist/my-app
+    APP_ENV=production PORT=8080 ./dist/my-app
     ```
 
 ---
 
 <h2 class="orb-section-title">Everything you need, built into <code>ob</code></h2>
 <p class="orb-section-desc">
-  The ergonomics of Bun, the security model of Deno, the single-binary distribution of Go, and Gleam-inspired web compilation.
+  Inspired by the clarity of Elixir, the fullstack ergonomics of Laravel and Django, the security of Deno, and the single-binary distribution of Go.
 </p>
 
 <div class="orb-grid">
-  <a class="orb-card" href="runtime/typelua/">
-    <span class="orb-card-tag">Runtime</span>
-    <h3>Lua with Gradual Typing</h3>
-    <p>Embedded Luau VM with fast execution, native standard Lua (<code>.lua</code>) support, and the typed <code>.tyl</code> (TypeLua) extension.</p>
+  <a class="orb-card" href="typelua/">
+    <span class="orb-card-tag">Language</span>
+    <h3>TypeLua (.tyl)</h3>
+    <p>Gradually typed Lua with inline conditionals, string interpolation, <code>ob.class()</code> OOP, and native JIT speed — 100% compatible with <code>.lua</code>.</p>
   </a>
 
-  <a class="orb-card" href="runtime/permissions/">
-    <span class="orb-card-tag">Security</span>
-    <h3>Deno-Style Permissions</h3>
-    <p>Zero system access by default. Grant fine-grained filesystem, network, env, or subprocess permissions with <code>--allow-*</code>.</p>
+  <a class="orb-card" href="fullstack/">
+    <span class="orb-card-tag">Fullstack Web</span>
+    <h3>Router, Templates &amp; Islands</h3>
+    <p>File-based &amp; fluent routing, paired <code>.tyl</code> + <code>.html</code> views, reactive Islands with <code>reactive()</code>/<code>signal()</code>, and automatic Live Reload.</p>
   </a>
 
-  <a class="orb-card" href="stdlib/overview/">
-    <span class="orb-card-tag">Batteries Included</span>
-    <h3>Native ob:* Stdlib</h3>
-    <p>HTTP server/client, bundled SQLite, JSON, FS, SHA-256 crypto, Path, Env, Process, Embed, and HTML SSR — all written in Rust.</p>
+  <a class="orb-card" href="stdlib/db/">
+    <span class="orb-card-tag">Database</span>
+    <h3>SQLite, Postgres &amp; MySQL</h3>
+    <p>Declarative tables, ActiveRecord CRUD, fluent <code>JOIN</code> queries, transactional SQL migrations with <code>rollback</code> and <code>seed</code>.</p>
   </a>
 
-  <a class="orb-card" href="package-manager/packages/">
-    <span class="orb-card-tag">Packages</span>
-    <h3>Decentralized Package Manager</h3>
-    <p>Install directly from GitHub with <code>ob add</code>, content-addressable global cache with hardlinks, and SHA-256 verification via <code>ob.lock</code>.</p>
+  <a class="orb-card" href="stdlib/cache/">
+    <span class="orb-card-tag">Performance</span>
+    <h3>Three-Layer Caching</h3>
+    <p>In-memory compiled templates, HTTP <code>ETag</code>/<code>304</code> + <code>{{ asset() }}</code>, and <code>ob:cache</code> with Memory, SQLite (Solid Cache), and Redis drivers.</p>
+  </a>
+
+  <a class="orb-card" href="stdlib/auth/">
+    <span class="orb-card-tag">Security &amp; Auth</span>
+    <h3>JWT, Argon2id &amp; Policies</h3>
+    <p>Built-in <code>ob:auth</code> (HS256 JWT, signed cookies, Gates), <code>ob g auth</code> scaffolding, CSRF/CORS/Rate Limit, and Deno-style <code>--allow-*</code> permissions.</p>
   </a>
 
   <a class="orb-card" href="tooling/build-compile/">
     <span class="orb-card-tag">Distribution</span>
-    <h3>Single Binary + Embed</h3>
-    <p>Ship self-contained executables with <code>ob build --compile</code> and read bundled assets from memory via <code>ob:embed</code>.</p>
-  </a>
-
-  <a class="orb-card" href="fullstack/luax/">
-    <span class="orb-card-tag">Fullstack Web</span>
-    <h3>.luax (JSX) + JS Target</h3>
-    <p>Write declarative HTML-like components inside Lua for server-side rendering or compile directly to modern JavaScript.</p>
+    <h3>Single Binary + DX Tooling</h3>
+    <p>Ship one executable with <code>ob build --compile</code>, inspect apps with <code>ob console</code> &amp; <code>/__orbita/debug</code>, plus built-in <code>fmt</code>, <code>lint</code>, <code>lsp</code>, and <code>ob tailwind</code>.</p>
   </a>
 </div>

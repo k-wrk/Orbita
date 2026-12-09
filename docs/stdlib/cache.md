@@ -128,3 +128,24 @@ To prevent unbounded RAM growth on high-cardinality routes (such as `/products/:
 local cache = require("ob:cache")
 cache.configure({ max_entries = 50000 })
 ```
+
+---
+
+## Persistent & Distributed Drivers (`sqlite`, `redis`)
+
+Switch `ob:cache` between in-memory, persistent **SQLite** (Rails 8 *Solid Cache* style), and **Redis/Valkey** without changing any application `get`/`set`/`remember` calls:
+
+```lua
+local cache = require("ob:cache")
+
+-- Persistent SQLite cache (survives restarts, WAL mode)
+cache.use("sqlite", { path = "storage/cache.db" })
+
+-- Distributed Redis/Valkey cache (multi-server clusters)
+cache.use("redis", { url = "redis://127.0.0.1/" })
+
+-- Back to in-memory (default)
+cache.use("memory")
+
+print("Active driver:", cache.driver())
+```

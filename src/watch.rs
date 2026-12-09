@@ -31,6 +31,11 @@ pub async fn run_watch(
     let mut snapshot = take_snapshot(project_dir);
 
     loop {
+        if let Ok(n) = crate::js_compiler::compile_project_islands(project_dir)
+            && n > 0
+        {
+            println!("[watch] Compiled {n} island module(s) to public/islands/");
+        }
         WATCH_BOOT_ID.fetch_add(1, Ordering::Relaxed);
         let mut run_fut = std::pin::pin!(execute_once(
             project_dir,

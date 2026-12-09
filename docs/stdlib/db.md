@@ -95,3 +95,32 @@ ob db migrate
 ```
 
 Applied migrations are recorded in `_orbita_migrations` inside your configured database.
+
+---
+
+## PostgreSQL & MySQL Drivers
+
+`ob:db` supports **SQLite**, **PostgreSQL**, and **MySQL** through the exact same API (`db.default()`, `db.connect(url)`, `conn:table(...)`, `:join`, `:transaction`). Switch drivers simply by changing `[database].path` (or `ORBITA_DB` / `DATABASE_URL`):
+
+```toml
+# config.toml
+[database]
+url = "postgres://user:pass@127.0.0.1:5432/orbita"
+# or: url = "mysql://user:pass@127.0.0.1:3306/orbita"
+# or: path = "storage/app.db"
+```
+
+- Placeholders (`?`) are automatically rewritten to `$1, $2, ...` for PostgreSQL.
+- `conn:driver()` returns `"sqlite"`, `"postgres"`, or `"mysql"`.
+- DDL (`create_tables`) adapts automatically (`BIGSERIAL` on Postgres, `BIGINT AUTO_INCREMENT` on MySQL, `INTEGER PRIMARY KEY AUTOINCREMENT` on SQLite).
+
+## Rollback & Seeders (`ob db rollback`, `ob db seed`)
+
+Include `-- +migrate Up` and `-- +migrate Down` sections in your `.sql` migrations to support rollbacks across SQLite, PostgreSQL, and MySQL:
+
+```bash
+ob db migrate              # Apply pending migrations
+ob db rollback             # Roll back the last migration (--steps N for multiple)
+ob db seed                 # Run seeds/seed.tyl (or pass a custom path)
+ob db status               # Inspect applied vs pending migrations
+```

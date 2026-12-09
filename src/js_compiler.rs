@@ -200,6 +200,17 @@ export function mount(componentOrNode, container, props = {}) {
     states: [],
     cursor: 0,
     render() {
+      let focusInfo = null;
+      const ae = document.activeElement;
+      if (ae && container.contains(ae) && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) {
+        focusInfo = {
+          tag: ae.tagName,
+          id: ae.id || "",
+          name: ae.getAttribute("name") || "",
+          start: ae.selectionStart,
+          end: ae.selectionEnd,
+        };
+      }
       ctx.cursor = 0;
       const prev = __ob_rt.active;
       __ob_rt.active = ctx;
@@ -208,6 +219,20 @@ export function mount(componentOrNode, container, props = {}) {
         container.replaceChildren(createDomNode(vnode));
       } finally {
         __ob_rt.active = prev;
+      }
+      if (focusInfo) {
+        const sel = focusInfo.id
+          ? `#${CSS.escape(focusInfo.id)}`
+          : focusInfo.name
+            ? `${focusInfo.tag.toLowerCase()}[name="${focusInfo.name}"]`
+            : focusInfo.tag.toLowerCase();
+        const target = container.querySelector(sel);
+        if (target) {
+          target.focus();
+          if (typeof focusInfo.start === "number" && typeof target.setSelectionRange === "function") {
+            try { target.setSelectionRange(focusInfo.start, focusInfo.end); } catch {}
+          }
+        }
       }
     },
   };
@@ -755,8 +780,32 @@ fn translate_expr(expr: &str) -> String {
             }
         }
 
-        // Operador `#ident` -> `ident.length`
+        // Operador `#(expr)` ou `#ident` -> `(expr).length` / `ident.length`
         if ch == b'#' {
+            if bytes.get(i + 1) == Some(&b'(') {
+                let mut depth = 0isize;
+                let mut end = i + 1;
+                while end < bytes.len() {
+                    if bytes[end] == b'(' {
+                        depth += 1;
+                    } else if bytes[end] == b')' {
+                        depth -= 1;
+                        if depth == 0 {
+                            end += 1;
+                            break;
+                        }
+                    }
+                    end += 1;
+                }
+                if depth == 0 && end > i + 2 {
+                    let inner = &expr[i + 2..end - 1];
+                    out.push('(');
+                    out.push_str(&translate_expr(inner));
+                    out.push_str(").length");
+                    i = end;
+                    continue;
+                }
+            }
             let start = i + 1;
             let mut end = start;
             while end < bytes.len()
@@ -1029,6 +1078,61 @@ fn strip_param_types(params: &str) -> String {
 fn push_indent(out: &mut String, indent: usize) {
     for _ in 0..indent {
         out.push_str("  ");
+    }
+}
+
+/// Automatically scans `src/**/islands/*.{luax,tylx,tyl}` and compiles each file
+/// to `public/islands/<stem>.js`. Returns the number of compiled island files.
+pub fn compile_project_islands(project_dir: &std::path::Path) -> Result<usize> {
+    let src_dir = project_dir.join("src");
+    if !src_dir.is_dir() {
+        return Ok(0);
+    }
+    let mut files = Vec::new();
+    collect_island_files(&src_dir, &mut files);
+    if files.is_empty() {
+        return Ok(0);
+    }
+    let out_dir = project_dir.join("public/islands");
+    std::fs::create_dir_all(&out_dir)?;
+    let mut compiled = 0usize;
+    for path in files {
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let src = std::fs::read_to_string(&path)?;
+        let fname = path.to_string_lossy();
+        let js = compile_to_js(&src, &fname)?;
+        let out_path = out_dir.join(format!("{stem}.js"));
+        let needs_write = std::fs::read_to_string(&out_path)
+            .map(|existing| existing != js)
+            .unwrap_or(true);
+        if needs_write {
+            std::fs::write(&out_path, js)?;
+        }
+        compiled += 1;
+    }
+    Ok(compiled)
+}
+
+fn collect_island_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            collect_island_files(&p, out);
+        } else if p.is_file()
+            && p.parent()
+                .and_then(|d| d.file_name())
+                .and_then(|n| n.to_str())
+                == Some("islands")
+            && let Some(ext) = p.extension().and_then(|e| e.to_str())
+            && matches!(ext, "luax" | "tylx" | "tyl")
+        {
+            out.push(p);
+        }
     }
 }
 

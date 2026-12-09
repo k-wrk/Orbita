@@ -102,14 +102,26 @@ pub enum BuildTarget {
 
 #[derive(Debug, Subcommand)]
 pub enum Commands {
-    /// Initialize a new Orbita project (ob.toml + src/main.tyl, or --web for fullstack template)
+    /// Initialize a new Orbita project (ob.toml + src/main.tyl, --web, --api, or --cli)
     Init {
         /// Project name (defaults to the current directory name)
         name: Option<String>,
 
         /// Scaffold a fullstack web project (ob:router + .tyl/.html/.css apps)
-        #[arg(long)]
+        #[arg(long, conflicts_with_all = ["api", "cli"])]
         web: bool,
+
+        /// Scaffold a JSON REST API project (ob:router + CORS + JWT auth + ob:db, no HTML/public)
+        #[arg(long, conflicts_with_all = ["web", "cli"])]
+        api: bool,
+
+        /// Scaffold a standalone terminal CLI tool (ob:cli + single-file binary build)
+        #[arg(long, conflicts_with_all = ["web", "api"])]
+        cli: bool,
+
+        /// Generate an AGENTS.md guide for AI coding agents (Claude Code, Cursor, Codex, Antigravity)
+        #[arg(long = "agent-init")]
+        agent_init: bool,
     },
 
     /// Generate apps, routes, or components (Rails/Angular-style scaffolding)
@@ -175,6 +187,13 @@ pub enum Commands {
         perms: PermissionFlags,
     },
 
+    /// Start a project-aware interactive console with `db`, `config`, and `cache` preloaded (alias: tinker)
+    #[command(visible_alias = "tinker")]
+    Console {
+        #[command(flatten)]
+        perms: PermissionFlags,
+    },
+
     /// Compile to a single-file executable (--compile) or to JavaScript (--target js)
     Build {
         /// Entry file (.lua, .tyl, .luax, .tylx)
@@ -233,6 +252,38 @@ pub enum Commands {
 
     /// Start the Orbita Language Server (LSP over stdio for VS Code / Zed / Neovim)
     Lsp,
+
+    /// Run custom project commands from src/commands/ (Laravel Artisan style)
+    Cmd {
+        /// Command name (omit to list all commands in src/commands/)
+        name: Option<String>,
+
+        #[command(flatten)]
+        perms: PermissionFlags,
+
+        /// Arguments passed to the custom command
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+
+    /// Print built-in offline Orbita documentation (great for AI agents & terminal workflows)
+    Docs {
+        /// Topic name (e.g. typelua, ob:router, ob:db, ob:cache, ob:auth, ob:cli, templates)
+        topic: Option<String>,
+    },
+
+    /// Search across built-in offline Orbita documentation
+    Search {
+        /// Search query (e.g. jwt, join, reactive, rollback)
+        query: String,
+    },
+
+    /// Run Tailwind CSS v4 standalone CLI (auto-downloaded on demand to ~/.cache/ob/tools/)
+    Tailwind {
+        /// Arguments forwarded directly to the Tailwind standalone CLI (e.g. -i src/app.css -o public/styles.css --watch)
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -257,12 +308,30 @@ pub enum GenerateKind {
         /// Migration name (e.g. add_due_date_to_tasks)
         name: String,
     },
+    /// Generate a complete Auth module (Users model, Argon2id login/register/logout, signed session middleware)
+    Auth,
+    /// Generate a custom project command in src/commands/<name>.tyl (Artisan style)
+    Command {
+        /// Command name (e.g. users:prune or report_daily)
+        name: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
 pub enum DbCommands {
     /// Apply all pending SQL migrations in migrations/
     Migrate,
+    /// Roll back the last N applied migrations using their `-- +migrate Down` SQL
+    Rollback {
+        /// Number of migrations to roll back (default: 1)
+        #[arg(long, default_value_t = 1)]
+        steps: usize,
+    },
+    /// Run a database seed script (default: seeds/seed.tyl or database/seed.tyl)
+    Seed {
+        /// Optional path to a custom seed script
+        path: Option<PathBuf>,
+    },
     /// Show applied and pending migrations
     Status,
 }
