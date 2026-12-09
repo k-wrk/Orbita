@@ -65,46 +65,44 @@ nav = [
             { "AI Agents (llms.txt & ob docs)" = "tooling/agents.md" },
         ]},
     ]},
-    { "Architecture & Cookbook" = [
-        { "Production Guides" = [
+    { "Guides" = [
+        { "Core Concepts" = [
+            { "Overview & Project Structure" = "fullstack/index.md" },
+            { "Request Lifecycle" = "fullstack/lifecycle.md" },
+            { "Validation, Forms & Uploads" = "fullstack/validation.md" },
+            { "Security & CSRF" = "fullstack/security.md" },
             { "Modular Monolith & Layers" = "guides/modular-architecture.md" },
-            { "Auth, Sessions, API Keys & RBAC" = "guides/auth-and-rbac.md" },
-            { "Multi-Core Scaling & Tuning" = "guides/scaling-and-performance.md" },
-            { "Production Ops, Docker & Backups" = "guides/production-operations.md" },
         ]},
-        { "Tutorials & Deep Dives" = [
-            { "Tutorial: REST API (--api)" = "guides/rest-api-tutorial.md" },
-            { "Tutorial: Terminal CLI (--cli)" = "guides/cli-tutorial.md" },
+        { "Tutorials" = [
+            { "Web App — Part 1: Project & Routing" = "fullstack/tutorial-part-1.md" },
+            { "Web App — Part 2: Database & Models" = "fullstack/tutorial-part-2.md" },
+            { "Web App — Part 3: Views & Components" = "fullstack/tutorial-part-3.md" },
+            { "Web App — Part 4: Forms, Auth & Cache" = "fullstack/tutorial-part-4.md" },
+            { "Web App — Part 5: Islands, Tests & Deploy" = "fullstack/tutorial-part-5.md" },
+            { "REST API Tutorial (--api)" = "guides/rest-api-tutorial.md" },
+            { "Terminal CLI Tutorial (--cli)" = "guides/cli-tutorial.md" },
             { "Testing Deep Dive" = "guides/testing-guide.md" },
+        ]},
+        { "Web Reference" = [
+            { "Router (ob:router)" = "fullstack/meta-framework.md" },
+            { "HTML Templates (.html)" = "fullstack/templates.md" },
+            { "JS Compiler (--target js)" = "fullstack/js-target.md" },
         ]},
         { "Cookbook Recipes" = [
             { "Versioned REST API & Pagination" = "cookbook/rest-api.md" },
             { "Secure File Uploads" = "cookbook/file-uploads.md" },
             { "Webhooks & Resilient Retries" = "cookbook/webhooks-and-retries.md" },
+            { "Auth, Sessions, API Keys & RBAC" = "guides/auth-and-rbac.md" },
+            { "Multi-Core Scaling & Tuning" = "guides/scaling-and-performance.md" },
             { "Integration Testing (ob test)" = "cookbook/testing-complex-apps.md" },
         ]},
-    ]},
-    { "Fullstack Web" = [
-        { "Overview & Project Structure" = "fullstack/index.md" },
-        { "Core Concepts" = [
-            { "Request Lifecycle" = "fullstack/lifecycle.md" },
-            { "Validation, Forms & Uploads" = "fullstack/validation.md" },
-            { "Security Deep Dive" = "fullstack/security.md" },
-        ]},
-        { "Tutorial: Mini Blog" = [
-            { "Part 1: Project & Routing" = "fullstack/tutorial-part-1.md" },
-            { "Part 2: Database & Models" = "fullstack/tutorial-part-2.md" },
-            { "Part 3: Views, Templates & Components" = "fullstack/tutorial-part-3.md" },
-            { "Part 4: Forms, Auth & Caching" = "fullstack/tutorial-part-4.md" },
-            { "Part 5: Islands, Tests & Deploy" = "fullstack/tutorial-part-5.md" },
-        ]},
         { "Deployment" = [
-            { "Deploy with Nginx" = "fullstack/deploy-nginx.md" },
-        ]},
-        { "Reference" = [
-            { "Router (ob:router)" = "fullstack/meta-framework.md" },
-            { "HTML Templates (.html)" = "fullstack/templates.md" },
-            { "JS Compiler (--target js)" = "fullstack/js-target.md" },
+            { "Deploy with Konvey (SSH + Zero-Downtime)" = "fullstack/deploy-konvey.md" },
+            { "Deploy with Docker & Compose" = "fullstack/deploy-docker.md" },
+            { "Deploy with Nginx & systemd" = "fullstack/deploy-nginx.md" },
+            { "Deploy on Fly.io & Railway" = "fullstack/deploy-cloud.md" },
+            { "Deploy on Kubernetes" = "fullstack/deploy-kubernetes.md" },
+            { "Production Ops & Backups" = "guides/production-operations.md" },
         ]},
     ]},
     { "Blog" = [
