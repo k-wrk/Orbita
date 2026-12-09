@@ -1,65 +1,61 @@
 <div align="center">
-  <img src="docs/assets/logo.svg" alt="Orbita logo" width="88" height="88" />
-  <h1>Orbita (<code>ob</code>)</h1>
+  <img src="docs/assets/logo.svg" alt="Orbita logo" width="96" height="96" />
+  <h1>Orbita</h1>
   <p>
-    <strong>The fast, secure, all-in-one runtime, package manager, and compiler for Lua.</strong>
+    <strong>The fast, batteries-included platform for TypeLua (<code>.tyl</code>).</strong>
   </p>
   <p>
-    <em>Luau VM + Rust + Tokio • Gradual Typing (<code>.tyl</code>) • Deno-Style Permissions • Bundled SQLite • Single-File Binaries • <code>.luax</code> SSR &amp; JS Target</em>
+    <em>Modern Lua with Optional Static Typing • Fullstack Web (<code>--web</code>) • REST APIs (<code>--api</code>) • Terminal CLIs (<code>--cli</code>) • Single-File Binaries</em>
   </p>
 
   <p>
-    <a href="https://k-wrk.github.io/Orbita/"><img src="https://img.shields.io/badge/docs-k--wrk.github.io%2FOrbita-6366f1?style=flat-square" alt="Documentation" /></a>
-    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.3.0"><img src="https://img.shields.io/badge/version-v0.3.0-f59e0b?style=flat-square" alt="Version v0.3.0" /></a>
+    <a href="https://k-wrk.github.io/Orbita/"><img src="https://img.shields.io/badge/docs-k--wrk.github.io%2FOrbita-1d4ed8?style=flat-square" alt="Documentation" /></a>
+    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/version-v0.5.0-f59e0b?style=flat-square" alt="Version v0.5.0" /></a>
+    <a href="https://github.com/k-wrk/Orbita/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/ci.yml?label=ci&style=flat-square" alt="CI Workflow" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/docs.yml?label=docs&style=flat-square" alt="Docs Workflow" /></a>
-    <img src="https://img.shields.io/badge/rust-2024%20edition-dea584?style=flat-square" alt="Rust 2024" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache-2.0 License" /></a>
   </p>
 
   <p>
     <a href="https://k-wrk.github.io/Orbita/">Documentation</a> •
-    <a href="https://k-wrk.github.io/Orbita/getting-started/quickstart/">Quickstart</a> •
+    <a href="https://k-wrk.github.io/Orbita/typelua/">Learn TypeLua</a> •
+    <a href="https://k-wrk.github.io/Orbita/fullstack/">Fullstack Guide</a> •
     <a href="https://k-wrk.github.io/Orbita/stdlib/overview/"><code>ob:*</code> Stdlib</a> •
-    <a href="https://k-wrk.github.io/Orbita/fullstack/luax/">Fullstack <code>.luax</code></a> •
-    <a href="https://k-wrk.github.io/Orbita/tooling/build-compile/">Single-File Binary</a>
+    <a href="https://k-wrk.github.io/Orbita/llms.txt"><code>llms.txt</code></a>
   </p>
 </div>
 
 ---
 
-## Why Orbita?
+## What is Orbita?
 
-Lua is tiny, fast, and joyful to write — but building real-world apps usually means wrestling with `LUA_PATH`, C rock compilers, missing standard libraries, and ad-hoc deployment scripts.
+**TypeLua (`.tyl`)** is modern Lua with optional static typing — 100% Lua-compatible with zero build step. **Orbita (`ob`)** pairs TypeLua with a native Rust/Tokio runtime and a complete fullstack platform inspired by **Elixir**, **Laravel**, **Django**, **Deno**, and **Go**:
 
-**Orbita (`ob`)** brings the ergonomics of **Bun**, the security model of **Deno**, the single-binary distribution of **Go**, and **Gleam**-inspired web compilation into a single Rust executable for Lua:
-
-- **Embedded Luau VM + TypeLua (`.tyl`)** — Run standard `.lua` and gradually typed `.tyl` files at native speed with zero external runtime dependencies.
-- **Secure by Default (`--allow-*`)** — Zero filesystem, network, environment, or subprocess access unless explicitly granted via fine-grained Deno-style flags.
-- **Batteries-Included `ob:*` Stdlib** — HTTP server & client, **bundled SQLite**, JSON, FS, Path, Env, Process, SHA-256 Crypto, Embed, and HTML SSR — all implemented in Rust.
-- **Decentralized Package Manager** — Install directly from GitHub (`owner/repo@version`) with HTTP tarball streaming, a global content-addressable cache using hardlinks, and deterministic SHA-256 verification via `ob.lock`.
-- **Single-File Executables + Embedded Assets** — Compile your runtime, Lua code, and static files (`[embed]`) into one self-contained binary with `ob build --compile`.
-- **Fullstack Web (`.luax` + JS Target)** — Write JSX-like declarative components inside Lua for server-side rendering or transpile directly to modern JavaScript (`--target js`).
-- **Built-in Developer Experience** — Integrated test runner (`ob test`), interactive REPL (`ob repl`), inline evaluation (`ob eval`), and hot-reload watch mode (`--watch`).
+- **Three Project Scaffolds** — `ob init --web` (Fullstack SSR + Islands), `ob init --api` (JSON REST API with CORS, Rate Limit & JWT), and `ob init --cli` (standalone terminal tools).
+- **Clean `.tyl` + `.html` Views & Reactive Islands** — Angular/Vue-style `.html` templates (`@if`, `@for ... @empty`, `:attr`, `<slot />`, `{{ asset() }}`) plus client-side Islands using `reactive()` / `signal()` auto-compiled to ES Modules (zero Node.js).
+- **Multi-Database `ob:db` + Migrations** — Unified API for **SQLite** (bundled WAL pool), **PostgreSQL** (pooled), and **MySQL**, with ActiveRecord shortcuts, `JOIN` DSL, `ob db migrate`, `ob db rollback`, and `ob db seed`.
+- **Three-Layer Caching (`ob:cache`)** — Automatic compiled template cache, HTTP `ETag` / `304` / `{{ asset(...) }}`, and pluggable **Memory**, **SQLite (Solid Cache)**, and **Redis/Valkey** drivers.
+- **Auth, Security & Batteries Included** — `ob:auth` (HS256 JWT, signed cookies, Policies/Gates, `ob g auth`), Argon2id passwords, CSRF/CORS/Rate Limit, Durable Workflows, Queues/Cron, Storage (Local + S3/R2), Mail, WebSockets/SSE, Broadcast, and `ob:i18n`.
+- **Terminal CLIs & Custom Commands** — `ob:cli` subcommand parser + Charm/SymfonyStyle UI (`box`, `table`, `progress`, `ask`, `confirm`, `choose`) and Laravel Artisan-style `ob cmd <name>`.
+- **Path Aliases & Zero-Friction DX** — Built-in `@src/` alias + custom `[paths]` in `ob.toml`, `ob console` (`tinker`), `/__orbita/debug` Dev Profiler, `ob tailwind`, `ob fmt`, `ob lint`, `ob lsp`, and **AI Agent tooling** (`ob init --agent-init`, `ob docs`, `ob search`, `llms.txt`).
+- **Single-File Executables** — Bundle runtime, TypeLua code, `.html` templates, and `public/` assets into one standalone binary with `ob build --compile`.
 
 ---
 
 ## Installation
 
-> **Prerequisite:** Rust / Cargo with **Edition 2024** support (Rust 1.85+). Works on macOS, Linux, and Windows.
+### macOS & Linux (1-line installer)
 
-### Install via Cargo (Git)
+```bash
+curl -fsSL https://k-wrk.github.io/Orbita/install.sh | sh
+ob --version
+```
+
+### Via Cargo (macOS, Linux & Windows — Rust 1.85+)
 
 ```bash
 cargo install --git https://github.com/k-wrk/Orbita.git
 ob --version
-```
-
-### Build from Source
-
-```bash
-git clone https://github.com/k-wrk/Orbita.git
-cd Orbita
-cargo install --path .
 ```
 
 ---
@@ -67,219 +63,86 @@ cargo install --path .
 ## Quickstart
 
 ```bash
-mkdir my-app && cd my-app
-ob init my-app
-ob run src/main.tyl
-```
+# 1. Fullstack Web App (SSR .html + Reactive Islands + Auth)
+ob init my-app --web && cd my-app
+ob g auth
+ob run dev
 
-`ob init` scaffolds `ob.toml`, `src/main.tyl`, and adds `.ob/` to `.gitignore`.
+# 2. JSON REST API (CORS + Rate Limit + JWT + ob:db)
+ob init my-api --api && cd my-api
+ob run dev
+
+# 3. Standalone Terminal CLI (ob:cli + single binary)
+ob init my-tool --cli && cd my-tool
+ob run --allow-read=. src/main.tyl -- greet --name Orbita
+ob run build && ./dist/my-tool greet --shout
+```
 
 ---
 
-## Code Examples
+## Code Glimpse
 
-### HTTP Server with `.luax` SSR
-
-Write HTML-like components directly inside Lua and serve them with `ob:http`:
+### Fullstack Route with `ob:cache`, `ob:db` & `@src/` Alias
 
 ```lua
--- src/server.luax
-local http = require("ob:http")
+-- src/apps/posts/routes/posts/[id].tyl
+local cache = require("ob:cache")
+local Posts = require("@src/apps/posts/model")
 
-local function Page(props: { title: string })
-    return (
-        <html>
-            <body>
-                <h1>{props.title}</h1>
-                <p>Rendered directly in Orbita's Luau VM.</p>
-            </body>
-        </html>
-    )
-end
-
-http.serve({ port = 3000 }, function(req)
-    return <Page title="Orbita Fullstack" />
-end)
-```
-
-```bash
-ob run --allow-net=127.0.0.1:3000 src/server.luax
-```
-
-### Bundled SQLite & JSON
-
-SQLite is compiled directly into the `ob` binary — zero system libraries required:
-
-```lua
--- src/db.tyl
-local sqlite = require("ob:sqlite")
-local json = require("ob:json")
-
-local db = sqlite.open(":memory:")
-db:exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
-db:exec("INSERT INTO users (name) VALUES (?)", { "Ada Lovelace" })
-
-local rows = db:query("SELECT id, name FROM users")
-print(json.encode_pretty(rows))
-db:close()
-```
-
-```bash
-ob run src/db.tyl
-```
-
-### Built-in Test Runner
-
-```lua
--- src/math_test.tyl
-describe("Typed Math", function()
-    test("adds two numbers", function()
-        local function add(a: number, b: number): number
-            return a + b
+return {
+    load = function(ctx)
+        local id: string = ctx.params.id
+        local post = cache.remember("post:" .. id, 300, function()
+            return Posts:find(id)
+        end)
+        if not post then
+            return ctx:not_found()
         end
-        expect(add(2, 3)).to_be(5)
-    end)
+        return { post = post }
+    end,
+}
+```
+
+### Terminal CLI with `ob:cli`
+
+```lua
+local cli = require("ob:cli")
+local app = cli.new("ops", "1.0.0", "Deployment CLI")
+
+app:command("status", "Check environment health", {
+    { name = "env", flag = "--env", type = "string", default = "production" },
+}, function(args, io)
+    io.title("System Status")
+    io.table({ "Service", "Env", "State" }, {
+        { "API", args.env, "HEALTHY" },
+        { "DB", args.env, "CONNECTED" },
+    })
+    io.success("Ready to ship!")
 end)
-```
 
-```bash
-ob test
-```
-
-### Single-File Binary + Embedded Assets
-
-```lua
--- src/app.tyl
-local embed = require("ob:embed")
-local html: string = embed.read("assets/index.html")
-print(html)
-```
-
-```bash
-# Bundle runtime + code + assets/** into a single standalone executable
-ob build src/app.tyl --compile --embed "assets/**" -o dist/my-app
-./dist/my-app
-```
-
-### Compile Lua / `.luax` to JavaScript
-
-```lua
--- src/card.luax
-function Card(props: { title: string })
-    local msg: string = "Card: " .. props.title
-    return <section class="card"><h2>{msg}</h2></section>
-end
-```
-
-```bash
-ob build src/card.luax --target js -o dist/card.js
+app:run()
 ```
 
 ---
 
-## CLI Reference
+## CLI Cheat Sheet
 
 | Command | Description |
 | :--- | :--- |
-| `ob init [name] [--web]` | Initialize a new project (`--web` scaffolds a fullstack web app). |
-| `ob g <app\|route\|component\|migration> <target>` | Generate modular apps, paired `.tyl`/`.html` routes, components, or SQL migrations. |
-| `ob db <migrate\|status>` | Apply pending SQL migrations in `migrations/` or inspect status. |
-| `ob run <file\|script> [--watch] [perms]` | Run a `.lua`, `.tyl`, or `.luax` file in the Luau runtime (with browser Live Reload in `--watch`). |
-| `ob eval <code> [perms]` | Evaluate a Lua / TypeLua snippet directly. |
-| `ob repl [perms]` | Start the interactive Luau / TypeLua REPL. |
-| `ob test [path] [perms]` | Discover and run `*_test.{lua,tyl}` and `*.test.{lua,tyl}` suites. |
-| `ob build <entry> --compile [-o out]` | Compile runtime, code, and embedded assets into a single executable. |
-| `ob build <entry> --target js [-o out]` | Compile `.lua`, `.tyl`, or `.luax` to modern JavaScript. |
-| `ob add [alias=]owner/repo@ref` | Add a GitHub dependency to `ob.toml` and sync immediately. |
-| `ob remove <alias>` | Remove a dependency from `ob.toml`, `ob.lock`, and `.ob/packages/`. |
-| `ob sync` | Sync dependencies from `ob.toml` / `ob.lock` using the global hardlink cache. |
-| `ob tree` | Display the dependency tree, sync status, and SHA-256 hashes. |
-| `ob cache clean [--dry-run]` | Clean the global content-addressable package cache. |
-
----
-
-## Built-in Standard Library (`ob:*`)
-
-Import native Rust modules with `require("ob:<module>")`:
-
-| Module | Description | Permission |
-| :--- | :--- | :--- |
-| [`ob:http`](https://k-wrk.github.io/Orbita/stdlib/http/) | Hyper HTTP/1.1 & HTTP/2 server (Keep-Alive, Gzip, graceful shutdown) and client (`fetch`) | `--allow-net` |
-| [`ob:router`](https://k-wrk.github.io/Orbita/fullstack/meta-framework/) | File-based router, apps, `.tyl`/`.html`/`.css` pairing, validation, cookies, flash, multipart, CSRF, CORS, rate limit | None |
-| [`ob:db`](https://k-wrk.github.io/Orbita/stdlib/db/) | Declarative Table schema, fluent SQL DSL (`:join`, `:where`), ActiveRecord/Django shortcuts, transactions | `--allow-read` + `--allow-write` (disk) |
-| [`ob:config`](https://k-wrk.github.io/Orbita/stdlib/db/) | 12-Factor runtime config (`ENV` > `config.toml` > defaults) | None |
-| [`ob:fs`](https://k-wrk.github.io/Orbita/stdlib/fs-and-env/) | Read, write, list, and inspect files & directories | `--allow-read` / `--allow-write` |
-| [`ob:path`](https://k-wrk.github.io/Orbita/stdlib/fs-and-env/) | Cross-platform path helpers (`join`, `dirname`, `basename`, `ext`) | None |
-| [`ob:env`](https://k-wrk.github.io/Orbita/stdlib/fs-and-env/) | Environment variables and `cwd` | `--allow-env` / `--allow-read` |
-| [`ob:process`](https://k-wrk.github.io/Orbita/stdlib/fs-and-env/) | CLI args, subprocess `exec`, and `exit` | `--allow-run` (`exec`) |
-| [`ob:sqlite`](https://k-wrk.github.io/Orbita/stdlib/data/) | Bundled SQLite database | `--allow-read` + `--allow-write` (disk) |
-| [`ob:json`](https://k-wrk.github.io/Orbita/stdlib/data/) | Fast JSON encoding & decoding (`serde_json`) | None |
-| [`ob:crypto`](https://k-wrk.github.io/Orbita/stdlib/data/) | SHA-256 hashing and hex encoding | None |
-| [`ob:embed`](https://k-wrk.github.io/Orbita/stdlib/embed-and-html/) | Read embedded assets from compiled binaries | None |
-| [`ob:html`](https://k-wrk.github.io/Orbita/stdlib/embed-and-html/) | `.luax` SSR engine (`jsx`, `render`, `escape`) | None |
-
----
-
-## Security Permissions
-
-Scripts run sandboxed by default. Grant only what your app needs:
-
-```bash
-ob run --allow-net=api.github.com --allow-read=./data src/app.tyl
-```
-
-Available flags: `--allow-read[=PATHS]`, `--allow-write[=PATHS]`, `--allow-net[=HOSTS]`, `--allow-env[=VARS]`, `--allow-run[=CMDS]`, or `-A` / `--allow-all`.
-
----
-
-## Decentralized Package Manager
-
-No central registry required. Declare dependencies directly from GitHub in `ob.toml`:
-
-```toml
-[package]
-name = "my-app"
-version = "0.1.0"
-entry = "src/main.tyl"
-
-[dependencies]
-utils = "owner/lua-utils@v1.2.0"
-
-[scripts]
-dev = "ob run src/main.tyl --watch"
-
-[embed]
-include = ["assets/**"]
-```
-
-- Downloads tarballs via HTTP streaming (no `git clone` required; supports `GITHUB_TOKEN` for private repos).
-- Verifies deterministic **SHA-256** hashes frozen in `ob.lock`.
-- Stores packages once in `~/.cache/ob/` (override with `OB_CACHE_DIR`) and links them into `.ob/packages/` via hardlinks.
-
----
-
-## Documentation
-
-Full guides, API references, and examples are available at:
-
-👉 **[https://k-wrk.github.io/Orbita/](https://k-wrk.github.io/Orbita/)**
-
----
-
-## Contributing & Development
-
-Contributions, issues, and feature requests are welcome!
-
-```bash
-# Run the test suite
-cargo test
-
-# Preview the documentation site locally (requires zensical)
-zensical serve
-```
+| `ob init [name] [--web \| --api \| --cli \| --agent-init]` | Scaffold a project or generate `AGENTS.md` |
+| `ob g app\|route\|component\|migration\|auth\|command` | Rails/Laravel-style code generators |
+| `ob run [--watch] <file\|script>` | Run TypeLua/Lua with optional Live Reload |
+| `ob db migrate \| rollback \| seed \| status` | SQL migrations & seeds (SQLite, Postgres, MySQL) |
+| `ob cmd [name] [args...]` | Run custom project commands from `src/commands/` |
+| `ob console` (`ob tinker`) | Project-aware interactive REPL |
+| `ob test [path]` | Run `*_test.tyl` / `*_test.lua` test suites |
+| `ob build <entry> --compile [-o dist/app]` | Compile into a single standalone executable |
+| `ob docs [topic]` / `ob search <query>` | Built-in offline documentation reference |
+| `ob tailwind [args...]` | Zero-Node standalone Tailwind CSS v4 CLI |
+| `ob fmt` / `ob lint` / `ob lsp` | Formatter, linter, and Language Server |
 
 ---
 
 ## License
 
-Licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) for details.
+Apache-2.0 — see [LICENSE](LICENSE).

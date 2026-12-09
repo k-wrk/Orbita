@@ -1,36 +1,33 @@
 # Installation
 
-**Orbita (`ob`)** ships as a single Rust binary with zero external runtime dependencies — both the Luau VM and SQLite are compiled right in.
+Install **Orbita (`ob`)** in seconds on macOS, Linux, or Windows.
 
-## Prerequisites
+## 1. Quick Installer (macOS & Linux — Recommended)
 
-- **Rust / Cargo** (2024 edition, Rust 1.85+) when installing via `cargo install`.
-- **macOS, Linux, or Windows**.
-
-## Quick Install (Precompiled Binary — Recommended)
-
-Install the latest precompiled binary on **macOS** or **Linux** in seconds (no Rust toolchain required):
+Downloads the precompiled binary for your platform into `~/.local/bin/ob` (no Rust toolchain required):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/k-wrk/Orbita/main/install.sh | sh
+curl -fsSL https://k-wrk.github.io/Orbita/install.sh | sh
+ob --version
 ```
 
-You can pin a specific release version or install directory:
+You can pin a specific version or install directory:
 
 ```bash
-ORBITA_VERSION=v0.3.0 ORBITA_INSTALL_DIR=/usr/local/bin \
-  curl -fsSL https://raw.githubusercontent.com/k-wrk/Orbita/main/install.sh | sh
+ORBITA_VERSION=v0.5.0 ORBITA_INSTALL_DIR=/usr/local/bin \
+  curl -fsSL https://k-wrk.github.io/Orbita/install.sh | sh
 ```
 
-Windows binaries (`ob-windows-x86_64.zip`) and SHA-256 checksums are available on the [GitHub Releases](https://github.com/k-wrk/Orbita/releases) page.
+## 2. Install via Cargo (macOS, Linux & Windows)
 
-## Install via Cargo (Git)
+Requires Rust 1.85+ (Edition 2024):
 
 ```bash
 cargo install --git https://github.com/k-wrk/Orbita.git
+ob --version
 ```
 
-## Build from Source
+## 3. Build from Source
 
 ```bash
 git clone https://github.com/k-wrk/Orbita.git
@@ -38,16 +35,6 @@ cd Orbita
 cargo install --path .
 ```
 
-## Verify Installation
+## 4. Editor Support (VS Code / Antigravity)
 
-```bash
-ob --version
-ob --help
-```
-
-## Optional Environment Variables
-
-| Variable | Description |
-| :--- | :--- |
-| `OB_CACHE_DIR` | Overrides the default global package cache directory (`~/.cache/ob`). |
-| `GITHUB_TOKEN` | Personal access token used to fetch private GitHub repositories via `ob add` / `ob sync`. |
+Install the official **`orbita-lang`** extension from Open VSX (`k-wrk.orbita-lang`) for TypeLua (`.tyl`), `.luax`, and `.html` directive syntax highlighting, `ob.toml` schema validation, snippets, and live **`ob lsp`** integration.
