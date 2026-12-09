@@ -87,3 +87,39 @@ print(i18n.t("errors.required", { field = "email" }))   -- O campo email é obri
 i18n.load("en", { welcome = "Hello, :name!" })
 print(i18n.t("welcome", { name = "Ada" }, "en"))        -- Hello, Ada!
 ```
+
+---
+
+## Session Cookies vs Bearer JWTs: When to Use Which?
+
+| Scenario | Recommended Strategy |
+| :--- | :--- |
+| **Fullstack Web App (`--web`)** | **Signed `HttpOnly` session cookies** (`auth.sign_value(sid)` + `ob:cache` or DB sessions) + `router.csrf()`. Immune to XSS token theft via `localStorage`. |
+| **JSON REST API / Mobile (`--api`)** | **HS256 Bearer JWT** (`auth.jwt_sign` / `auth.jwt_verify`) with short `ttl` (e.g. `3600`s) and `Authorization: Bearer <token>` middleware. |
+
+### Production Secret Enforcement
+
+When `APP_ENV=production` is set, `ob:auth` **requires** `APP_SECRET` to be present in the environment and refuses to fall back to the development secret. Generate a 64-character hex secret with:
+
+```bash
+ob eval 'print(require("ob:crypto").random_hex(32))'
+```
+
+### Structuring RBAC Policies Cleanly
+
+Keep authorization rules in a dedicated `src/apps/<domain>/policy.tyl` (or `middleware.tyl`) loaded at startup:
+
+```lua
+local auth = require("ob:auth")
+
+auth.define("manage-issue", function(user, issue)
+    return user ~= nil and (user.role == "admin" or user.id == issue.author_id)
+end)
+
+-- In a route handler:
+if not auth.can(ctx.user, "manage-issue", issue) then
+    return ctx:json({ error = "Forbidden" }, 403)
+end
+```
+
+**See also:** [Security Deep Dive](../fullstack/security.md) · [REST API Tutorial](../guides/rest-api-tutorial.md)

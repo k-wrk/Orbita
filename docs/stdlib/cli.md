@@ -93,3 +93,15 @@ Available on the `io` object passed to command handlers **and** directly on `cli
 | `io.ask(prompt, default?)` | Interactive text prompt |
 | `io.confirm(prompt, default?)` | Interactive `[y/N]` or `[Y/n]` confirmation |
 | `io.choose(prompt, options)` | Numbered selection menu |
+
+---
+
+## Designing Production CLI Tools with `ob:cli`
+
+When building a standalone CLI (`ob init my-tool --cli`), follow these conventions so your binary feels like a native Go/Rust tool:
+
+1. **Separate command handlers into `src/commands/`**: Keep `src/main.tyl` as a clean manifest of subcommands and flags, importing handlers via `@src/commands/<name>`.
+2. **Make commands testable**: Return a value (or structured table) from your command handlers so `ob test` can invoke `app:run({ "hash", "--file=ob.toml" })` directly and assert the result without scraping stdout.
+3. **Bake minimal permissions into the binary**: Pass `--allow-read=.` / `--allow-net=...` to `ob build --compile` so end users simply run `./my-tool` without passing permission flags.
+
+**See also:** [Tutorial: Build a Standalone CLI](../guides/cli-tutorial.md) · [Single-File Binary & Embed](../tooling/build-compile.md)

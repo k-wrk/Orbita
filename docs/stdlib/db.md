@@ -124,3 +124,21 @@ ob db rollback             # Roll back the last migration (--steps N for multipl
 ob db seed                 # Run seeds/seed.tyl (or pass a custom path)
 ob db status               # Inspect applied vs pending migrations
 ```
+
+---
+
+## Connection Pooling & Concurrency
+
+Orbita optimizes database concurrency automatically per driver so you rarely need manual pool tuning:
+
+- **SQLite (WAL Reader Pool)**: Disk-backed SQLite databases automatically enable `PRAGMA journal_mode = WAL`, `synchronous = NORMAL`, `busy_timeout = 5000`, and open a **4-connection read-only pool** alongside the primary writer connection. Read queries (`SELECT`) are distributed round-robin across readers while writes and transactions serialize cleanly on the writer.
+- **PostgreSQL**: `db.connect("postgres://...")` opens a **4-connection round-robin pool** automatically, pinning slot 0 for the duration of any `conn:transaction(...)`.
+- **MySQL**: Backed by `mysql::Pool` with dedicated transaction connections when inside `conn:transaction(...)`.
+
+## Best Practices & Gotchas
+
+- **Use `conn:transaction(fn)` for multi-step writes**: Any `error(...)` thrown inside `fn` automatically executes `ROLLBACK` across SQLite, PostgreSQL, and MySQL.
+- **Isolated tests with `:memory:`**: Pass `ORBITA_DB=:memory:` when running `ob test` so every test suite executes in milliseconds against a clean in-memory database without touching `storage/app.db`.
+- **Query builder syntax**: Pass column lists as a table (`Posts:select({ "posts.*", "users.name as author" })`), join with 3 arguments (`:join("users", "users.id", "posts.author_id")`), and sort with 2 arguments (`:order_by("id", "DESC")`).
+
+**See also:** [Validation & Forms](../fullstack/validation.md) · [Three-Layer Caching](cache.md)

@@ -72,6 +72,11 @@ nav = [
             { "Multi-Core Scaling & Tuning" = "guides/scaling-and-performance.md" },
             { "Production Ops, Docker & Backups" = "guides/production-operations.md" },
         ]},
+        { "Tutorials & Deep Dives" = [
+            { "Tutorial: REST API (--api)" = "guides/rest-api-tutorial.md" },
+            { "Tutorial: Terminal CLI (--cli)" = "guides/cli-tutorial.md" },
+            { "Testing Deep Dive" = "guides/testing-guide.md" },
+        ]},
         { "Cookbook Recipes" = [
             { "Versioned REST API & Pagination" = "cookbook/rest-api.md" },
             { "Secure File Uploads" = "cookbook/file-uploads.md" },
@@ -81,6 +86,11 @@ nav = [
     ]},
     { "Fullstack Web" = [
         { "Overview & Project Structure" = "fullstack/index.md" },
+        { "Core Concepts" = [
+            { "Request Lifecycle" = "fullstack/lifecycle.md" },
+            { "Validation, Forms & Uploads" = "fullstack/validation.md" },
+            { "Security Deep Dive" = "fullstack/security.md" },
+        ]},
         { "Tutorial: Mini Blog" = [
             { "Part 1: Project & Routing" = "fullstack/tutorial-part-1.md" },
             { "Part 2: Database & Models" = "fullstack/tutorial-part-2.md" },

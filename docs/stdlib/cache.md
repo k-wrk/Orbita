@@ -149,3 +149,30 @@ cache.use("memory")
 
 print("Active driver:", cache.driver())
 ```
+
+---
+
+## Choosing a Cache Driver & Invalidation Patterns
+
+| Driver | Best For | Persists Across Restarts? | Shared Across Servers? |
+| :--- | :--- | :---: | :---: |
+| `"memory"` *(default)* | Single-server apps, ultra-low latency (µs), hot data | No | No |
+| `"sqlite"` *(Solid Cache)* | Single VPS with large datasets or persistent sessions | Yes | No |
+| `"redis"` / `"valkey"` | Multi-server clusters behind a load balancer | Yes | Yes |
+
+### Surgical vs Namespace Invalidation
+
+When mutating a record (for example, publishing or editing a post), combine **single-key invalidation** with **prefix invalidation** for paginated lists:
+
+```lua
+-- After updating post #42:
+cache.delete("post:42")           -- clears detail page cache immediately
+cache.delete_prefix("posts:list:") -- clears all paginated/filtered list caches
+```
+
+### Working with CDNs & Nginx
+
+- For **static assets** (`{{ asset('styles.css') }}`), Orbita emits `Cache-Control: public, max-age=31536000, immutable` — Cloudflare, Fastly, and Nginx cache them safely forever because the `?v=<hash8>` changes on every file edit.
+- For **personalized HTML pages** (logged-in users), keep responses private and rely on **Layer 1** (compiled template cache) + **Layer 3** (`ob:cache` for DB queries).
+
+**See also:** [Deploy with Nginx](../fullstack/deploy-nginx.md) · [Request Lifecycle](../fullstack/lifecycle.md)

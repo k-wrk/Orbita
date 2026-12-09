@@ -19,7 +19,13 @@
 
 ## Fullstack Web & Deployment
 - [Overview & Project Structure](https://k-wrk.github.io/Orbita/fullstack/)
+- [Request Lifecycle](https://k-wrk.github.io/Orbita/fullstack/lifecycle/)
+- [Validation, Forms & Uploads](https://k-wrk.github.io/Orbita/fullstack/validation/)
+- [Security Deep Dive](https://k-wrk.github.io/Orbita/fullstack/security/)
 - [Tutorial: Mini Blog (Parts 1-5)](https://k-wrk.github.io/Orbita/fullstack/tutorial-part-1/)
+- [Tutorial: REST API (--api)](https://k-wrk.github.io/Orbita/guides/rest-api-tutorial/)
+- [Tutorial: Terminal CLI (--cli)](https://k-wrk.github.io/Orbita/guides/cli-tutorial/)
+- [Testing Deep Dive](https://k-wrk.github.io/Orbita/guides/testing-guide/)
 - [Router Reference (ob:router)](https://k-wrk.github.io/Orbita/fullstack/meta-framework/)
 - [HTML Templates (.html)](https://k-wrk.github.io/Orbita/fullstack/templates/)
 - [Reactive Islands (--target js)](https://k-wrk.github.io/Orbita/fullstack/js-target/)
