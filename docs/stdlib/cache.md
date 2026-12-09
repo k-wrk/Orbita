@@ -1,178 +1,181 @@
-# Caching (`ob:cache` & HTTP/Template Caching)
+# Caching (`ob:cache`)
 
-Orbita includes a **three-layer caching architecture** built directly in Rust with zero external dependencies:
+## Introduction
 
-1. **Compiled `.html` Template Cache** *(automatic)* — compiles each `.html` template into Luau once in memory, while keeping request data 100% dynamic.
-2. **HTTP Asset Caching (`ETag` + `304` + `{{ asset(...) }}`)** *(automatic)* — Symfony AssetMapper-style content-hashed URLs, conditional `304 Not Modified` responses, and optimal `Cache-Control` headers.
-3. **Application KV Cache (`ob:cache`)** — thread-safe in-memory key-value store with TTL, LRU eviction (`max_entries`), prefix invalidation, and `cache.remember(...)`.
+Some data retrieval or computation tasks — like aggregating dashboard metrics, rendering a homepage feed, or calling a third-party API — are expensive to run on every single HTTP request. **Orbita's `ob:cache` module** gives you a unified, high-performance caching API backed by three interchangeable drivers:
 
----
+- **`memory`** (default): Lock-free in-process RAM cache with LRU eviction and TTL expiration — zero network latency, ideal for single-node apps and hot lookups.
+- **`sqlite`** (*Solid Cache*): Disk-backed SQLite WAL cache shared across **all** multi-worker processes (`workers = 4`) and persisted across restarts — zero Redis required!
+- **`redis`**: Distributed Redis / Valkey cache for horizontally scaled multi-server clusters.
 
-## Layer 1: Compiled `.html` Template Cache
-
-Every `.html` route template (`index.html`, `_layout.html`, components loaded via `html.template(...)`) is compiled from Orbita template syntax (`@if`, `@for`, `{{ }}`, `:attr`) into Luau source.
-
-- **Production / single-file binary (`ob build --compile`)**: each `.html` template is compiled **once** and cached in memory. Subsequent requests skip disk I/O and HTML parsing completely, executing the compiled template directly with fresh per-request data.
-- **Development (`ob run --watch`)**: Orbita checks each template file's `mtime` automatically and recompiles immediately whenever you save an `.html` file.
-
-> **Important**: Template caching caches only the **compiled template logic**, never user-specific rendered HTML. Dynamic routes like `/products/:id` share a single compiled template entry in memory while rendering fresh data on every request.
+Your application code calls the exact same `cache.remember(...)`, `cache.get(...)`, and `cache.delete_prefix(...)` functions regardless of which driver is active.
 
 ---
 
-## Layer 2: HTTP Asset Caching & `{{ asset(...) }}`
+## Orbita's 3-Layer Cache Architecture
 
-### Automatic `ETag`, `304 Not Modified`, and `Cache-Control`
+Performance in Orbita isn't just an application-level key-value store. Orbita automatically accelerates your app across three complementary layers:
 
-When serving static files via `app:static("/public", "public")`, Orbita automatically:
+1. **Layer 1 — Compiled `.html` Template Cache (Automatic, RAM)**:
+   The first time a `.html` template is rendered, Orbita parses `@if`, `@for`, `{{ }}`, and `<slot />` into an optimized internal representation and caches it in memory. Every subsequent request skips parsing completely (in `--watch` mode, edits invalidate the entry automatically).
+2. **Layer 2 — HTTP Asset ETag & `304 Not Modified` Cache (Automatic, Rust)**:
+   Static files served via `app:static(...)` compute and cache content-based `ETag`s. Paired with `{{ asset('app.css') }}` (`?v=<hash>`), browsers receive `Cache-Control: public, max-age=31536000, immutable` or instant `304 Not Modified` responses without touching TypeLua.
+3. **Layer 3 — Application Data Cache (`ob:cache`, Explicit)**:
+   Your domain data — database queries, rendered fragments, API responses, and computed stats — cached with TTLs and prefix invalidation using `ob:cache`.
 
-- Computes and caches a content-based **`ETag`** (16-character SHA-256 hex digest).
-- Checks the incoming **`If-None-Match`** header (supporting exact, weak `W/"..."`, multi-value, and `*` matches) and responds with **`304 Not Modified`** (empty body) when unchanged.
-- Sets **`Cache-Control`** automatically:
-  - In `--watch` dev mode: `no-cache` (always revalidates via `ETag`).
-  - In production with a versioned `?v=<hash>` query string: `public, max-age=31536000, immutable`.
-  - In production without `?v=`: `public, max-age=3600`.
-- Handles **`HEAD`** requests without sending the file body.
+---
 
-### Cache-Busting with `{{ asset(...) }}`
+## Choosing & Switching Cache Drivers
 
-Every `.html` template has access to the built-in `asset(path)` helper (also available in Lua as `html.asset(path)`):
+Configure your preferred driver in `config.toml` or via the `CACHE_DRIVER` environment variable:
 
-```html
-<head>
-  <link rel="stylesheet" href="{{ asset('styles.css') }}" />
-</head>
-<body>
-  <slot />
-  <script src="{{ asset('app.js') }}"></script>
-</body>
+```toml
+# config.toml
+[cache]
+# "memory" (default) | "sqlite" | "redis"
+driver = "sqlite"
+url    = "storage/cache.db"
+
+# For multi-server clusters:
+# driver = "redis"
+# url    = "redis://127.0.0.1:6379/0"
 ```
 
-Orbita resolves `styles.css` against your mounted static directories (both filesystem and embedded binaries), hashes its contents, and outputs:
-
-```html
-<link rel="stylesheet" href="/public/styles.css?v=9f3a1c2d" />
-```
-
-Whenever `styles.css` changes, the `?v=` hash changes automatically, forcing browsers and CDNs to fetch the new version immediately while keeping immutable 1-year caching in production.
-
----
-
-## Layer 3: Application Cache (`ob:cache`)
+You can also switch or inspect the active driver programmatically at startup:
 
 ```lua
 local cache = require("ob:cache")
+
+-- Switch to SQLite Solid Cache (shared across multi-worker processes)
+cache.use("sqlite", { path = "storage/cache.db" })
+
+-- Or switch to Redis
+-- cache.use("redis", { url = os.getenv("REDIS_URL") })
+
+print("Active cache driver:", cache.driver()) --> "sqlite"
 ```
 
-`ob:cache` is a thread-safe in-memory key-value cache shared across all HTTP requests in the process. It supports strings, numbers, booleans, and nested Lua tables/arrays.
+### Which Driver Should I Choose?
 
-### `cache.remember(key, ttl_seconds, fn)`
+| Driver | Latency | Shared Across Workers? | Persists Restarts? | Best For |
+| :--- | :--- | :--- | :--- | :--- |
+| **`memory`** | ~1 µs (RAM) | Per-process | No | Single-process apps, micro-caches (5–60s TTL), hot config. |
+| **`sqlite`** | ~0.2 ms (WAL) | **Yes** (same machine) | **Yes** | Multi-worker (`workers = 4`) VPS deployments without Redis. |
+| **`redis`** | ~0.5–1 ms (TCP) | **Yes** (multi-server) | Configurable | Horizontally scaled clusters behind a load balancer. |
 
-The recommended Laravel/Rails-style pattern for caching database queries or expensive computations (e.g. dynamic routes like `/products/:id`):
+---
+
+## Core Cache Operations
+
+### Retrieving & Storing Items
 
 ```lua
 local cache = require("ob:cache")
-local Products = require("../../models/product")
 
-return {
-  load = function(ctx)
-    local id = ctx.params.id
-    local product = cache.remember("product:" .. id, 300, function()
-      return Products:find(id)
-    end)
+-- Store a value (strings, numbers, booleans, or nested Lua tables) with a TTL in seconds
+cache.set("stats:global", { open_issues = 12, users = 48 }, 60)
 
-    if not product then
-      return ctx:not_found()
-    end
+-- Retrieve it later (returns nil on miss or expiration)
+local stats = cache.get("stats:global")
 
-    return { product = product }
-  end
-}
-```
+-- Check existence without decoding
+if cache.has("stats:global") then
+    print("Cache hit!")
+end
 
-If `"product:42"` is present and not expired, `remember` returns the cached value without calling `fn`. Otherwise, it calls `fn()`, caches any non-`nil` result for `ttl_seconds` (pass `nil` or `0` for no expiration), and returns it.
+-- Remove a single key
+cache.delete("stats:global")
 
-### Invalidation
-
-Invalidate a single entry when a record is updated, or an entire namespace with `delete_prefix`:
-
-```lua
--- Single item invalidation
-cache.delete("product:" .. id)
-
--- Invalidate all cached task lists for a user
-local removed = cache.delete_prefix("tasks:user:" .. user_id .. ":")
-
--- Clear the entire application cache
+-- Clear the entire cache store
 cache.clear()
 ```
 
-### API Reference
+---
 
-| Function | Signature | Description |
-| :--- | :--- | :--- |
-| `cache.get` | `(key: string) -> any \| nil` | Returns the cached value or `nil` if missing/expired. Updates LRU recency. |
-| `cache.set` | `(key: string, value: any, ttl_seconds?: number) -> boolean` | Stores `value` with optional TTL in seconds (`nil`/`0` = no expiry). Setting `nil` deletes the key. |
-| `cache.has` | `(key: string) -> boolean` | Checks whether a non-expired key exists. |
-| `cache.delete` | `(key: string) -> boolean` | Removes a key. Returns `true` if it existed. |
-| `cache.delete_prefix` | `(prefix: string) -> number` | Removes all keys starting with `prefix` and returns the number of removed keys. |
-| `cache.clear` | `() -> nil` | Clears all entries from the application cache. |
-| `cache.remember` | `(key: string, ttl_seconds: number \| nil, fn: () -> any) -> any` | Returns cached value or computes, caches, and returns `fn()`. |
-| `cache.configure` | `({ max_entries?: number }) -> nil` | Sets the maximum number of cached entries (default `10000`). When full, expired keys are purged first and then least-recently-used (LRU) entries are evicted. |
-| `cache.stats` | `() -> table` | Returns `{ size, max_entries, hits, misses, templates_cached, assets_cached }`. |
+## The Cache-Aside Pattern (`cache.remember`)
 
-### Memory Protection (`max_entries`)
+In real applications, you rarely want to write `if get() == nil then compute(); set() end` manually. **`cache.remember(key, ttl_seconds, callback)`** encapsulates the entire read-through pattern in one clean call:
 
-To prevent unbounded RAM growth on high-cardinality routes (such as `/products/:id` with thousands of items), `ob:cache` enforces a default limit of `10,000` entries with automatic expired-entry purging and LRU eviction. You can adjust this limit at startup:
+1. Checks if `key` exists and is not expired.
+2. On a **cache hit**, returns the cached value immediately without running `callback`.
+3. On a **cache miss**, runs `callback()`, stores the returned value for `ttl_seconds`, and returns it.
 
 ```lua
-local cache = require("ob:cache")
-cache.configure({ max_entries = 50000 })
+-- src/apps/issues/service.tyl
+local cache  = require("ob:cache")
+local Issues = require("@issues/model")
+
+local IssueService = {}
+
+function IssueService.list_open(page: number)
+    local key = "issues:list:open:p" .. tostring(page or 1)
+    return cache.remember(key, 60, function()
+        return Issues:select({ "issues.*", "users.name as author_name" })
+            :left_join("users", "issues.author_id", "users.id")
+            :where("issues.status", "=", "open")
+            :order_by("issues.id", "desc")
+            :limit(20)
+            :offset(((page or 1) - 1) * 20)
+            :all()
+    end)
+end
+
+return IssueService
+```
+
+!!! tip "Structured Key Naming Conventions"
+    Adopt a consistent colon-separated naming scheme like `issues:list:open:p1` and `issues:item:42`. That makes bulk invalidation effortless with `cache.delete_prefix("issues:list:")`.
+
+---
+
+## Cache Invalidation & Prefix Purging
+
+There are two hard things in computer science: cache invalidation and naming things. Orbita makes invalidation straightforward with **`cache.delete(key)`** and **`cache.delete_prefix(prefix)`**.
+
+Whenever your service mutates a record (`create`, `update`, `delete`), invalidate the affected cache keys immediately inside the service — not inside individual routes — so Web routes, REST APIs, and CLI commands all stay consistent:
+
+```lua
+function IssueService.create_issue(data)
+    local issue = Issues:create(data)
+
+    -- Invalidate all cached list pages and dashboard counters
+    cache.delete_prefix("issues:list:")
+    cache.delete("stats:global")
+
+    return issue
+end
+
+function IssueService.update_issue(id: number, data)
+    Issues:update(id, data)
+
+    -- Invalidate the individual item AND all list pages
+    cache.delete("issues:item:" .. tostring(id))
+    cache.delete_prefix("issues:list:")
+end
 ```
 
 ---
 
-## Persistent & Distributed Drivers (`sqlite`, `redis`)
+## Caching Dynamic Pages (`/issues/:id` & High-Traffic Portals)
 
-Switch `ob:cache` between in-memory, persistent **SQLite** (Rails 8 *Solid Cache* style), and **Redis/Valkey** without changing any application `get`/`set`/`remember` calls:
+A common question is how caching works for dynamic routes like `/products/:id` or `/posts/:slug` on high-traffic portals with hundreds of thousands of pages:
 
-```lua
-local cache = require("ob:cache")
-
--- Persistent SQLite cache (survives restarts, WAL mode)
-cache.use("sqlite", { path = "storage/cache.db" })
-
--- Distributed Redis/Valkey cache (multi-server clusters)
-cache.use("redis", { url = "redis://127.0.0.1/" })
-
--- Back to in-memory (default)
-cache.use("memory")
-
-print("Active driver:", cache.driver())
-```
+1. **Never cache per-user private pages globally** — if a page shows `ctx.user.name` or private admin controls, cache the **shared database query** (`cache.remember("product:" .. id, 300, ...)`), not the full HTML containing user session data.
+2. **For public anonymous pages** (news articles, product catalogs, documentation), combine:
+   - `cache.remember("page:article:" .. slug, 120, ...)` for the database payload, and
+   - Short-TTL CDN / Nginx micro-caching (`Cache-Control: public, max-age=60, stale-while-revalidate=300`) at the edge.
+3. **LRU Eviction protects your RAM**: The `memory` driver enforces a bounded capacity so bots crawling millions of random URLs can never cause an Out-Of-Memory crash.
 
 ---
 
-## Choosing a Cache Driver & Invalidation Patterns
+## Inspecting Cache Metrics
 
-| Driver | Best For | Persists Across Restarts? | Shared Across Servers? |
-| :--- | :--- | :---: | :---: |
-| `"memory"` *(default)* | Single-server apps, ultra-low latency (µs), hot data | No | No |
-| `"sqlite"` *(Solid Cache)* | Single VPS with large datasets or persistent sessions | Yes | No |
-| `"redis"` / `"valkey"` | Multi-server clusters behind a load balancer | Yes | Yes |
-
-### Surgical vs Namespace Invalidation
-
-When mutating a record (for example, publishing or editing a post), combine **single-key invalidation** with **prefix invalidation** for paginated lists:
+You can inspect live cache hits, misses, and entry counts at any time via `cache.stats()` (or visually in the Dev Profiler at `/__orbita/debug`):
 
 ```lua
--- After updating post #42:
-cache.delete("post:42")           -- clears detail page cache immediately
-cache.delete_prefix("posts:list:") -- clears all paginated/filtered list caches
+local st = cache.stats()
+print(string.format(
+    "Cache (%s): %d keys | %d hits | %d misses",
+    cache.driver(), st.size or 0, st.hits or 0, st.misses or 0
+))
 ```
-
-### Working with CDNs & Nginx
-
-- For **static assets** (`{{ asset('styles.css') }}`), Orbita emits `Cache-Control: public, max-age=31536000, immutable` — Cloudflare, Fastly, and Nginx cache them safely forever because the `?v=<hash8>` changes on every file edit.
-- For **personalized HTML pages** (logged-in users), keep responses private and rely on **Layer 1** (compiled template cache) + **Layer 3** (`ob:cache` for DB queries).
-
-**See also:** [Deploy with Nginx](../fullstack/deploy-nginx.md) · [Request Lifecycle](../fullstack/lifecycle.md)

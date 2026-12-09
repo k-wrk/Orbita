@@ -1232,22 +1232,38 @@ impl OrbRouter {
         let is_prod = std::env::var("APP_ENV")
             .map(|v| v.eq_ignore_ascii_case("production") || v.eq_ignore_ascii_case("prod"))
             .unwrap_or(false);
+        let req_method = ctx_tbl
+            .get::<String>("method")
+            .unwrap_or_else(|_| "GET".to_string());
+        let req_path = ctx_tbl.get::<String>("path").unwrap_or_default();
+        let (global_error, project_dir, embedded_files) = {
+            let st = self
+                .state
+                .read()
+                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+            (
+                st.error_file.clone(),
+                st.ctx.project_dir.clone(),
+                st.ctx.embedded_files.clone(),
+            )
+        };
+
         if is_prod {
-            let path = ctx_tbl.get::<String>("path").unwrap_or_default();
-            eprintln!("[500] {path}: {err_msg}");
+            eprintln!("[500] {req_method} {req_path}: {err_msg}");
+        } else {
+            eprint!(
+                "{}",
+                crate::error_fmt::format_terminal_error(
+                    err_msg,
+                    &project_dir,
+                    embedded_files.as_deref()
+                )
+            );
         }
         let public_err = if is_prod {
             "Internal Server Error"
         } else {
             err_msg
-        };
-
-        let global_error = {
-            let st = self
-                .state
-                .read()
-                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
-            st.error_file.clone()
         };
 
         let chosen = route_error_file.cloned().or(global_error);
@@ -1257,7 +1273,7 @@ impl OrbRouter {
                 let data_tbl = lua.create_table()?;
                 data_tbl.set("error", public_err)?;
                 data_tbl.set("ctx", ctx_tbl.clone())?;
-                data_tbl.set("path", ctx_tbl.get::<String>("path").unwrap_or_default())?;
+                data_tbl.set("path", req_path.as_str())?;
                 if let Ok(html) = self.render_paired_template(lua, tpl_key, err_route.style_key.as_deref(), data_tbl) {
                     return build_html_response(lua, Value::String(lua.create_string(&html)?), 500);
                 }
@@ -1276,12 +1292,53 @@ impl OrbRouter {
             }
         }
 
-        let body_msg = if is_prod {
-            "Internal Server Error".to_string()
-        } else {
-            format!("Internal Server Error: {err_msg}")
+        if is_prod {
+            return build_text_response(lua, "Internal Server Error", 500, "text/plain; charset=utf-8");
+        }
+
+        // Dev mode: return JSON for explicit JSON API callers, or Laravel Ignition-style HTML page
+        let wants_json = ctx_tbl
+            .get::<Table>("headers")
+            .ok()
+            .and_then(|h| h.get::<String>("accept").ok())
+            .map(|a| a.contains("application/json") && !a.contains("text/html"))
+            .unwrap_or(false);
+
+        if wants_json {
+            let parsed = crate::error_fmt::parse_error(err_msg);
+            let payload = serde_json::json!({
+                "status": 500,
+                "kind": parsed.kind,
+                "error": parsed.message,
+                "file": parsed.primary_file,
+                "line": parsed.primary_line,
+            });
+            return build_text_response(lua, &payload.to_string(), 500, "application/json; charset=utf-8");
+        }
+
+        let mut params_vec = Vec::new();
+        if let Ok(params_tbl) = ctx_tbl.get::<Table>("params") {
+            for pair in params_tbl.pairs::<String, String>().flatten() {
+                params_vec.push(pair);
+            }
+        }
+        let req_query = ctx_tbl
+            .get::<String>("raw_query")
+            .unwrap_or_default();
+
+        let debug_info = crate::error_fmt::RequestDebugInfo {
+            method: req_method,
+            path: req_path,
+            query: req_query,
+            params: params_vec,
         };
-        build_text_response(lua, &body_msg, 500, "text/plain; charset=utf-8")
+        let html = crate::error_fmt::render_dev_error_html(
+            err_msg,
+            &debug_info,
+            &project_dir,
+            embedded_files.as_deref(),
+        );
+        build_html_response(lua, Value::String(lua.create_string(&html)?), 500)
     }
 
     fn render_dev_profiler(&self, lua: &Lua) -> LuaResult<Value> {

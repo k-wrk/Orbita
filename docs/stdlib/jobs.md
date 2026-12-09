@@ -64,14 +64,7 @@ local processed = q:process_once({
 
 ### Job Lifecycle & Stats (`q:stats`)
 
-```mermaid
-stateDiagram-v2
-    [*] --> pending : q:push()
-    pending --> running : q:process_once()
-    running --> done : handler succeeds
-    running --> pending : error & attempts <= max_retries (exponential backoff)
-    running --> failed : error & attempts > max_retries
-```
+![Background Job Lifecycle](../assets/diagrams/jobs-pipeline.svg)
 
 ```lua
 local st = q:stats("default")

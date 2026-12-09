@@ -18,15 +18,7 @@ http.serve({
 }, app:handler())
 ```
 
-```mermaid
-flowchart TD
-    Clients["Incoming TCP / HTTP Traffic"] --> Kernel["Linux/macOS Kernel (SO_REUSEPORT)"]
-    Kernel --> W1["Worker #1 (Luau VM + JIT + ob:cache)"]
-    Kernel --> W2["Worker #2 (Luau VM + JIT + ob:cache)"]
-    Kernel --> W3["Worker #3 (Luau VM + JIT + ob:cache)"]
-    Kernel --> W4["Worker #4 (Luau VM + JIT + ob:cache)"]
-    W1 & W2 & W3 & W4 --> DB["Shared SQLite WAL Database (4 Readers + 1 Writer)"]
-```
+![Multi-Worker Scaling with SO_REUSEPORT](../assets/diagrams/multi-worker-scaling.svg)
 
 ### What Is Shared vs Isolated Across Workers
 

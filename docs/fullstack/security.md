@@ -1,90 +1,202 @@
-# Security Deep Dive
+# Security & CSRF
 
-Security in Orbita starts at the **runtime sandbox** and extends all the way through HTTP headers, CSRF protection, Argon2id password hashing, signed cookies, JWT verification, and parameterized SQL.
+## Introduction
 
----
+Security shouldn't require bolting together a dozen third-party plugins and hoping they interact correctly. **Orbita** ships with battle-tested security primitives built directly into its Rust core: **CSRF protection**, **Security Headers**, **CORS**, **Rate Limiting**, **Argon2id password hashing**, **HMAC-SHA256 signed cookies**, **HS256 JWTs**, and **automatic XSS escaping** in `.html` templates.
 
-## 1. Principle of Least Privilege (`--allow-*`)
-
-By default, TypeLua scripts have **zero access** to the filesystem, network, environment variables, or subprocesses. In production, scope permissions tightly when compiling your standalone binary:
-
-```bash
-ob build src/main.tyl --compile \
-  --allow-net=127.0.0.1:3000 \
-  --allow-read=/var/lib/my-app \
-  --allow-write=/var/lib/my-app \
-  --allow-env=APP_ENV,APP_SECRET,HOST,PORT,ORBITA_DB \
-  -o dist/my-app
-```
-
-Even if a third-party package attempts to shell out (`ob:process.exec`) or read `/etc/passwd`, Orbita blocks it at the Rust boundary.
+This guide explains how each defense works, how to wire them together in your application, and what to double-check before deploying to production.
 
 ---
 
-## 2. Production Mode (`APP_ENV=production` & `APP_SECRET`)
+## The Recommended Security Stack
 
-Always set both environment variables in production:
-
-```bash
-APP_ENV=production
-APP_SECRET="<at-least-32-random-bytes-from-ob-crypto-random-hex>"
-```
-
-When `APP_ENV=production` is active:
-- **Stack traces are hidden**: `500 Internal Server Error` responses never leak internal file paths or Lua tracebacks.
-- **Dev Profiler is disabled**: `/__orbita/debug` is completely unreachable.
-- **`APP_SECRET` is enforced**: `ob:auth` (`jwt_sign`, `jwt_verify`, `sign_value`, `verify_value`) refuses to fall back to the development secret and fails fast if `APP_SECRET` is missing.
-
-Generate a strong production secret with Orbita itself:
-
-```bash
-ob eval 'print(require("ob:crypto").random_hex(32))'
-```
-
----
-
-## 3. Built-in Security Middlewares
-
-Wire these middlewares at the top of your router in `src/app.tyl`:
+In `src/app.tyl`, register Orbita's built-in security middlewares **before** mounting any routes. Because middlewares run in registration order, placing security layers at the top guarantees that abusive, cross-origin, or forged requests are rejected before your handlers or database ever run.
 
 ```lua
+-- src/app.tyl
 local router = require("ob:router")
 
-local app = router.new()
-    :use(router.security_headers())                        -- X-Content-Type-Options, X-Frame-Options, Referrer-Policy
-    :use(router.rate_limit({ max = 120, window = 60 }))    -- Per-IP sliding window rate limiter
-    :use(router.csrf())                                    -- Synchronizer token check for state-changing HTML forms
+local function create_app()
+    local app = router.new()
+
+    -- 1. Hardened HTTP headers on every response
+    app:use(router.security_headers())
+
+    -- 2. CORS (if you serve cross-origin API clients)
+    app:use(router.cors({
+        origins = { "https://app.example.com" },
+        methods = { "GET", "POST", "PUT", "PATCH", "DELETE" },
+        headers = { "Content-Type", "Authorization" },
+    }))
+
+    -- 3. Rate limiting (protects against brute-force & scraping)
+    app:use(router.rate_limit({
+        max = 120,
+        window = "1m",
+    }))
+
+    -- 4. CSRF protection for browser form submissions
+    app:use(router.csrf({
+        exempt = { "/api/", "/webhooks/" },
+    }))
+
+    app:static("/public", "public")
+    app:mount_dir("src/apps/main/routes")
+    return app
+end
+
+return create_app
 ```
 
-For JSON REST APIs (`--api`), use `router.cors({ origin = "https://app.example.com" })` instead of `router.csrf()` and authenticate requests with **Bearer JWTs** (`ob:auth`).
+---
+
+## Cross-Site Request Forgery (CSRF) Protection
+
+Cross-Site Request Forgery is an attack where a malicious third-party website tricks an authenticated user's browser into submitting a state-changing request (like changing an email address or transferring funds) to your application, automatically piggybacking on the user's session cookie.
+
+### How Orbita's CSRF Middleware Works
+When `router.csrf()` is enabled:
+
+1. On safe requests (`GET`, `HEAD`, `OPTIONS`), Orbita ensures the browser has a cryptographically random CSRF token cookie and exposes that token on `ctx.csrf_token`.
+2. On state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`), Orbita verifies that the submitted token matches the cookie using a **constant-time comparison** (preventing timing attacks).
+3. If the token is missing or invalid, Orbita immediately aborts the request with **`403 Forbidden`**.
+
+### Including the Token in HTML Forms
+Inside every `<form method="POST">` in your `.html` templates, add a hidden `_csrf` input:
+
+```html
+<form method="POST" action="/issues/create">
+  <input type="hidden" name="_csrf" value="{{ ctx.csrf_token }}" />
+  <input type="text" name="title" required />
+  <button type="submit">Create Issue</button>
+</form>
+```
+
+### Including the Token in Island / `fetch()` Requests
+If a client-side Island sends a `POST` / `DELETE` request via `fetch()`, pass the token in the `X-CSRF-Token` header:
+
+```lua
+-- Inside a client Island or inline script
+fetch("/issues/42/close", {
+    method = "POST",
+    headers = {
+        ["X-CSRF-Token"] = csrfToken,
+        ["Content-Type"] = "application/json",
+    },
+})
+```
+
+### Exempting Stateless API & Webhook Routes
+Stateless API routes authenticated via `Authorization: Bearer <jwt>` headers (rather than browser cookies) are not vulnerable to CSRF, and third-party webhooks (Stripe, GitHub) cannot know your CSRF token. Exempt those prefixes cleanly:
+
+```lua
+app:use(router.csrf({
+    exempt = { "/api/", "/webhooks/" },
+}))
+```
 
 ---
 
-## 4. Password Hashing, Sessions & Authorization
+## Automatic XSS Protection in Templates
 
-- **Passwords**: Always use `crypto.hash_password(pw)` (**Argon2id** with random CSPRNG salt) and `crypto.verify_password(pw, hash)` (constant-time). Never store plain SHA-256 password hashes.
-- **Session Cookies**: Sign session IDs with `auth.sign_value(sid)` and set `http_only = true`, `same_site = "Lax"` (and `secure = true` behind HTTPS).
-- **Authorization (Policies / Gates)**: Centralize permission checks with `auth.define("ability", fn)` and enforce them with `auth.can(...)` or `auth.authorize(...)` so business rules are never duplicated across routes.
+Cross-Site Scripting (XSS) occurs when untrusted user input is injected into HTML without escaping, allowing an attacker to execute arbitrary JavaScript in other users' browsers.
+
+Orbita's `.html` template engine **HTML-escapes all `{{ ... }}` interpolations by default**:
+
+```html
+<!-- If user.bio is '<script>alert(1)</script>', Orbita safely renders: -->
+<!-- &lt;script&gt;alert(1)&lt;/script&gt; -->
+<p>{{ user.bio }}</p>
+```
+
+Only when you explicitly need to render trusted, pre-sanitized HTML (such as Markdown converted by your own backend) should you use raw output `{{{ ... }}}`:
+
+```html
+<!-- Only use triple braces for trusted/sanitized HTML! -->
+<article class="prose">{{{ post.rendered_html }}}</article>
+```
+
+!!! warning "Never Use `{{{ ... }}}` on Raw User Input"
+    Always sanitize untrusted HTML on the server before rendering it with triple braces, or render plain text with standard `{{ ... }}` interpolation.
 
 ---
 
-## 5. XSS & SQL Injection Protection
+## Security Headers (`router.security_headers()`)
 
-- **HTML Templates (`.html`)**: `{{ expr }}` and `:attr="expr"` **automatically HTML-escape** `&`, `<`, `>`, `"`, and `'`. Reserve `{{{ raw }}}` strictly for trusted/sanitized HTML (such as `html.island(...)` output).
-- **Database (`ob:db`)**: Always use parameterized `?` placeholders (`:where("email", "=", email)` or `conn:query("SELECT * FROM users WHERE email = ?", { email })`). Orbita binds parameters safely on SQLite, PostgreSQL (`$1`), and MySQL — never concatenate user input into SQL strings.
-- **HTTP Hardening**: Orbita's Hyper server enforces a **15-second header read timeout** (Slowloris protection) and a **10 MiB default body limit** (`413 Payload Too Large`).
+Registering `router.security_headers()` automatically attaches industry-standard defensive headers to every HTTP response:
+
+| Header | Default Value | Protection |
+| :--- | :--- | :--- |
+| `X-Content-Type-Options` | `nosniff` | Stops browsers from MIME-sniffing uploads as executable scripts. |
+| `X-Frame-Options` | `DENY` | Prevents clickjacking by blocking your site from being embedded in `<iframe>`s. |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | Prevents leaking sensitive URL paths/tokens to external sites. |
+| `X-XSS-Protection` | `0` | Disables legacy broken browser XSS filters in favor of CSP. |
+
+---
+
+## Rate Limiting (`router.rate_limit()`)
+
+Rate limiting protects login forms, password resets, and public APIs from brute-force attacks and runaway scrapers. Orbita includes a lock-free sliding-window rate limiter right in the router:
+
+```lua
+-- Global limit: 120 requests per minute per client IP
+app:use(router.rate_limit({
+    max = 120,
+    window = "1m",
+}))
+```
+
+When a client exceeds the limit, Orbita responds immediately with **`429 Too Many Requests`** and a `Retry-After` header.
+
+!!! tip "Reverse Proxy Client IPs"
+    When running behind Nginx, Caddy, or Cloudflare, ensure your proxy forwards the real client IP (`X-Forwarded-For` / `X-Real-IP`) and configure rate limits at both the edge proxy and application layers for defense-in-depth.
+
+---
+
+## Password Hashing (Argon2id)
+
+Never store plaintext passwords — and never hash passwords with fast algorithms like SHA-256 or MD5. Orbita's `ob:crypto` module ships with **Argon2id** (the winner of the Password Hashing Competition and the current OWASP recommendation):
+
+```lua
+local crypto = require("ob:crypto")
+
+-- Registration: automatically generates a unique random salt per password
+local hash = crypto.hash_password(plain_password)
+Users:create({ email = email, password_hash = hash })
+
+-- Login: constant-time verification
+local ok = crypto.verify_password(plain_password, user.password_hash)
+if not ok then
+    return ctx:json({ error = "Invalid credentials" }, 401)
+end
+```
+
+---
+
+## SQL Injection Prevention
+
+Orbita's `ob:db` Query Builder uses **parameterized prepared statements** (`?` for SQLite/MySQL, automatically rewritten to `$1, $2, ...` for PostgreSQL) for every value, and strictly validates every table and column identifier (`validate_ident` / `validate_col_ref`) before constructing SQL.
+
+```lua
+-- SAFE: values are always bound as SQL parameters
+local user = Users:where({ email = input_email }):first()
+
+-- SAFE: raw SQL with explicit parameter array
+local rows = conn:query("SELECT * FROM issues WHERE status = ? AND author_id = ?", { "open", 42 })
+```
+
+!!! warning "Never Concatenate User Input into Raw SQL"
+    If you use `conn:query(sql, params)` directly, always pass dynamic values in the `params` array — never concatenate strings with `..` inside a SQL string.
 
 ---
 
 ## Production Security Checklist
 
-- [ ] `APP_ENV=production` and a strong 64-char `APP_SECRET` set via environment variables
-- [ ] `router.security_headers()` and `router.rate_limit(...)` enabled
-- [ ] `router.csrf()` enabled on HTML form apps; strict `router.cors({ origin = "..." })` on APIs
-- [ ] Passwords hashed with `crypto.hash_password` (Argon2id)
-- [ ] Cookies configured with `http_only = true`, `same_site = "Lax"`, and HTTPS via [Nginx + Certbot](deploy-nginx.md)
-- [ ] Binary compiled with minimal `--allow-*` permissions
+Before launching your Orbita app to production, verify these six items:
 
----
-
-**Previous:** [← Validation, Forms & Uploads](validation.md) · **Next:** [Deploy with Nginx →](deploy-nginx.md)
+1. **Set `APP_ENV=production`** — Disables `/__orbita/debug`, live reload, and detailed Ignition error pages so stack traces and source code never leak to visitors.
+2. **Set a strong `APP_SECRET`** (at least 32 random bytes, e.g. `openssl rand -hex 32`) — Orbita **refuses to sign JWTs or cookies with a fallback key** when `APP_ENV=production`.
+3. **Terminate TLS (HTTPS) at Nginx / Caddy** — Always serve production traffic over HTTPS and set `secure = true`, `http_only = true`, `same_site = "Lax"` on session cookies.
+4. **Apply least-privilege permissions** — If running via `ob run`, pass only the permissions your app needs (`--allow-read=storage --allow-write=storage --allow-net=0.0.0.0:8080`) or bake them into `ob build --compile`.
+5. **Keep `config.toml` secrets out of Git** — Store database passwords, SMTP credentials, and `APP_SECRET` in environment variables, never committed to source control.
+6. **Review `ob:auth` Policies & Gates** — Check authorization on every mutation (`auth.authorize(...)`), not just authentication. See **[Authentication & Policies](../stdlib/auth.md)**.

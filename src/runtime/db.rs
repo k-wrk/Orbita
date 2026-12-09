@@ -1350,7 +1350,7 @@ impl UserData for QueryBuilder {
                     Value::Table(tbl) => {
                         for pair in tbl.pairs::<String, Value>() {
                             let (k, v) = pair?;
-                            validate_ident(&k)?;
+                            validate_col_ref(&k)?;
                             if matches!(v, Value::Nil) {
                                 st.wheres.push(format!("{k} IS NULL"));
                             } else {
@@ -1361,7 +1361,7 @@ impl UserData for QueryBuilder {
                     }
                     Value::String(col_s) => {
                         let col = col_s.to_str()?.to_string();
-                        validate_ident(&col)?;
+                        validate_col_ref(&col)?;
                         let operator = op.unwrap_or_else(|| "=".to_string());
                         validate_op(&operator)?;
                         let v = val.unwrap_or(Value::Nil);
@@ -1384,7 +1384,7 @@ impl UserData for QueryBuilder {
         methods.add_function(
             "where_like",
             |_, (ud, col, pattern): (AnyUserData, String, String)| {
-                validate_ident(&col)?;
+                validate_col_ref(&col)?;
                 {
                     let qb = ud.borrow::<QueryBuilder>()?;
                     let mut st = qb.state.lock().unwrap();
@@ -1404,7 +1404,7 @@ impl UserData for QueryBuilder {
                 let len = cols.raw_len();
                 for i in 1..=len {
                     let c: String = cols.raw_get(i)?;
-                    validate_ident(&c)?;
+                    validate_col_ref(&c)?;
                     clauses.push(format!("{c} LIKE ?"));
                     new_params.push(SqlValue::Text(pattern.clone()));
                 }
@@ -1422,7 +1422,7 @@ impl UserData for QueryBuilder {
         methods.add_function(
             "order_by",
             |_, (ud, col, dir): (AnyUserData, String, Option<String>)| {
-                validate_ident(&col)?;
+                validate_col_ref(&col)?;
                 let d = dir
                     .unwrap_or_else(|| "asc".to_string())
                     .to_ascii_uppercase();
@@ -1706,7 +1706,7 @@ fn build_where_from_table(tbl: &Table) -> LuaResult<(String, Vec<SqlValue>)> {
     let mut params = Vec::new();
     for pair in tbl.pairs::<String, Value>() {
         let (k, v) = pair?;
-        validate_ident(&k)?;
+        validate_col_ref(&k)?;
         if matches!(v, Value::Nil) {
             clauses.push(format!("{k} IS NULL"));
         } else {
@@ -1826,8 +1826,11 @@ mod tests {
             local u = Users:create({ name = "Ada" })
             Notes:create({ user_id = u.id, body = "Hello JOIN" })
 
-            local joined = Notes:select({ "notes.body", "users.name as author" })
+            local joined = Notes:select({ "notes.id", "notes.body", "users.name as author" })
                 :join("users", "notes.user_id", "users.id")
+                :where("notes.id", "=", 1)
+                :where_like("users.name", "Ad%")
+                :order_by("notes.id", "desc")
                 :all()
             assert(#joined == 1)
             assert(joined[1].body == "Hello JOIN")

@@ -3,6 +3,7 @@ mod cache;
 mod cli;
 mod config;
 mod docs_cli;
+mod error_fmt;
 mod fetcher;
 mod fmt_lint;
 mod generator;
@@ -46,7 +47,11 @@ async fn main() -> ExitCode {
     match run().await {
         Ok(code) => code,
         Err(err) => {
-            eprintln!("error: {err:#}");
+            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            eprint!(
+                "{}",
+                error_fmt::format_terminal_error(&format!("{err:#}"), &cwd, None)
+            );
             ExitCode::from(1)
         }
     }
@@ -325,6 +330,7 @@ async fn run() -> Result<ExitCode> {
             let cmd_dir = cwd.join("src/commands");
             match name {
                 None => {
+                    println!();
                     if !cmd_dir.is_dir() {
                         println!("No custom commands found in src/commands/.");
                         println!("Create one with: ob g command <name>");
@@ -350,6 +356,7 @@ async fn run() -> Result<ExitCode> {
                             }
                         }
                     }
+                    println!();
                 }
                 Some(cmd_name) => {
                     let clean = cmd_name.trim().replace([':', '-'], "_");
@@ -375,7 +382,10 @@ async fn run() -> Result<ExitCode> {
                         permissions::Permissions::allow_all()
                     };
                     let rt = OrbRuntime::new(cwd.clone(), p, None, args)?;
-                    rt.run_file(&target).await?;
+                    println!();
+                    let res = rt.run_file(&target).await;
+                    println!();
+                    res?;
                 }
             }
         }

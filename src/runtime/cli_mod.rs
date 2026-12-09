@@ -387,11 +387,11 @@ impl UserData for OrbCliApp {
             };
 
             if argv.is_empty() || argv[0] == "-h" || argv[0] == "--help" || argv[0] == "help" {
-                println!("{}", this.format_help());
+                println!("\n{}", this.format_help());
                 return Ok(Value::Nil);
             }
             if argv[0] == "-V" || argv[0] == "--version" {
-                println!("{} {}", this.name, this.version);
+                println!("\n{} {}\n", this.name, this.version);
                 return Ok(Value::Nil);
             }
 
@@ -411,13 +411,16 @@ impl UserData for OrbCliApp {
             };
 
             if rest.iter().any(|a| a == "-h" || a == "--help") {
-                println!("{cmd_help}");
+                println!("\n{cmd_help}");
                 return Ok(Value::Nil);
             }
 
             let parsed_args = parse_cmd_args(lua, &specs, rest)?;
             let io_tbl = build_io_table(lua)?;
-            handler_fn.call::<Value>((parsed_args, io_tbl))
+            println!();
+            let res = handler_fn.call::<Value>((parsed_args, io_tbl));
+            println!();
+            res
         });
     }
 }
@@ -432,7 +435,7 @@ fn build_io_table(lua: &Lua) -> LuaResult<Table> {
     io_tbl.set(
         "title",
         lua.create_function(|_, text: String| {
-            println!("\n{}\n{}", ansi_wrap("1;34", &text), "═".repeat(text.chars().count().max(4)));
+            println!("{}\n{}\n", ansi_wrap("1;34", &text), "═".repeat(text.chars().count().max(4)));
             Ok(())
         })?,
     )?;
@@ -473,7 +476,7 @@ fn build_io_table(lua: &Lua) -> LuaResult<Table> {
         "box",
         lua.create_function(|_, (title, body): (String, String)| {
             let rendered = render_box(&title, &body);
-            println!("{rendered}");
+            println!("{rendered}\n");
             Ok(rendered)
         })?,
     )?;
@@ -494,7 +497,7 @@ fn build_io_table(lua: &Lua) -> LuaResult<Table> {
                 rows.push(cells);
             }
             let rendered = render_table(&headers, &rows);
-            println!("{rendered}");
+            println!("{rendered}\n");
             Ok(rendered)
         })?,
     )?;

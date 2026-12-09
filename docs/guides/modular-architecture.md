@@ -49,16 +49,7 @@ my-platform/
 
 ## Layer Responsibilities
 
-```mermaid
-flowchart LR
-    Req["HTTP Request"] --> MW["Middlewares (Auth, Metrics, Rate Limit)"]
-    MW --> Route["Route / Controller (Parse & Validate)"]
-    Route --> Policy["Policy (Authorization / RBAC)"]
-    Route --> Service["Service (Business Rules & Transactions)"]
-    Service --> Model["Model / ob:db (Persistence)"]
-    Service --> Queue["ob:queue (Async Side Effects)"]
-    Service --> Cache["ob:cache (Read-Through + Invalidation)"]
-```
+![Modular Layer Responsibilities](../assets/diagrams/modular-architecture.svg)
 
 1. **Routes (`routes/*.tyl`)**: Thin transport adapters. Parse `ctx.params`, `ctx.query`, `ctx:validate(...)`, call a Service, and return `ctx:json(...)` or template data. **Never write raw SQL or complex business rules inside routes.**
 2. **Services (`service.tyl`)**: Own domain invariants, multi-table `conn:transaction(...)` blocks, cache invalidation (`cache.delete_prefix`), and enqueuing background jobs (`q:push`). Services have **zero dependency on `ctx` or HTTP**.

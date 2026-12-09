@@ -1,144 +1,307 @@
-# `ob:db`, Runtime Config & Migrations
+# Database & Query Builder (`ob:db`)
 
-**`ob:db`** combines **Kotlin Exposed**-style declarative table schemas and fluent SQL DSL with **Django / ActiveRecord** single-line CRUD shortcuts — all backed by Orbita's bundled SQLite engine and 100% parameterized against SQL injection.
+## Introduction
+
+Working with databases shouldn't force you to choose between verbose boilerplate ORMs and fragile hand-concatenated SQL strings. **Orbita's `ob:db` module** combines the best of **Kotlin Exposed**, **Laravel Eloquent**, and **Rails ActiveRecord** inside a native Rust database engine that speaks **SQLite**, **PostgreSQL**, and **MySQL / MariaDB** out of the box — with zero external C libraries or drivers to install.
+
+Whether you are prototyping locally with an embedded SQLite WAL database or deploying to a managed PostgreSQL or MySQL cluster in production, your TypeLua schema definitions, fluent queries, joins, and transactions remain **100% identical**.
 
 ---
 
-## Runtime Configuration (`config.toml` + `ob:config`)
+## Configuration & Multi-Driver Connections
 
-Separate build config (`ob.toml`) from deploy/runtime config (`config.toml`) so your compiled single-file binary can move between dev, staging, and production without recompiling:
+Orbita resolves your default database connection from `DATABASE_URL` (environment variable) or `[database].url` in `config.toml`, falling back to `storage/app.db` (SQLite) if neither is set.
 
 ```toml
 # config.toml
-[server]
-host = "127.0.0.1"
-port = 3000
-
 [database]
-path = "storage/app.db"
+# Local SQLite (default — zero setup)
+url = "storage/app.db"
+
+# Or switch to PostgreSQL in production:
+# url = "postgres://orbita:secret@db.internal:5432/orbita_prod"
+
+# Or MySQL / MariaDB:
+# url = "mysql://orbita:secret@db.internal:3306/orbita_prod"
 ```
 
-**12-Factor Precedence:** Environment variables (`HOST`, `PORT`, `ORBITA_DB`) override `config.toml`, which overrides sensible defaults (`127.0.0.1:3000`, `storage/app.db`).
+### Opening a Connection
+Inside your models or services, call `db.default()` to connect to your configured database, or `db.connect(target)` to open a specific database (such as `:memory:` in unit tests):
+
+```lua
+local db = require("ob:db")
+
+-- Uses DATABASE_URL or config.toml [database].url
+local conn = db.default()
+
+-- Inspect the active SQL dialect at runtime ("sqlite" | "postgres" | "mysql")
+print("Connected driver:", conn:driver())
+```
+
+### Automatic Connection Pooling & Tuning
+Under the hood, Orbita automatically configures each driver for production throughput:
+
+| Driver | Connection URL | Built-in Engine Optimizations |
+| :--- | :--- | :--- |
+| **SQLite** | `storage/app.db` or `:memory:` | Enables **WAL mode**, `foreign_keys = ON`, `synchronous = NORMAL`, `busy_timeout = 5000`, `16 MiB` page cache, `prepare_cached`, plus a **4-reader pool + 1 writer** so concurrent `SELECT`s never block writes. |
+| **PostgreSQL** | `postgres://...` or `postgresql://...` | Opens a **4-connection round-robin pool**, automatically rewrites `?` placeholders to `$1, $2, ...`, and maps `auto_increment()` primary keys to `BIGSERIAL PRIMARY KEY`. |
+| **MySQL / MariaDB** | `mysql://...` | Uses a native **pooled `mysql::Pool`**, maps `auto_increment()` to `BIGINT PRIMARY KEY AUTO_INCREMENT`, and maps unique/PK text columns to `VARCHAR(255)`. |
+
+!!! tip "Write Portable SQL Once"
+    Because Orbita's PostgreSQL backend automatically rewrites `?` placeholders into `$1, $2, ...` (while ignoring `?` inside quoted string literals), even your raw SQL queries (`conn:query("SELECT * FROM users WHERE email = ?", { email })`) work unchanged across SQLite, PostgreSQL, and MySQL.
 
 ---
 
-## Declarative Models (`ob:db`)
+## Defining Tables & Schemas (Exposed-Style DSL)
+
+Rather than scattering column names across dozens of files, Orbita encourages defining each table once in your feature's `model.tyl` using `conn:table(name, columns)`:
 
 ```lua
--- src/apps/tasks/model.tyl
-local db_mod = require("ob:db")
-local conn = db_mod.default() -- shared singleton from config.toml / $ORBITA_DB
+-- src/apps/issues/model.tyl
+local db = require("ob:db")
+local conn = db.default()
 
-local Tasks = conn:table("tasks", {
-    id          = db_mod.integer():primary_key():auto_increment(),
-    title       = db_mod.text():not_null(),
-    description = db_mod.text():not_null():default(""),
-    priority    = db_mod.text():not_null():default("medium"),
-    done        = db_mod.boolean():not_null():default(false),
-    user_id     = db_mod.integer():references("users", "id"),
-    created_at  = db_mod.datetime():not_null():default_now(),
+local Issues = conn:table("issues", {
+    id          = db.integer():primary_key():auto_increment(),
+    title       = db.text():not_null(),
+    description = db.text():not_null(),
+    status      = db.text():not_null():default("open"),
+    priority    = db.text():not_null():default("medium"),
+    author_id   = db.integer():not_null():references("users", "id"),
+    created_at  = db.datetime():default_now(),
 })
 
-conn:create_tables(Tasks)
-return Tasks
+return Issues
+```
+
+### Available Column Builders & Modifiers
+
+| Column Type | Modifier Chain | Dialect DDL (SQLite / Postgres / MySQL) |
+| :--- | :--- | :--- |
+| `db.integer()` | `:primary_key():auto_increment()` | `INTEGER PRIMARY KEY AUTOINCREMENT` / `BIGSERIAL PRIMARY KEY` / `BIGINT PRIMARY KEY AUTO_INCREMENT` |
+| `db.text()` | `:not_null()`, `:unique()`, `:default("val")` | `TEXT` (`VARCHAR(255)` for `unique`/`PK` on MySQL) |
+| `db.real()` | `:not_null()`, `:default(0.0)` | `REAL` / `DOUBLE PRECISION` / `DOUBLE` |
+| `db.boolean()` | `:default(false)` | `INTEGER` (`0`/`1`) |
+| `db.datetime()` | `:default_now()` | `TEXT DEFAULT (datetime('now'))` / `CURRENT_TIMESTAMP` |
+| `db.blob()` | `:not_null()` | `BLOB` / `BYTEA` / `BLOB` |
+| Any column | `:references("users", "id")` | `REFERENCES users(id)` foreign key constraint |
+
+For tests or quick scripts, you can create tables directly from your model definitions with `conn:create_tables(Users, Issues)`. For production applications, prefer versioned SQL migrations (`ob db migrate`).
+
+---
+
+## ActiveRecord / DAO Shortcuts
+
+Every table object returned by `conn:table(...)` comes with ergonomic ActiveRecord-style methods for common single-record operations — keeping your services concise and readable:
+
+```lua
+-- Insert a row and immediately return the newly created record (with its generated `id`)
+local issue = Issues:create({
+    title       = "Fix login redirect",
+    description = "After login, redirect back to the original URL.",
+    priority    = "high",
+    author_id   = 1,
+})
+print(issue.id, issue.status) --> 1, "open"
+
+-- Fetch a single record by primary key (returns nil if not found)
+local found = Issues:find(1)
+
+-- Fetch all rows in the table
+local all_issues = Issues:all()
+
+-- Count rows (optionally filtered by a table of exact matches)
+local total = Issues:count()
+local open_count = Issues:count({ status = "open" })
+
+-- Check if at least one matching row exists
+if Issues:exists({ title = "Fix login redirect" }) then
+    print("Duplicate title!")
+end
+
+-- Update specific fields by ID (returns true if a row was updated)
+Issues:update(issue.id, { status = "closed", priority = "low" })
+
+-- Toggle a boolean/0-1 column by ID in one atomic query
+Issues:toggle(issue.id, "pinned")
+
+-- Delete a record by ID (returns true if deleted)
+Issues:destroy(issue.id)
 ```
 
 ---
 
-## ActiveRecord / Django Shortcuts & Fluent SQL DSL
+## Fluent Query Builder
+
+When you need filtering, searching, sorting, pagination, or `JOIN`s, call `:select(...)` or `:where(...)` on a table to enter the **Fluent Query Builder**. Every builder method returns the builder itself so you can chain clauses cleanly, and executes only when you call a terminal method (`:all()`, `:first()`, `:count()`, or `:exec()`).
+
+### Filtering with `:where()`, `:where_like()`, and `:where_or_like()`
 
 ```lua
--- Direct CRUD shortcuts (no Lua boilerplate needed!)
-local created = Tasks:create({ title = "Ship v0.2.0", priority = "high" })
-local task    = Tasks:find(created.id)
-local exists  = Tasks:exists({ priority = "high" })
-local total   = Tasks:count({ done = 0 })
-
-Tasks:update(created.id, { title = "Ship Orbita v0.2.0" })
-Tasks:toggle(created.id, "done")
-Tasks:destroy(created.id)
-
--- Fluent SQL DSL with JOINs, LIKE, ordering & pagination
-local rows = Tasks:select({ "tasks.id", "tasks.title", "users.name as author" })
-    :join("users", "tasks.user_id", "users.id")
-    :where({ done = 0 })
-    :where_or_like({ "title", "description" }, "%Orbita%")
-    :order_by("id", "desc")
+-- Exact match via table
+local urgent = Issues:select()
+    :where({ status = "open", priority = "urgent" })
+    :order_by("created_at", "desc")
     :limit(20)
     :all()
 
--- Atomic transactions (auto-COMMIT / auto-ROLLBACK on error)
-conn:transaction(function()
-    Tasks:insert({ title = "Step 1" })
-    Tasks:insert({ title = "Step 2" })
+-- Comparison operators: =, !=, <>, <, <=, >, >=, LIKE
+local recent = Issues:select()
+    :where("id", ">", 100)
+    :where("status", "!=", "archived")
+    :order_by("id", "desc")
+    :limit(10)
+    :offset(20)
+    :all()
+
+-- Search across a single column or multiple columns (OR LIKE)
+local matches = Issues:select()
+    :where_or_like({ "title", "description" }, "%timeout%")
+    :all()
+```
+
+### Joining Tables (`:join()` & `:left_join()`)
+When querying across related tables, use `:join` (INNER JOIN) or `:left_join` (LEFT JOIN) along with qualified column names (`table.column`) and aliases (`table.column as alias`):
+
+```lua
+local rows = Issues:select({
+        "issues.*",
+        "users.name as author_name",
+        "users.email as author_email",
+    })
+    :left_join("users", "issues.author_id", "users.id")
+    :where("issues.id", "=", issue_id)
+    :order_by("issues.created_at", "desc")
+    :first()
+```
+
+!!! note "Qualified Column Validation"
+    `ob:db` validates every identifier in `:select()`, `:join()`, `:left_join()`, `:where()`, `:where_like()`, `:where_or_like()`, and `:order_by()`. Both plain column names (`status`) and table-qualified names (`issues.status`) are accepted, while arbitrary SQL fragments are rejected immediately to prevent SQL injection.
+
+### Bulk Updates & Deletes
+You can also build filtered `UPDATE` and `DELETE` queries without loading rows into memory first:
+
+```lua
+-- Close all stale draft issues in a single query
+local affected = Issues:update({ status = "closed" })
+    :where({ status = "draft" })
+    :exec()
+
+-- Delete old audit logs
+Issues:delete()
+    :where("id", "<", 500)
+    :exec()
+```
+
+---
+
+## Transactions & Atomic Rollbacks
+
+Whenever an operation must modify multiple tables atomically — such as creating an order and decrementing product stock, or transferring funds between accounts — wrap it in `conn:transaction(fn)`.
+
+- If `fn()` returns normally, Orbita **commits** the transaction automatically.
+- If `fn()` throws an error (via `error(...)` or a failed constraint), Orbita **rolls back** every statement inside the block and re-raises the error.
+
+```lua
+local order = conn:transaction(function()
+    local product = Products:find(product_id)
+    if not product or product.stock < qty then
+        error("Insufficient stock")
+    end
+
+    Products:update(product.id, { stock = product.stock - qty })
+
+    return Orders:create({
+        product_id  = product.id,
+        quantity    = qty,
+        total_cents = product.price_cents * qty,
+    })
 end)
 ```
 
+!!! warning "Keep Transactions Short"
+    Never make external HTTP calls (`http.fetch`), send emails, or sleep inside `conn:transaction(...)`. On SQLite, an open write transaction holds the single writer lock; keep transactions strictly to fast database operations and enqueue side effects with `ob:queue` afterwards.
+
 ---
 
-## SQL Migrations (`ob db migrate`)
+## Raw SQL Escape Hatch
 
-Track schema evolution cleanly with sequential SQL files in `migrations/`:
+For advanced queries such as `GROUP BY`, window functions, CTEs (`WITH ...`), or database-specific features, use `conn:query(sql, params)` for reads and `conn:exec(sql, params)` for writes:
+
+```lua
+local summary = conn:query([[
+    SELECT status, COUNT(*) AS total
+    FROM issues
+    WHERE author_id = ?
+    GROUP BY status
+    ORDER BY total DESC
+]], { user_id })
+
+for _, row in ipairs(summary) do
+    print(row.status, row.total)
+end
+```
+
+---
+
+## Migrations & Seeding (`ob db`)
+
+Orbita ships with a built-in SQL migration runner that works across SQLite, PostgreSQL, and MySQL. Each migration file lives in `migrations/` and contains both `Up` and `Down` sections:
 
 ```bash
-# 1. Generate a new migration
-ob g migration add_due_date_to_tasks
-# -> migrations/001_add_due_date_to_tasks.sql
+# Generate a new timestamped migration
+ob db make create_issues
 
-# 2. Check status
-ob db status
-#   [pending] 001_add_due_date_to_tasks.sql
-
-# 3. Apply pending migrations transactionally
+# Apply all pending migrations
 ob db migrate
-#   [OK] 001_add_due_date_to_tasks.sql
+
+# Inspect which migrations have been applied
+ob db status
+
+# Roll back the last migration (or --steps 3)
+ob db rollback --steps 1
+
+# Populate development data from db/seed.tyl
+ob db seed
 ```
 
-Applied migrations are recorded in `_orbita_migrations` inside your configured database.
+```sql
+-- migrations/20260401120000_create_issues.sql
+-- +migrate Up
+CREATE TABLE IF NOT EXISTS issues (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_issues_status ON issues (status);
 
----
-
-## PostgreSQL & MySQL Drivers
-
-`ob:db` supports **SQLite**, **PostgreSQL**, and **MySQL** through the exact same API (`db.default()`, `db.connect(url)`, `conn:table(...)`, `:join`, `:transaction`). Switch drivers simply by changing `[database].path` (or `ORBITA_DB` / `DATABASE_URL`):
-
-```toml
-# config.toml
-[database]
-url = "postgres://user:pass@127.0.0.1:5432/orbita"
-# or: url = "mysql://user:pass@127.0.0.1:3306/orbita"
-# or: path = "storage/app.db"
-```
-
-- Placeholders (`?`) are automatically rewritten to `$1, $2, ...` for PostgreSQL.
-- `conn:driver()` returns `"sqlite"`, `"postgres"`, or `"mysql"`.
-- DDL (`create_tables`) adapts automatically (`BIGSERIAL` on Postgres, `BIGINT AUTO_INCREMENT` on MySQL, `INTEGER PRIMARY KEY AUTOINCREMENT` on SQLite).
-
-## Rollback & Seeders (`ob db rollback`, `ob db seed`)
-
-Include `-- +migrate Up` and `-- +migrate Down` sections in your `.sql` migrations to support rollbacks across SQLite, PostgreSQL, and MySQL:
-
-```bash
-ob db migrate              # Apply pending migrations
-ob db rollback             # Roll back the last migration (--steps N for multiple)
-ob db seed                 # Run seeds/seed.tyl (or pass a custom path)
-ob db status               # Inspect applied vs pending migrations
+-- +migrate Down
+DROP TABLE IF EXISTS issues;
 ```
 
 ---
 
-## Connection Pooling & Concurrency
+## Avoiding the N+1 Query Problem
 
-Orbita optimizes database concurrency automatically per driver so you rarely need manual pool tuning:
+A common performance trap is fetching a list of parent records and then running a query inside a `for` loop for each item:
 
-- **SQLite (WAL Reader Pool)**: Disk-backed SQLite databases automatically enable `PRAGMA journal_mode = WAL`, `synchronous = NORMAL`, `busy_timeout = 5000`, and open a **4-connection read-only pool** alongside the primary writer connection. Read queries (`SELECT`) are distributed round-robin across readers while writes and transactions serialize cleanly on the writer.
-- **PostgreSQL**: `db.connect("postgres://...")` opens a **4-connection round-robin pool** automatically, pinning slot 0 for the duration of any `conn:transaction(...)`.
-- **MySQL**: Backed by `mysql::Pool` with dedicated transaction connections when inside `conn:transaction(...)`.
+```lua
+-- ❌ BAD (N+1 queries: 1 query for issues + N queries for authors)
+local issues = Issues:all()
+for _, issue in ipairs(issues) do
+    issue.author = Users:find(issue.author_id)
+end
 
-## Best Practices & Gotchas
+-- ✅ GOOD (1 single JOIN query)
+local issues = Issues:select({ "issues.*", "users.name as author_name" })
+    :left_join("users", "issues.author_id", "users.id")
+    :order_by("issues.id", "desc")
+    :all()
+```
 
-- **Use `conn:transaction(fn)` for multi-step writes**: Any `error(...)` thrown inside `fn` automatically executes `ROLLBACK` across SQLite, PostgreSQL, and MySQL.
-- **Isolated tests with `:memory:`**: Pass `ORBITA_DB=:memory:` when running `ob test` so every test suite executes in milliseconds against a clean in-memory database without touching `storage/app.db`.
-- **Query builder syntax**: Pass column lists as a table (`Posts:select({ "posts.*", "users.name as author" })`), join with 3 arguments (`:join("users", "users.id", "posts.author_id")`), and sort with 2 arguments (`:order_by("id", "DESC")`).
+---
 
-**See also:** [Validation & Forms](../fullstack/validation.md) · [Three-Layer Caching](cache.md)
+## Testing with In-Memory SQLite
+
+In `ob test`, you can point `DATABASE_URL=":memory:"` or call `db.connect(":memory:")` to run your entire repository layer at full speed with zero disk I/O and complete test isolation between test cases.
