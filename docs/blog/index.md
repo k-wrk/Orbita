@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.2: Operability](v0.9.2.md)** *(2026-12-12)*
+  Request ids, one instance migrates at a time, SIGTERM drains requests, and fixes found on real PostgreSQL and MySQL.
 - **[Orbita v0.9.1: English & safe defaults](v0.9.1.md)** *(2026-12-12)*
   English validation messages with `ob g locale`, the signing secret checked at boot, `ob test` off the development database, and the public surface recorded in a test. Three breaking changes, each with a one-line migration.
 - **[Orbita v0.9.0: Stabilisation](v0.9.0.md)** *(2026-12-12)*

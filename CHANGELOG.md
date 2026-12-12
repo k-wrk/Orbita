@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-12
+
 *Milestone 0.9.2, "Operability".*
 
 ### Fixed
@@ -482,7 +484,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/k-wrk/Orbita/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/k-wrk/Orbita/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/k-wrk/Orbita/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/k-wrk/Orbita/compare/v0.7.0...v0.8.0

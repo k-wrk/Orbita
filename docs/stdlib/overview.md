@@ -62,7 +62,7 @@ Instead of hunting through dozens of third-party packages for routing, SQL pools
 
 Every TypeLua script also has access to the read-only global `ob` table without calling `require`:
 
-- `ob.version` — Current Orbita runtime version string (e.g. `"0.9.1"`).
+- `ob.version` — Current Orbita runtime version string (e.g. `"0.9.2"`).
 - `ob.args` — 1-indexed array of extra CLI arguments passed after `--`.
 - `ob.class(base?)` — Ergonomic OOP class factory with `init` constructors and single inheritance.
 - `ob.deprecate(what, instead, removed_in?)` — Print `deprecated: <what> will be removed in <removed_in>, use <instead>` to stderr, once per `what` (`removed_in` defaults to `"2.0"`). Use it in your own libraries; set `ORBITA_NO_DEPRECATIONS=1` to silence every deprecation warning.
