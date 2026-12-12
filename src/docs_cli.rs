@@ -215,6 +215,7 @@ local msg = i18n.t("errors.required", { field = "email" })
 - `ob build <file> --target js [-o out.js]`
 - `ob tailwind [args...]` (auto-downloads standalone Tailwind v4 CLI)
 - `ob fmt` | `ob lint` | `ob lsp`
+- `ob doctor [--json] [--strict]` (environment check) | `ob routes [file] [--json]` (routing table)
 - `ob docs [topic]` | `ob search <query>`
 "#,
     },

@@ -6,6 +6,10 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.7.0: the Developer Kit](v0.7.0.md)** *(2026-12-12)*
+  `ob g model` (model + migration + test), `ob db migrate --generate` (migrations from your models), a project kit in every scaffold (`justfile`, `docker-compose.yml`, `infra/dev.sh`, ADRs), four agent skills, and every guide bundled into `ob docs` / `ob search`.
+- **[Orbita v0.6.0 — Foundations: `ob doctor`, `ob routes`, Security Hardening & Fuzzing](v0.6.0.md)** *(2026-12-12)*
+  `ob doctor`, `ob routes`, a full security audit closed (`cargo audit` 26 → 0), PostgreSQL TLS, `ob:mongo` hardening, the new `ob fmt`, end-to-end CLI tests, eight fuzz targets and CI gates.
 - **[Orbita v0.5.0 — Postgres/MySQL, Auth, `ob:cli`, Path Aliases & Rebrand](v0.5.0.md)** *(2026-12-08)*
   PostgreSQL & MySQL in `ob:db`, `ob db rollback`/`seed`, SQLite & Redis cache drivers, `ob:auth` (JWT, signed cookies, Policies), `ob:i18n`, `ob:cli` + `ob cmd` + `--api`/`--cli`, `@src/` path aliases, `ob console`, `ob tailwind`, AI Agents (`--agent-init`, `ob docs`, `llms.txt`), TypeLua Guide, and new Blue & Gold rebrand.
 - **[Orbita v0.4.0 — Durable Workflows, Batteries & AI-First DX](v0.4.0.md)** *(2026-12-01)*
