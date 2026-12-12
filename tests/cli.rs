@@ -505,3 +505,106 @@ fn the_web_scaffold_may_reach_the_dev_postgres_port() {
         "{manifest}"
     );
 }
+
+/// A project with one model, no migrations and an empty SQLite database.
+fn model_project(name: &str) -> Project {
+    let p = Project::new(name);
+    p.ok(&["init", "--api"]);
+    p
+}
+
+fn replace_in(p: &Project, rel: &str, from: &str, to: &str) {
+    let path = p.dir.join(rel);
+    let s = std::fs::read_to_string(&path).unwrap();
+    assert!(s.contains(from), "{rel} lacks {from:?}");
+    std::fs::write(path, s.replace(from, to)).unwrap();
+}
+
+#[test]
+fn migrate_generate_writes_create_table_for_a_new_model_and_applies_nothing() {
+    let p = model_project("gen-create");
+    let out = p.ok(&["db", "migrate", "--generate"]);
+    assert!(out.contains("001_schema_sync.sql"), "{out}");
+    let sql = std::fs::read_to_string(p.dir.join("migrations/001_schema_sync.sql")).unwrap();
+    assert!(sql.contains("CREATE TABLE IF NOT EXISTS items ("), "{sql}");
+    assert!(sql.contains("name TEXT NOT NULL"), "{sql}");
+    assert!(
+        sql.contains("-- +migrate Down\nDROP TABLE IF EXISTS items;"),
+        "{sql}"
+    );
+    // Generating loads the models but must not create their tables.
+    assert!(
+        p.ok(&["db", "status"])
+            .contains("[pending] 001_schema_sync.sql")
+    );
+    // Applying it brings the database in sync with the model.
+    p.ok(&["db", "migrate"]);
+    let again = p.ok(&["db", "migrate", "--generate"]);
+    assert!(again.contains("nothing to generate"), "{again}");
+    assert!(!p.exists("migrations/002_schema_sync.sql"));
+}
+
+#[test]
+fn migrate_generate_adds_new_columns_and_reports_the_unsafe_ones() {
+    let p = model_project("gen-columns");
+    p.ok(&["db", "migrate", "--generate"]);
+    p.ok(&["db", "migrate"]);
+    replace_in(
+        &p,
+        "src/apps/items/model.tyl",
+        "    created_at =",
+        "    stock = db.integer():default(0),\n    sku = db.text():not_null(),\n    slug = db.text():unique(),\n    created_at =",
+    );
+    let out = p.ok(&["db", "migrate", "--generate", "--name", "add_stock"]);
+    assert!(out.contains("002_add_stock.sql"), "{out}");
+    assert!(
+        out.contains("items.sku") && out.contains("NOT NULL"),
+        "{out}"
+    );
+    assert!(
+        out.contains("items.slug") && out.contains("UNIQUE"),
+        "{out}"
+    );
+    let sql = std::fs::read_to_string(p.dir.join("migrations/002_add_stock.sql")).unwrap();
+    assert!(
+        sql.contains("ALTER TABLE items ADD COLUMN stock INTEGER DEFAULT 0;"),
+        "{sql}"
+    );
+    assert!(!sql.contains("sku") && !sql.contains("slug"), "{sql}");
+    assert!(
+        sql.contains("ALTER TABLE items DROP COLUMN stock;"),
+        "{sql}"
+    );
+    // The generated migration really runs, and rolls back.
+    p.ok(&["db", "migrate"]);
+    p.ok(&["db", "rollback"]);
+}
+
+#[test]
+fn migrate_generate_refuses_pending_migrations_and_projects_without_models() {
+    let p = model_project("gen-guards");
+    p.ok(&["db", "migrate", "--generate"]);
+    let out = p.ob(&["db", "migrate", "--generate"]);
+    assert!(!out.status.success());
+    assert!(plain(&out).contains("still pending"), "{}", plain(&out));
+
+    let empty = Project::new("gen-empty");
+    empty.write("src/main.tyl", "print('hi')\n");
+    let out = empty.ob(&["db", "migrate", "--generate"]);
+    assert!(!out.status.success());
+    assert!(plain(&out).contains("no models found"), "{}", plain(&out));
+}
+
+#[test]
+fn migrate_generate_picks_up_models_from_ob_g_model() {
+    let p = model_project("gen-gmodel");
+    p.ok(&["g", "model", "Post", "title:string:required"]);
+    p.ok(&["db", "migrate"]);
+    // `ob g model` wrote its own migration; the generated diff finds nothing left to do for it,
+    // but the scaffold's `items` table is new.
+    let out = p.ok(&["db", "migrate", "--generate"]);
+    assert!(out.contains("002_schema_sync.sql"), "{out}");
+    let sql = std::fs::read_to_string(p.dir.join("migrations/002_schema_sync.sql")).unwrap();
+    assert!(sql.contains("CREATE TABLE IF NOT EXISTS items"), "{sql}");
+    assert!(!sql.contains("posts"), "{sql}");
+}

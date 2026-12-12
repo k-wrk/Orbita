@@ -61,6 +61,9 @@ impl UserData for OrbTable {
         methods.add_method("create_sql", |_, this, ()| Ok(this.build_create_sql()));
 
         methods.add_method("create_table", |_, this, ()| {
+            if collect::collecting() {
+                return Ok(());
+            }
             let ddl = this.build_create_sql();
             this.db.exec_sql(&ddl, &[])?;
             Ok(())

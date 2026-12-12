@@ -11,6 +11,7 @@ use rusqlite::{Connection, types::Value as SqlValue};
 
 use crate::runtime::stdlib::RuntimeContext;
 
+mod collect;
 mod conn;
 mod convert;
 mod delete;
@@ -26,6 +27,7 @@ mod update;
 mod validate;
 pub use validate::fuzz_ident;
 
+pub use collect::{CollectedColumn, CollectedTable, collected_tables, set_collect_mode};
 use conn::*;
 pub(crate) use convert::lua_table_to_sql_params;
 use convert::*;

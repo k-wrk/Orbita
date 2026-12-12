@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+*Milestone 0.7.0, "the developer kit".*
+
 ### Added
 
 - **Project kit in the `--web` and `--api` scaffolds**: a `justfile` (`dev`, `up`, `doctor`,
@@ -27,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `deploying-orbita`) that point at `ob docs` and the online guides. The web
   scaffold's network permission now includes `127.0.0.1:5433`, and the API scaffold gained a
   `compile` script.
+- **`ob db migrate --generate [--name <name>]`** diffs the models (`conn:table(...)`, collected without
+  touching the database) against the live SQLite / PostgreSQL / MySQL schema and writes a migration
+  for new tables and new columns. Unsafe changes (`UNIQUE`, `PRIMARY KEY`, `NOT NULL` without a
+  default, SQLite non-constant defaults) and database-only objects are reported as notes, never as
+  SQL. Nothing is applied, and it refuses to run while migrations are pending.
 - `ob g model Post title:string age:integer` — generates the model (typed schema DSL), a
   migration for the configured dialect and a passing test. Fields take `:required` / `:unique`.
 

@@ -278,11 +278,14 @@ overwrite an existing model or test, and a rejected field list writes nothing.
 Orbita ships with a built-in SQL migration runner that works across SQLite, PostgreSQL, and MySQL. Each migration file lives in `migrations/` and contains both `Up` and `Down` sections:
 
 ```bash
-# Generate a new timestamped migration
-ob db make create_issues
+# Create an empty, numbered migration file (migrations/NNN_create_issues.sql)
+ob g migration create_issues
 
 # Apply all pending migrations
 ob db migrate
+
+# Or: write a migration from your models (see "Schema-derived migrations" below)
+ob db migrate --generate
 
 # Inspect which migrations have been applied
 ob db status
@@ -308,6 +311,43 @@ CREATE INDEX IF NOT EXISTS idx_issues_status ON issues (status);
 -- +migrate Down
 DROP TABLE IF EXISTS issues;
 ```
+
+
+### Schema-derived migrations (`ob db migrate --generate`)
+
+Instead of writing SQL by hand, let Orbita compare your models with the database:
+
+```bash
+ob db migrate            # first, bring the database up to date
+# ...edit a model: add `stock = db.integer():default(0)` to `Items`...
+ob db migrate --generate --name add_item_stock
+```
+
+```text
+Wrote migrations/002_add_item_stock.sql (1 statement(s)).
+Review it, then apply it with `ob db migrate`.
+```
+
+The command loads `src/main.tyl` (with `http.serve` disabled), `src/models/*.tyl` and
+`src/apps/*/model.tyl`, and records every `conn:table(name, columns)`. While it does, `create_tables`
+and `create_table` do nothing, so nothing is created in the database. It then reads the live
+schema (SQLite, PostgreSQL or MySQL) and writes **only the changes that are safe for existing rows**:
+
+| Difference | Result |
+| :--- | :--- |
+| A model whose table does not exist | `CREATE TABLE IF NOT EXISTS`, rollback drops it |
+| A column the table lacks | `ALTER TABLE ... ADD COLUMN`, rollback drops the column |
+| A column that cannot be added in place (`PRIMARY KEY`, `UNIQUE`, `NOT NULL` without a default, or on SQLite a non-constant default such as `default_now()`) | A **note**; write that migration by hand |
+| A table or column that only the database has | A **note**; it is left alone |
+| A changed column type or constraint | Not detected |
+
+It never applies anything and it never drops or alters existing data. It refuses to run while
+migrations are pending, so the diff is taken against an up-to-date database. Always read the
+generated file before `ob db migrate`.
+
+!!! note "Top-level code runs"
+    Like `ob routes`, the command executes your entry point's top-level code (minus the HTTP
+    server). Keep side effects such as seeding out of module scope.
 
 ---
 

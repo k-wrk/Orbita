@@ -520,6 +520,9 @@ impl UserData for OrbDb {
                     .then_with(|| a.0.cmp(&b.0))
             });
 
+            if collect::collecting() {
+                collect::record(&name, &cols);
+            }
             lua.create_userdata(OrbTable {
                 db: this.clone(),
                 name,
@@ -530,6 +533,9 @@ impl UserData for OrbDb {
 
         // db:create_tables(Users, Tasks, ...) — estilo Exposed SchemaUtils.create(...)
         methods.add_method("create_tables", |_, this, args: MultiValue| {
+            if collect::collecting() {
+                return Ok(());
+            }
             for val in args {
                 if let Value::UserData(ud) = val {
                     let tbl = ud.borrow::<OrbTable>()?;

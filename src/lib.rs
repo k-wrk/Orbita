@@ -38,6 +38,7 @@ pub mod pkg_cache;
 pub mod repl;
 pub mod runner;
 pub mod runtime;
+pub mod schema_diff;
 pub mod spec;
 pub mod tailwind;
 pub mod template;

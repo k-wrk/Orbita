@@ -368,8 +368,16 @@ pub enum GenerateKind {
 
 #[derive(Debug, Subcommand)]
 pub enum DbCommands {
-    /// Apply all pending SQL migrations in migrations/
-    Migrate,
+    /// Apply all pending SQL migrations in migrations/, or with --generate write one from the models
+    Migrate {
+        /// Instead of applying, diff the models (`conn:table(...)`) against the database and write
+        /// a migration for new tables and new columns. Nothing is applied.
+        #[arg(long)]
+        generate: bool,
+        /// Name of the generated migration (default: schema_sync)
+        #[arg(long, requires = "generate")]
+        name: Option<String>,
+    },
     /// Roll back the last N applied migrations using their `-- +migrate Down` SQL
     Rollback {
         /// Number of migrations to roll back (default: 1)

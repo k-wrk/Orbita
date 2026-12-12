@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -149,6 +149,51 @@ impl MigrationDb {
                 Ok(Self::Sqlite(c))
             }
         }
+    }
+
+    /// Every table in the database with its column names, in column order.
+    fn live_schema(&mut self) -> Result<BTreeMap<String, Vec<String>>> {
+        let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        match self {
+            Self::Sqlite(conn) => {
+                let mut stmt = conn.prepare(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+                )?;
+                let tables: Vec<String> = stmt
+                    .query_map([], |row| row.get::<_, String>(0))?
+                    .collect::<std::result::Result<_, _>>()?;
+                for table in tables {
+                    let quoted = table.replace('"', "\"\"");
+                    let mut info = conn.prepare(&format!("PRAGMA table_info(\"{quoted}\")"))?;
+                    let cols: Vec<String> = info
+                        .query_map([], |row| row.get::<_, String>(1))?
+                        .collect::<std::result::Result<_, _>>()?;
+                    out.insert(table, cols);
+                }
+            }
+            Self::Postgres(client) => {
+                for row in client.query(
+                    "SELECT table_name::text, column_name::text FROM information_schema.columns \
+                     WHERE table_schema = current_schema() ORDER BY table_name, ordinal_position",
+                    &[],
+                )? {
+                    out.entry(row.get::<_, String>(0))
+                        .or_default()
+                        .push(row.get::<_, String>(1));
+                }
+            }
+            Self::Mysql(conn) => {
+                let rows: Vec<(String, String)> = conn.query(
+                    "SELECT CAST(table_name AS CHAR), CAST(column_name AS CHAR) \
+                     FROM information_schema.columns WHERE table_schema = DATABASE() \
+                     ORDER BY table_name, ordinal_position",
+                )?;
+                for (t, c) in rows {
+                    out.entry(t).or_default().push(c);
+                }
+            }
+        }
+        Ok(out)
     }
 
     fn ensure_table(&mut self) -> Result<()> {
@@ -314,6 +359,13 @@ impl MigrationDb {
             }
         }
     }
+}
+
+/// The dialect of the configured database and the tables and columns it holds right now.
+pub fn live_schema(project_dir: &Path) -> Result<(DbDialect, BTreeMap<String, Vec<String>>)> {
+    let dialect = DbDialect::from_target(&AppConfig::load(project_dir).database.path);
+    let mut db = MigrationDb::open(project_dir)?;
+    Ok((dialect, db.live_schema()?))
 }
 
 /// Executa todas as migrations pendentes em `migrations/*.sql` dentro de transação.

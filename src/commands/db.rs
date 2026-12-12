@@ -4,11 +4,21 @@ use anyhow::Result;
 
 use crate::cli::*;
 use crate::runtime::OrbRuntime;
-use crate::{migrations, permissions};
+use crate::runtime::db::{collected_tables, set_collect_mode};
+use crate::runtime::router;
+use crate::{migrations, permissions, schema_diff};
+
+use super::routes::resolve_entry;
 
 pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
     match command {
-        DbCommands::Migrate => {
+        DbCommands::Migrate {
+            generate: true,
+            name,
+        } => {
+            generate_from_models(cwd, name).await?;
+        }
+        DbCommands::Migrate { .. } => {
             let applied = migrations::run_migrations(cwd)?;
             if applied.is_empty() {
                 println!("Database is up to date (no pending migrations).");
@@ -64,6 +74,116 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// Files that conventionally declare models, loaded in addition to the entry point.
+fn model_files(cwd: &Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let mut push_dir = |dir: std::path::PathBuf, only: Option<&str>| {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            return;
+        };
+        let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        files.sort();
+        for p in files {
+            let is_src = matches!(
+                p.extension().and_then(|e| e.to_str()),
+                Some("tyl") | Some("lua")
+            );
+            let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+            if p.is_file() && is_src && !stem.ends_with("_test") && only.is_none_or(|o| stem == o) {
+                out.push(p);
+            }
+        }
+    };
+    push_dir(cwd.join("src/models"), None);
+    if let Ok(rd) = std::fs::read_dir(cwd.join("src/apps")) {
+        let mut apps: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        apps.sort();
+        for app in apps {
+            push_dir(app, Some("model"));
+        }
+    }
+    out
+}
+
+/// `ob db migrate --generate`: loads the models without touching the database, diffs them
+/// against the live schema and writes the difference as a new migration. Nothing is applied.
+async fn generate_from_models(cwd: &Path, name: Option<String>) -> Result<()> {
+    let pending: Vec<_> = migrations::migration_status(cwd)?
+        .into_iter()
+        .filter(|m| !m.applied)
+        .collect();
+    if !pending.is_empty() {
+        anyhow::bail!(
+            "{} migration(s) are still pending (first: {}). Run `ob db migrate` first, so the \
+             diff is taken against an up-to-date database.",
+            pending.len(),
+            pending[0].name
+        );
+    }
+
+    set_collect_mode(true);
+    router::set_dump_mode(true);
+    let loaded = load_models(cwd).await;
+    router::set_dump_mode(false);
+    set_collect_mode(false);
+    loaded?;
+
+    let models = collected_tables();
+    if models.is_empty() {
+        anyhow::bail!(
+            "no models found. Declare tables with `conn:table(name, columns)` in src/models/*.tyl, \
+             src/apps/<app>/model.tyl, or in a file that src/main.tyl requires."
+        );
+    }
+
+    let (dialect, live) = migrations::live_schema(cwd)?;
+    let plan = schema_diff::diff(&models, &live, dialect);
+
+    for note in &plan.notes {
+        println!("  note: {note}");
+    }
+    if plan.is_empty() {
+        if plan.notes.is_empty() {
+            println!(
+                "The database already matches {} model table(s); nothing to generate.",
+                models.len()
+            );
+        } else {
+            println!("No safe change to generate; see the notes above.");
+        }
+        return Ok(());
+    }
+    let path = migrations::generate_migration_with_sql(
+        cwd,
+        name.as_deref().unwrap_or("schema_sync"),
+        &plan.up.join("\n\n"),
+        &plan.down.join("\n"),
+    )?;
+    println!("Wrote {} ({} statement(s)).", path.display(), plan.up.len());
+    println!("Review it, then apply it with `ob db migrate`.");
+    Ok(())
+}
+
+async fn load_models(cwd: &Path) -> Result<()> {
+    let rt = OrbRuntime::new(
+        cwd.to_path_buf(),
+        permissions::Permissions::allow_all(),
+        None,
+        Vec::new(),
+    )?;
+    if let Ok(entry) = resolve_entry(cwd, None) {
+        rt.run_file(&entry)
+            .await
+            .map_err(|e| anyhow::anyhow!("while loading {}: {e:#}", entry.display()))?;
+    }
+    for file in model_files(cwd) {
+        rt.run_file(&file)
+            .await
+            .map_err(|e| anyhow::anyhow!("while loading {}: {e:#}", file.display()))?;
     }
     Ok(())
 }
