@@ -58,7 +58,7 @@ pub enum FetchError {
     Join { spec: String, message: String },
 }
 
-/// Resultado de um download e extração concluídos em staging.
+/// Result of a download and extraction completed in staging.
 #[derive(Debug)]
 pub struct FetchedPackage {
     pub staging_root: PathBuf,
@@ -69,13 +69,13 @@ pub struct FetchedPackage {
 }
 
 impl FetchedPackage {
-    /// Remove o diretório temporário de staging (chamado após armazenamento ou em caso de erro).
+    /// Removes the temporary staging directory (called after storing or on error).
     pub fn cleanup(&self) {
         let _ = fs::remove_dir_all(&self.staging_root);
     }
 }
 
-/// Cliente HTTP reutilizável para downloads em streaming do GitHub.
+/// Reusable HTTP client for streaming downloads from GitHub.
 /// Upper bound for one downloaded package tarball.
 const MAX_PACKAGE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -115,8 +115,8 @@ impl Fetcher {
         })
     }
 
-    /// Baixa o tarball via HTTP streaming, extrai removendo o diretório raiz `<repo>-<ref>/`
-    /// e calcula o hash SHA-256 determinístico do conteúdo extraído.
+    /// Downloads the tarball over streaming HTTP and extracts it, dropping the root directory `<repo>-<ref>/`
+    /// and computes the deterministic SHA-256 hash of the extracted content.
     pub async fn fetch_to_staging(
         &self,
         spec: &PackageSpec,
@@ -165,7 +165,7 @@ impl Fetcher {
         let tarball_path = staging_root.join("archive.tar.gz");
         let extracted_dir = staging_root.join("content");
 
-        // Streaming HTTP direto para disco sem bufferizar o arquivo inteiro em RAM.
+        // Streams HTTP straight to disk without buffering the whole file in RAM.
         let mut file = tokio::fs::File::create(&tarball_path)
             .await
             .map_err(|source| FetchError::Extract {
@@ -206,7 +206,7 @@ impl Fetcher {
         })?;
         drop(file);
 
-        // Descompressão, extração (stripping root dir) e hashing executados fora da thread async.
+        // Decompression, extraction (stripping the root dir) and hashing run off the async thread.
         let spec_for_task = spec_str.clone();
         let tarball_for_task = tarball_path.clone();
         let extracted_for_task = extracted_dir.clone();
@@ -247,7 +247,7 @@ impl Fetcher {
     }
 }
 
-/// Garante limpeza automática do diretório de staging se ocorrer erro antes da conclusão.
+/// Guarantees the staging directory is cleaned up if an error happens before completion.
 struct StagingGuard {
     path: PathBuf,
     armed: bool,
@@ -271,8 +271,8 @@ impl Drop for StagingGuard {
     }
 }
 
-/// Extrai um arquivo `.tar.gz` removendo o diretório raiz `<repo>-<ref>/` interno do GitHub.
-/// Também captura o commit SHA resolvido caso o cabeçalho PAX global (`pax_global_header`) esteja presente.
+/// Extracts a `.tar.gz` file, removing the GitHub-internal root directory `<repo>-<ref>/` interno do GitHub.
+/// Also captures the resolved commit SHA when the global PAX header (`pax_global_header`) is present.
 /// Resolves `.` and `..` lexically, without touching the filesystem.
 ///
 /// The path may not exist yet (a symlink target inside the package is
@@ -293,7 +293,7 @@ fn normalize_lexically(path: &Path) -> PathBuf {
 
 fn extract_tarball_strip_root(tarball_path: &Path, dest_dir: &Path) -> io::Result<Option<String>> {
     fs::create_dir_all(dest_dir)?;
-    // Canonicalizado para que a verificação de escape dos symlinks compare
+    // Canonicalized so the symlink-escape check compares
     // caminhos absolutos.
     let dest_dir = &dest_dir
         .canonicalize()
@@ -309,7 +309,7 @@ fn extract_tarball_strip_root(tarball_path: &Path, dest_dir: &Path) -> io::Resul
         let mut entry = entry_res?;
         let entry_type = entry.header().entry_type();
 
-        // O GitHub (via `git archive`) inclui o commit SHA exato no `comment` do PAX global header.
+        // GitHub (via `git archive`) puts the exact commit SHA in the `comment` of the global PAX header.
         if entry_type == EntryType::XGlobalHeader {
             if let Ok(Some(exts)) = entry.pax_extensions() {
                 for ext in exts.flatten() {
@@ -356,12 +356,12 @@ fn extract_tarball_strip_root(tarball_path: &Path, dest_dir: &Path) -> io::Resul
             && let Ok(Some(target)) = entry.link_name()
         {
             {
-                // Um symlink **relativo** para fora da raiz de extração
-                // (`../../etc/passwd`) escapava do diretório do pacote: o
-                // alvo é resolvido a partir do diretório do próprio link.
+                // A **relative** symlink pointing outside the extraction root
+                // (`../../etc/passwd`) used to escape the package directory: the
+                // target is resolved from the directory of the link itself.
                 let target_path = Path::new(target.as_ref());
                 let safe_target = if target_path.is_absolute() {
-                    // Symlinks absolutos são sempre perigosos.
+                    // Absolute symlinks are always dangerous.
                     None
                 } else {
                     let parent = out_path.parent().unwrap_or(dest_dir);
@@ -399,13 +399,13 @@ fn extract_tarball_strip_root(tarball_path: &Path, dest_dir: &Path) -> io::Resul
     Ok(resolved_rev)
 }
 
-/// Remove o primeiro componente de caminho (`<repo>-<ref>/`) e bloqueia qualquer tentativa de path traversal.
+/// Strips the first path component (`<repo>-<ref>/`) and blocks any path traversal attempt.
 fn strip_first_component_safe(path: &Path) -> Option<PathBuf> {
     let mut components = path
         .components()
         .filter(|c| !matches!(c, Component::CurDir));
 
-    // Descarta o diretório raiz `<repo>-<ref>/`.
+    // Discards the root directory `<repo>-<ref>/`.
     match components.next()? {
         Component::Normal(_) => {}
         _ => return None,

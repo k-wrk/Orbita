@@ -123,7 +123,7 @@ async fn sync_project(project_dir: &Path) -> Result<()> {
 
     let mut outcomes = Vec::new();
     while let Some(res) = tasks.join_next().await {
-        let outcome = res.context("falha interna em tarefa concorrente de sincronização")??;
+        let outcome = res.context("internal failure in a concurrent sync task")??;
         outcomes.push(outcome);
     }
 
@@ -137,7 +137,7 @@ async fn sync_project(project_dir: &Path) -> Result<()> {
         if outcome.from_cache {
             cached_count += 1;
             println!(
-                "  [cache] {} ({}@{}) sha256:{} ({} hardlinks, {} cópias)",
+                "  [cache] {} ({}@{}) sha256:{} ({} hardlinks, {} copies)",
                 outcome.locked.name,
                 outcome.locked.source,
                 outcome.locked.requested,
@@ -149,7 +149,7 @@ async fn sync_project(project_dir: &Path) -> Result<()> {
             downloaded_count += 1;
             total_bytes += outcome.downloaded_bytes;
             println!(
-                "  [fetch] {} ({}@{}) {} sha256:{} ({} hardlinks, {} cópias)",
+                "  [fetch] {} ({}@{}) {} sha256:{} ({} hardlinks, {} copies)",
                 outcome.locked.name,
                 outcome.locked.source,
                 outcome.locked.requested,

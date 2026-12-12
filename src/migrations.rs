@@ -56,7 +56,7 @@ pub fn split_up_down_sql(raw: &str) -> (String, Option<String>) {
     (up_sql, down_sql)
 }
 
-/// Gera uma nova migration sequencial em `migrations/001_<name>.sql`
+/// Generates a new sequential migration in `migrations/001_<name>.sql`
 pub fn generate_migration(project_dir: &Path, raw_name: &str) -> Result<PathBuf> {
     let clean: String = raw_name
         .trim()
@@ -416,7 +416,7 @@ pub fn reset_database(project_dir: &Path) -> Result<(usize, usize)> {
     Ok((tables.len(), applied))
 }
 
-/// Executa todas as migrations pendentes em `migrations/*.sql` dentro de transação.
+/// Runs every pending migration in `migrations/*.sql` inside a transaction.
 pub fn run_migrations(project_dir: &Path) -> Result<Vec<String>> {
     let mut db = MigrationDb::open(project_dir)?;
     db.ensure_table()?;
@@ -439,7 +439,7 @@ pub fn run_migrations(project_dir: &Path) -> Result<Vec<String>> {
     Ok(newly_applied)
 }
 
-/// Reverte as últimas `steps` migrations aplicadas usando a seção `-- +migrate Down`.
+/// Rolls back the last `steps` applied migrations using the `-- +migrate Down` section.
 pub fn rollback_migrations(project_dir: &Path, steps: usize) -> Result<Vec<String>> {
     let mut db = MigrationDb::open(project_dir)?;
     db.ensure_table()?;
@@ -471,7 +471,7 @@ pub fn rollback_migrations(project_dir: &Path, steps: usize) -> Result<Vec<Strin
     Ok(rolled_back)
 }
 
-/// Retorna o status de todas as migrations (`applied` vs `pending`).
+/// Returns the status of every migration (`applied` vs `pending`).
 pub fn migration_status(project_dir: &Path) -> Result<Vec<MigrationStatus>> {
     let mut db = MigrationDb::open(project_dir)?;
     db.ensure_table()?;

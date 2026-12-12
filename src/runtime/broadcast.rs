@@ -100,7 +100,7 @@ fn fake_broadcast_store() -> &'static Mutex<Option<Vec<BroadcastRecord>>> {
     FAKE_BROADCAST.get_or_init(|| Mutex::new(None))
 }
 
-/// Matching simples de wildcard para padrões como `"private:order.*"` ou `"presence:room.*"`.
+/// Simple wildcard matching for patterns such as `"private:order.*"` ou `"presence:room.*"`.
 pub fn match_channel_pattern(pattern: &str, channel: &str) -> Option<String> {
     if let Some(prefix) = pattern.strip_suffix('*') {
         channel.strip_prefix(prefix).map(|rest| rest.to_string())
@@ -218,7 +218,7 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
         })?,
     )?;
 
-    // broadcast.subscribe_once(channel, timeout_ms?) -> envelope_table | nil (útil em testes e SSE)
+    // broadcast.subscribe_once(channel, timeout_ms?) -> envelope_table | nil (useful in tests and SSE)
     t.set(
         "subscribe_once",
         lua.create_async_function(
@@ -237,7 +237,7 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
         )?,
     )?;
 
-    // broadcast.ws_handler() -> async function(ws, req) para http.serve({ ws = broadcast.ws_handler() }, ...)
+    // broadcast.ws_handler() -> async function(ws, req) for http.serve({ ws = broadcast.ws_handler() }, ...)
     {
         let auths = authorizers.clone();
         t.set(
@@ -255,7 +255,7 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                         let send_fn: Function = ws_ud.get("send")?;
                         let recv_fn: Function = ws_ud.get("recv")?;
 
-                        // Forwarders ativos para este socket: channel -> (JoinHandle, Option<member_id>)
+                        // Active forwarders for this socket: channel -> (JoinHandle, Option<member_id>)
                         let mut subs: HashMap<
                             String,
                             (tokio::task::JoinHandle<()>, Option<String>),
@@ -264,7 +264,7 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                         loop {
                             let msg_val: Value = recv_fn.call_async(ws_ud.clone()).await?;
                             let Value::String(raw) = msg_val else {
-                                break; // conexão fechada
+                                break; // connection closed
                             };
                             let text = raw.to_str()?.to_string();
                             let Ok(cmd) = serde_json::from_str::<serde_json::Value>(&text) else {
@@ -398,7 +398,7 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                             }
                         }
 
-                        // Cleanup na desconexão
+                        // Cleanup on disconnect
                         for (channel, (handle, mid)) in subs {
                             handle.abort();
                             if let Some(m) = mid {

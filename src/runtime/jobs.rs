@@ -281,7 +281,7 @@ pub fn build_queue_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
         })?,
     )?;
 
-    // queue.fake() — intercepta pushes em memória para testes in-process
+    // queue.fake() — intercepts pushes in memory for in-process tests
     t.set(
         "fake",
         lua.create_function(|_, ()| {

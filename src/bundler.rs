@@ -34,9 +34,9 @@ pub struct CompileReport {
     pub embedded_assets: usize,
 }
 
-/// Verifica se o executável atual contém um bundle Orbita anexado ao final (estilo `go build` / `bun build --compile`).
+/// Checks whether the current executable carries an Orbita bundle appended at the end (estilo `go build` / `bun build --compile`).
 pub fn try_load_embedded_bundle() -> Result<Option<LoadedBundle>> {
-    let exe_path = std::env::current_exe().context("falha ao localizar executável atual")?;
+    let exe_path = std::env::current_exe().context("failed to locate the current executable")?;
     let mut file = File::open(&exe_path)?;
     let file_len = file.metadata()?.len();
 
@@ -78,19 +78,19 @@ pub fn try_load_embedded_bundle() -> Result<Option<LoadedBundle>> {
         if path == META_ENTRY {
             meta = Some(
                 serde_json::from_slice(&buf)
-                    .context("metadados __orb_meta__.json inválidos no executável")?,
+                    .context("invalid __orb_meta__.json metadata in the executable")?,
             );
         } else {
             files.insert(path, buf);
         }
     }
 
-    let meta = meta.context("metadados __orb_meta__.json ausentes no executável")?;
+    let meta = meta.context("missing __orb_meta__.json metadata in the executable")?;
     Ok(Some(LoadedBundle { meta, files }))
 }
 
-/// Compila um projeto Lua/TypeLua/Luax + dependências `.orb/packages/` + arquivos `[embed]`
-/// em um único executável autocontido.
+/// Compiles a Lua/TypeLua/Luax project + `.orb/packages/` dependencies + `[embed]` files
+/// into a single self-contained executable.
 pub fn compile_single_executable(
     project_dir: &Path,
     entry_file: &Path,
@@ -106,12 +106,9 @@ pub fn compile_single_executable(
     } else {
         abs_project.join(entry_file)
     };
-    let abs_entry = abs_entry.canonicalize().with_context(|| {
-        format!(
-            "arquivo de entrada '{}' não encontrado",
-            entry_file.display()
-        )
-    })?;
+    let abs_entry = abs_entry
+        .canonicalize()
+        .with_context(|| format!("entry file '{}' not found", entry_file.display()))?;
 
     let entry_rel = abs_entry
         .strip_prefix(&abs_project)
@@ -135,7 +132,7 @@ pub fn compile_single_executable(
         let meta_bytes = serde_json::to_vec(&meta)?;
         append_bytes(&mut tar, META_ENTRY, &meta_bytes)?;
 
-        // 2. Código-fonte do projeto (.lua, .tyl, .luax, .tylx) e .orb/packages/
+        // 2. Project source (.lua, .tyl, .luax, .tylx) e .orb/packages/
         let mut code_files = Vec::new();
         collect_code_files(&abs_project, &abs_project, &mut code_files)?;
         if !code_files.iter().any(|(rel, _)| rel == &entry_rel) {
@@ -149,7 +146,7 @@ pub fn compile_single_executable(
             script_files += 1;
         }
 
-        // 3. Arquivos embutidos (via `[embed]` no orb.toml + `--embed` na CLI)
+        // 3. Embedded files (via `[embed]` in orb.toml + `--embed` on the CLI)
         let mut patterns: Vec<String> = extra_embed_globs.to_vec();
         if let Ok(Some(manifest)) = Manifest::load_optional(&abs_project)
             && let Some(embed_cfg) = manifest.embed
@@ -197,8 +194,9 @@ pub fn compile_single_executable(
         encoder.finish()?;
     }
 
-    // 4. Copia o binário atual do `orb` e anexa o archive + trailer
-    let current_exe = std::env::current_exe().context("falha ao localizar binário atual `orb`")?;
+    // 4. Copies the current `orb` binary and appends the archive + trailer
+    let current_exe =
+        std::env::current_exe().context("failed to locate the current `orb` binary")?;
     if let Some(parent) = output_path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -206,7 +204,7 @@ pub fn compile_single_executable(
     }
 
     let mut base_bytes = fs::read(&current_exe)?;
-    // Se o próprio binário atual já fosse um bundle, evita empilhar trailers
+    // If the current binary were already a bundle, avoid stacking trailers
     if base_bytes.len() >= 24 && &base_bytes[base_bytes.len() - 16..] == BUNDLE_MAGIC {
         let len_offset = base_bytes.len() - 24;
         let old_len =
@@ -216,7 +214,7 @@ pub fn compile_single_executable(
     }
 
     let mut out_file = File::create(output_path)
-        .with_context(|| format!("não foi possível criar '{}'", output_path.display()))?;
+        .with_context(|| format!("could not create '{}'", output_path.display()))?;
     out_file.write_all(&base_bytes)?;
     out_file.write_all(&tar_buf)?;
     out_file.write_all(&(tar_buf.len() as u64).to_le_bytes())?;
@@ -285,7 +283,7 @@ fn is_lua_source(name: &str) -> bool {
 
 fn resolve_embed_pattern(project_root: &Path, pattern: &str) -> Vec<PathBuf> {
     let norm = pattern.trim_start_matches("./");
-    // Trata padrões recursivos de diretório como `assets/**` ou `assets/**/*` diretamente
+    // Handles recursive directory patterns such as `assets/**` or `assets/**/*` directly
     if let Some(dir_prefix) = norm
         .strip_suffix("/**/*")
         .or_else(|| norm.strip_suffix("/**"))

@@ -136,7 +136,7 @@ impl OrbRouter {
             .replace('\\', "/");
         let files = collect_route_files(&st.ctx, &norm_dir)?;
 
-        // Agrupa arquivos pareados pelo caminho base sem extensão (ex: index.tyl + index.html + index.css)
+        // Groups paired files by the base path without extension (e.g. index.tyl + index.html + index.css)
         let mut grouped: HashMap<String, PairedRoute> = HashMap::new();
         let mut ordered_bases: Vec<String> = Vec::new();
 
@@ -177,7 +177,7 @@ impl OrbRouter {
             let Some(paired) = grouped.remove(&base_key) else {
                 continue;
             };
-            // Ignora arquivos .css soltos sem .html nem .tyl correspondente
+            // Ignores stray .css files with no matching .html or .tyl
             if paired.script_key.is_none() && paired.template_key.is_none() {
                 continue;
             }

@@ -1,7 +1,7 @@
 use super::kit;
 use super::*;
 
-/// Inicializa um projeto web completo no padrão canônico do Orbita Meta-Framework
+/// Initializes a complete web project in the canonical Orbita layout
 /// (`ob.toml`, `.gitignore`, `public/`, `storage/`, `src/main.tyl`, `src/config/database.tyl`, `src/apps/home/`).
 pub fn init_web_project(project_dir: &Path, name: Option<String>) -> Result<Vec<PathBuf>> {
     let pkg_name = name.unwrap_or_else(|| {
@@ -192,9 +192,9 @@ Always prefer built-in modules over external packages:
     Ok(created)
 }
 
-/// Inicializa um projeto REST API enxuto (`ob init --api`, estilo `rails new --api`):
-/// sem `public/`, sem `.html` e sem CSRF de formulário — já vem com `ob:router`, CORS,
-/// Security Headers, Rate Limit, `ob:db`, JWT (`ob:auth`), `/api/health`, `/api/v1/items` e teste in-process.
+/// Initializes a lean REST API project (`ob init --api`, like `rails new --api`):
+/// no `public/`, no `.html` and no form CSRF; it already ships with `ob:router`, CORS,
+/// Security Headers, Rate Limit, `ob:db`, JWT (`ob:auth`), `/api/health`, `/api/v1/items` and an in-process test.
 pub fn init_api_project(project_dir: &Path, name: Option<String>) -> Result<Vec<PathBuf>> {
     let pkg_name = name.unwrap_or_else(|| {
         project_dir
@@ -292,9 +292,9 @@ include = ["src/**", "migrations/**"]
     Ok(created)
 }
 
-/// Inicializa um projeto de ferramenta CLI standalone (`ob init --cli`):
-/// `ob.toml`, `src/main.tyl` com `ob:cli` (subcomandos, tabela, box, flags),
-/// `src/commands/status.tyl` e teste automatizado pronto para compilar em binário único.
+/// Initializes a standalone CLI tool project (`ob init --cli`):
+/// `ob.toml`, `src/main.tyl` with `ob:cli` (subcommands, table, box, flags),
+/// `src/commands/status.tyl` and an automated test, ready to compile into a single binary.
 pub fn init_cli_project(project_dir: &Path, name: Option<String>) -> Result<Vec<PathBuf>> {
     let pkg_name = name.unwrap_or_else(|| {
         project_dir

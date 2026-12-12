@@ -1,7 +1,7 @@
 use super::*;
 
 pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
-    // Middleware embutido de CORS (preflight OPTIONS + headers explícitos)
+    // Built-in CORS middleware (OPTIONS preflight + explicit headers)
     t.set(
         "cors",
         lua.create_function(|lua, opts: Option<Table>| {

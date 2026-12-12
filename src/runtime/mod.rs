@@ -36,7 +36,7 @@ use crate::permissions::Permissions;
 use crate::pkg_cache::packages_dir;
 use crate::runtime::stdlib::{RuntimeContext, create_jsx_fn, load_builtin_module};
 
-/// Motor de execução Luau do Orbita, com suporte a `.lua`, `.tyl` (TypeLua) e `.luax`/`.tylx`.
+/// Orbita Luau execution engine, with support for `.lua`, `.tyl` (TypeLua) e `.luax`/`.tylx`.
 pub struct OrbRuntime {
     lua: Lua,
     ctx: RuntimeContext,
@@ -69,7 +69,7 @@ impl OrbRuntime {
         &self.lua
     }
 
-    /// Executa um arquivo `.lua`, `.tyl`, `.luax` ou `.tylx` de forma assíncrona.
+    /// Runs a `.lua`, `.tyl`, `.luax` or `.tylx` file asynchronously.
     pub async fn run_file(&self, entry_path: &Path) -> Result<()> {
         let display_name = entry_path.to_string_lossy().to_string();
         let raw_source = std::fs::read_to_string(entry_path)
@@ -94,7 +94,7 @@ impl OrbRuntime {
         self.eval_source(&source, &format!("@{entry_key}")).await
     }
 
-    /// Avalia código Lua/TypeLua/Luax diretamente.
+    /// Evaluates Lua/TypeLua/Luax code directly.
     pub async fn eval_source(&self, source: &str, chunk_name: &str) -> Result<()> {
         let chunk = self.lua.load(source).set_name(chunk_name);
         chunk
@@ -104,7 +104,7 @@ impl OrbRuntime {
         Ok(())
     }
 
-    /// Avalia expressão e retorna o valor (usado pelo REPL).
+    /// Evaluates an expression and returns the value (used by the REPL).
     pub async fn eval_value(&self, source: &str, chunk_name: &str) -> Result<Value> {
         let chunk = self.lua.load(source).set_name(chunk_name);
         chunk
@@ -137,7 +137,7 @@ pub fn prepare_source(raw: &str, filename: &str) -> Result<String> {
 fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
     let globals = lua.globals();
 
-    // Global `ob_jsx` para arquivos `.luax` / `.tylx`
+    // Global `ob_jsx` for `.luax` / `.tylx` files
     let jsx_fn = create_jsx_fn(lua)?;
     globals.set("ob_jsx", jsx_fn.clone())?;
 
@@ -165,7 +165,7 @@ fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
     ob_tbl.set("args", args_tbl)?;
     globals.set("ob", ob_tbl)?;
 
-    // Cache de módulos carregados via `require()`
+    // Cache of modules loaded through `require()`
     let module_cache: Arc<Mutex<HashMap<String, RegistryKey>>> =
         Arc::new(Mutex::new(HashMap::new()));
     let ctx_clone = ctx.clone();
@@ -188,7 +188,7 @@ fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
             }
         }
 
-        // 2. Módulos nativos `ob:*`
+        // 2. Native modules `ob:*`
         if spec.starts_with("ob:") {
             if let Some(module_tbl) = load_builtin_module(lua, &spec, &ctx_clone)? {
                 let val = Value::Table(module_tbl);
@@ -201,7 +201,7 @@ fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
             )));
         }
 
-        // 3. Resolução em bundle embutido ou sistema de arquivos (.tyl, .lua, .luax, .ob/packages)
+        // 3. Resolution in the embedded bundle or the file system (.tyl, .lua, .luax, .ob/packages)
         let (module_name, raw_code) = resolve_module_source(&ctx_clone, &spec)
             .or_else(|first| match &fallback {
                 // Not found next to the caller: keep the old project-root / `src/` lookup.
@@ -318,7 +318,7 @@ fn expand_path_alias(ctx: &RuntimeContext, spec: &str) -> String {
     spec.to_string()
 }
 
-/// Resolve módulos locais (`./foo`, `@src/utils`, `src/utils`), TypeLua (`.tyl`), `.luax` e pacotes `.ob/packages/<alias>`.
+/// Resolves local modules (`./foo`, `@src/utils`, `src/utils`), TypeLua (`.tyl`), `.luax` and `.ob/packages/<alias>` packages.
 fn resolve_module_source(ctx: &RuntimeContext, spec: &str) -> Result<(String, String)> {
     let extensions = ["", ".tyl", ".lua", ".luax", ".tylx"];
     let init_files = ["init.tyl", "init.lua", "init.luax", "init.tylx"];
@@ -344,7 +344,7 @@ fn resolve_module_source(ctx: &RuntimeContext, spec: &str) -> Result<(String, St
         );
     }
 
-    // A) Se houver bundle embutido, busca primeiro na memória
+    // A) If there is an embedded bundle, look in memory first
     if let Some(ref embedded) = ctx.embedded_files {
         let mut candidates = Vec::new();
         for ext in &extensions {
@@ -373,7 +373,7 @@ fn resolve_module_source(ctx: &RuntimeContext, spec: &str) -> Result<(String, St
         pkg_root.clone(),
     ];
 
-    // Se `spec` for um alias de pacote direto (ex: `require("json")`), busca também em `.orb/packages/<alias>/src/`
+    // If `spec` is a direct package alias (e.g. `require("json")`), also look in `.orb/packages/<alias>/src/`
     if !normalized.contains('/') && !normalized.starts_with('.') {
         search_roots.push(pkg_root.join(&normalized));
         search_roots.push(pkg_root.join(&normalized).join("src"));
@@ -407,13 +407,13 @@ fn resolve_module_source(ctx: &RuntimeContext, spec: &str) -> Result<(String, St
     )
 }
 
-/// Construtor nativo `ob.class(base?)`: abstrai `__index`, `setmetatable`, `new(...)` e herança.
+/// Native constructor `ob.class(base?)`: abstracts `__index`, `setmetatable`, `new(...)` and inheritance.
 fn create_class_fn(lua: &Lua) -> mlua::Result<mlua::Function> {
     lua.create_function(|lua, base: Option<mlua::Table>| {
         let cls = lua.create_table()?;
         cls.set("__index", cls.clone())?;
 
-        // Método `Cls.new(...)`
+        // The `Cls.new(...)` method
         let cls_for_new = cls.clone();
         let new_fn = lua.create_function(move |lua, args: mlua::MultiValue| {
             let instance = lua.create_table()?;
@@ -427,8 +427,8 @@ fn create_class_fn(lua: &Lua) -> mlua::Result<mlua::Function> {
         })?;
         cls.set("new", new_fn.clone())?;
 
-        // Metatable da própria classe: permite chamar `Cls(...)` como atalho para `Cls.new(...)`
-        // e herdar métodos de `base` quando informado (`ob.class(Base)`).
+        // Metatable of the class itself: lets you call `Cls(...)` as a shortcut for `Cls.new(...)`
+        // and inherit methods from `base` when given (`ob.class(Base)`).
         let cls_mt = lua.create_table()?;
         if let Some(base_tbl) = base {
             cls_mt.set("__index", base_tbl)?;
@@ -438,7 +438,7 @@ fn create_class_fn(lua: &Lua) -> mlua::Result<mlua::Function> {
             lua.create_function(move |_, args: mlua::MultiValue| {
                 let mut v = args.into_vec();
                 if !v.is_empty() {
-                    v.remove(0); // descarta o próprio `cls` passado pelo `__call`
+                    v.remove(0); // drops the `cls` that `__call` passes in
                 }
                 new_fn.call::<Value>(mlua::MultiValue::from_vec(v))
             })?,

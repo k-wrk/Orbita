@@ -1,6 +1,6 @@
 use super::*;
 
-/// Gera um novo App modular (estilo Django): `src/apps/<name>/`
+/// Generates a new modular app (Django style): `src/apps/<name>/`
 pub fn generate_app(project_dir: &Path, raw_name: &str) -> Result<Vec<PathBuf>> {
     let name = sanitize_ident(raw_name)?;
     let app_dir = project_dir.join("src/apps").join(&name);
@@ -74,19 +74,19 @@ end)
     Ok(created)
 }
 
-/// Gera uma rota pareada (`.tyl` + `.html`) em `src/apps/<app>/routes/<route_path>`
-/// Formato de `spec`: `<app>/<route_path>` (ex: `tasks/archive` ou `tasks/[id]`)
+/// Generates a paired route (`.tyl` + `.html`) in `src/apps/<app>/routes/<route_path>`
+/// Format of `spec`: `<app>/<route_path>` (e.g. `tasks/archive` or `tasks/[id]`)
 pub fn generate_route(project_dir: &Path, spec: &str) -> Result<Vec<PathBuf>> {
     let norm = spec.trim().trim_matches('/').replace('\\', "/");
     let Some((app_name, route_rel)) = norm.split_once('/') else {
         bail!(
-            "formato inválido '{spec}': use '<app>/<rota>' (ex: 'tasks/archive' ou 'tasks/[id]')"
+            "invalid format '{spec}': use '<app>/<route>' (e.g. 'tasks/archive' or 'tasks/[id]')"
         );
     };
     let app = sanitize_ident(app_name)?;
     let route_clean = route_rel.trim_matches('/');
     if route_clean.is_empty() || route_clean.contains("..") {
-        bail!("caminho de rota inválido: '{route_rel}'");
+        bail!("invalid route path: '{route_rel}'");
     }
 
     let base = project_dir
@@ -133,12 +133,12 @@ return {{
     Ok(created)
 }
 
-/// Gera um componente separado estilo Angular (`.tyl` + `.html` + `.css`)
-/// Formato de `spec`: `<app>/<component_name>` (ex: `tasks/badge`)
+/// Generates a separate component, Angular style (`.tyl` + `.html` + `.css`)
+/// Format of `spec`: `<app>/<component_name>` (e.g. `tasks/badge`)
 pub fn generate_component(project_dir: &Path, spec: &str) -> Result<Vec<PathBuf>> {
     let norm = spec.trim().trim_matches('/').replace('\\', "/");
     let Some((app_name, comp_raw)) = norm.split_once('/') else {
-        bail!("formato inválido '{spec}': use '<app>/<componente>' (ex: 'tasks/badge')");
+        bail!("invalid format '{spec}': use '<app>/<component>' (e.g. 'tasks/badge')");
     };
     let app = sanitize_ident(app_name)?;
     let comp = sanitize_ident(comp_raw)?;
@@ -192,9 +192,9 @@ end
     Ok(created)
 }
 
-/// Gera um módulo de autenticação completo (`ob g auth` — estilo Rails 8 / Laravel Breeze):
+/// Generates a complete authentication module (`ob g auth`, Rails 8 / Laravel Breeze style):
 /// `src/apps/auth/{model.tyl, middleware.tyl, routes/login.tyl+.html, routes/register.tyl+.html, routes/logout.tyl}`
-/// usando Argon2id (`ob:crypto`), signed cookies (`ob:auth`) e `ob:cache`.
+/// using Argon2id (`ob:crypto`), signed cookies (`ob:auth`) and `ob:cache`.
 pub fn generate_auth(project_dir: &Path) -> Result<Vec<PathBuf>> {
     let mut created = Vec::new();
     let auth_dir = project_dir.join("src/apps/auth");
@@ -245,7 +245,7 @@ pub fn generate_auth(project_dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(created)
 }
 
-/// Gera um comando customizado estilo Laravel Artisan em `src/commands/<name>.tyl`.
+/// Generates a custom command, Laravel Artisan style, in `src/commands/<name>.tyl`.
 pub fn generate_command(project_dir: &Path, raw_name: &str) -> Result<PathBuf> {
     let clean = raw_name
         .trim()

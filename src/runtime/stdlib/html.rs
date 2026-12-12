@@ -1,7 +1,7 @@
 use super::*;
 
 // ============================================================================
-// orb:html (SSR para .luax / JSX em Lua)
+// orb:html (SSR for .luax / JSX in Lua)
 // ============================================================================
 
 pub fn build_html_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
@@ -110,7 +110,7 @@ pub fn create_jsx_fn(lua: &Lua) -> LuaResult<Function> {
                 None => lua.create_table()?,
             };
 
-            // Se a tag for um componente (função Lua), invoca o componente com props + children
+            // If the tag is a component (a Lua function), call the component with props + children
             if let Value::Function(func) = tag {
                 props_tbl.set("children", children_tbl)?;
                 return func.call::<Value>(props_tbl);
@@ -135,7 +135,7 @@ pub fn render_vnode(val: &Value) -> LuaResult<String> {
         Value::String(s) => Ok(escape_html(&s.to_str()?)),
         Value::Table(tbl) => {
             if !tbl.get::<bool>("__orb_vnode").unwrap_or(false) {
-                // Array de filhos
+                // Array of children
                 let mut out = String::new();
                 let len = tbl.raw_len();
                 for i in 1..=len {

@@ -19,7 +19,7 @@ fn fallback_map() -> &'static Mutex<BTreeMap<String, serde_json::Value>> {
     FALLBACK_CONTEXT.get_or_init(|| Mutex::new(BTreeMap::new()))
 }
 
-/// Executa uma Future com um `ob:context` isolado para aquele request/job/workflow.
+/// Runs a Future with an isolated `ob:context` for that request/job/workflow.
 pub async fn with_task_context<F, T>(fut: F) -> T
 where
     F: std::future::Future<Output = T>,
@@ -67,7 +67,7 @@ pub fn clear_context() {
     }
 }
 
-/// Snapshot do contexto atual (usado automaticamente pelo `ob:log`).
+/// Snapshot of the current context (used automatically by `ob:log`).
 pub fn current_context_snapshot() -> BTreeMap<String, serde_json::Value> {
     if let Ok(map) = TASK_CONTEXT.try_with(|cell| cell.borrow().clone()) {
         return map;
@@ -205,7 +205,7 @@ pub fn now_unix_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// Gera URL assinada com HMAC-SHA256 e parâmetro opcional `expires`.
+/// Generates a signed URL with HMAC-SHA256 and an optional `expires` parameter.
 /// Default lifetime of a signed URL when the caller does not specify one.
 pub const DEFAULT_SIGNED_URL_TTL_SECS: u64 = 3600;
 
@@ -258,7 +258,7 @@ pub fn create_signed_url(
     }
 }
 
-/// Valida uma URL assinada (path + query string) com verificação constant-time e checagem de expiração.
+/// Validates a signed URL (path + query string) with a constant-time check and expiry check.
 pub fn verify_signed_url(url_or_path: &str, secret: &str) -> bool {
     let (base_path, qs) = match url_or_path.split_once('?') {
         Some((p, q)) => (p, q),

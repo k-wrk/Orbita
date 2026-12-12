@@ -474,9 +474,9 @@ pub fn lint_source(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
 
     diags.extend(lint_inline_secret(filename, raw));
 
-    // 1b. Componentes que devolvem markup como string sao escapados pelo
-    //     renderizador — o que costuma ser uma surpresa. O aviso aponta o
-    //     `html.raw(...)` como a forma explicita de emitir markup.
+    // 1b. Components that return markup as a string are escaped by the
+    //     renderer, which is often a surprise. The warning points to
+    //     `html.raw(...)` as the explicit way to emit markup.
     if filename.ends_with(".tyl") {
         for (idx, line) in raw.lines().enumerate() {
             let trimmed = line.trim();

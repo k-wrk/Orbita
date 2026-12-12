@@ -137,7 +137,7 @@ fn scope_key_from_value(val: &Value) -> String {
     }
 }
 
-/// Bucket determinístico 0..100 para rollout gradual baseado em SHA-256(name:subject).
+/// Deterministic bucket 0..100 for gradual rollout, based on SHA-256(name:subject).
 pub fn rollout_bucket(name: &str, subject: &str) -> u8 {
     let mut hasher = Sha256::new();
     hasher.update(name.as_bytes());

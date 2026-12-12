@@ -22,8 +22,8 @@ pub enum RunnerError {
     },
 }
 
-/// Executa um script definido em `[scripts]` no `abi.toml`, injetando `ABI_PACKAGES_DIR`
-/// e repassando argumentos extras ao shell do sistema.
+/// Runs a script defined in `[scripts]` of `abi.toml`, injecting `ABI_PACKAGES_DIR`
+/// and passing extra arguments to the system shell.
 pub async fn run_script(
     project_dir: &Path,
     manifest: &Manifest,
@@ -35,7 +35,7 @@ pub async fn run_script(
             String::from(" (nenhum script definido)")
         } else {
             let names: Vec<&str> = manifest.scripts.keys().map(String::as_str).collect();
-            format!("\n  scripts disponíveis: {}", names.join(", "))
+            format!("\n  available scripts: {}", names.join(", "))
         };
         return Err(RunnerError::ScriptNotFound {
             name: script_name.to_string(),
@@ -80,7 +80,7 @@ pub async fn run_script(
     Ok(status.code().unwrap_or(1))
 }
 
-/// Exibe de forma limpa a árvore de dependências declaradas, versões, status e prefixo SHA-256.
+/// Prints a clean tree of declared dependencies, versions, status and SHA-256 prefix.
 pub fn print_tree(
     project_dir: &Path,
     manifest: &Manifest,

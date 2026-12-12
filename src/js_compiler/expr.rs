@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn translate_expr(expr: &str) -> String {
-    // Expressão ternária inline do Luau: `if <cond> then <a> else <b>`
+    // Inline Luau ternary expression: `if <cond> then <a> else <b>`
     let trimmed = expr.trim();
     if let Some(after_if) = trimmed.strip_prefix("if ")
         && let Some((cond, rest)) = after_if.split_once(" then ")
@@ -22,7 +22,7 @@ pub(super) fn translate_expr(expr: &str) -> String {
     while i < bytes.len() {
         let ch = bytes[i];
 
-        // Preserva strings literais sem alterar conteúdo interno (com suporte completo a UTF-8)
+        // Preserves string literals without changing their content (full UTF-8 support)
         if ch == b'"' || ch == b'\'' {
             let quote = ch as char;
             out.push(quote);
@@ -42,7 +42,7 @@ pub(super) fn translate_expr(expr: &str) -> String {
             continue;
         }
 
-        // Função anônima inline Lua: `function(args) body end` -> `(args) => { body }`
+        // Inline Lua anonymous function: `function(args) body end` -> `(args) => { body }`
         if expr[i..].starts_with("function(")
             && let Some((js_fn, next_i)) = extract_inline_lua_function(expr, i)
         {
@@ -51,7 +51,7 @@ pub(super) fn translate_expr(expr: &str) -> String {
             continue;
         }
 
-        // Converte tabelas Lua `{ ... }` em objetos ou arrays JS
+        // Converts Lua tables `{ ... }` to JS objects or arrays
         if ch == b'{'
             && let Some((block, next_i)) = extract_braced_block(expr, i)
         {
@@ -60,7 +60,7 @@ pub(super) fn translate_expr(expr: &str) -> String {
             continue;
         }
 
-        // Operadores de 2 caracteres
+        // Two-character operators
         if i + 1 < bytes.len() {
             let two = &bytes[i..i + 2];
             if two == b".." {

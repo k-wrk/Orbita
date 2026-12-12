@@ -33,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the English text built into the binary for any missing key. Migration to keep the old text,
   byte for byte: `ob g locale pt-BR`, then `locale = "pt-BR"` under `[app]`. Code that compared the
   message text must change; the keys of the errors table (the field names) are unchanged.
+- **Orbita speaks English.** The error and status messages of the runtime and the CLI (bundler,
+  dependency sync, generators, JSX/LuaX errors, the built-in test assertions, the `ob run` script
+  list, the SQLite module) and the 404 page of the web scaffold were Portuguese and are English now.
+  Programs that matched those texts must be updated. The comments and doc comments in `src/` are
+  English too, and `tests/language.rs` fails the build on accented text or Portuguese words in
+  comments (UTF-8 fixtures in test code and the `pt-BR` catalogue are exempt).
 - `ob:i18n` starts in the locale configured in `[app] locale` instead of always `en`.
 
 ### Added

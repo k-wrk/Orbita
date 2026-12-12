@@ -98,11 +98,11 @@ pub(super) async fn handle_hyper_request_inner(
         let _ = headers_tbl.raw_set(key, val);
     }
 
-    // Lê body binário com limite de tamanho (proteção contra DoS / OOM + uploads binários intactos)
+    // Reads the binary body with a size limit (protection against DoS / OOM, binary uploads stay intact)
     //
-    // O limite de bytes não impede um *trickle*: o cliente envia os headers
-    // depressa e vai despejando o body aos poucos, retendo a conexão
-    // indefinidamente. Um prazo de leitura fecha essa janela.
+    // A byte limit does not stop a *trickle*: the client sends the headers
+    // quickly and then drips the body slowly, holding the connection
+    // indefinitely. A read deadline closes that window.
     let api_client = {
         let header = |name: &str| headers_tbl.raw_get::<Option<String>>(name).ok().flatten();
         crate::runtime::problem::wants_problem(
@@ -157,7 +157,7 @@ pub(super) async fn handle_hyper_request_inner(
     let _ = req_tbl.raw_set("headers", headers_tbl);
     let _ = req_tbl.raw_set("body", body_lua);
 
-    // Um handler pendurado consome a conexão e a task indefinidamente.
+    // A hung handler consumes the connection and the task indefinitely.
     let res_val = match tokio::time::timeout(
         HANDLER_TIMEOUT,
         crate::runtime::context::with_task_context(handler.call_async::<Value>(req_tbl)),
@@ -289,7 +289,7 @@ pub(super) fn extract_http_response(
             Ok((200, ct.to_string(), Vec::new(), bytes))
         }
         Value::Table(tbl) => {
-            // Se retornou diretamente um VNode de .luax / ob:html
+            // If it directly returned a VNode from .luax / ob:html
             if tbl.get::<bool>("__orb_vnode").unwrap_or(false) {
                 let html = prepend_doctype_if_html(render_vnode(&Value::Table(tbl))?);
                 return Ok((
@@ -316,7 +316,7 @@ pub(super) fn extract_http_response(
                             }
                         }
                         Value::Table(arr) => {
-                            // Suporte a múltiplos headers com mesmo nome (ex: Set-Cookie)
+                            // Support for multiple headers with the same name (e.g. Set-Cookie)
                             let len = arr.raw_len();
                             for i in 1..=len {
                                 if let Ok(s) = arr.raw_get::<String>(i) {
@@ -490,7 +490,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
 
                 let graceful = GracefulShutdown::new();
                 let served = Arc::new(AtomicUsize::new(0));
-                // Limite de conexões simultâneas: cada uma ocupa uma task.
+                // Limit on simultaneous connections: each one occupies a task.
                 let max_connections = std::env::var("ORBITA_MAX_CONNECTIONS")
                     .ok()
                     .and_then(|v| v.trim().parse::<usize>().ok())
@@ -562,9 +562,9 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                         .into_owned();
                     let watched = graceful.watch(conn);
 
-                    // Cada conexão ocupa uma task. Sem um semáforo, um
-                    // atacante abre conexões até esgotar os recursos do
-                    // processo. O limite é aplicado *antes* do spawn.
+                    // Each connection occupies a task. Without a semaphore, an
+                    // attacker opens connections until the resources of the
+                    // process run out. The limit is applied *before* the spawn.
                     let conn_permit = conn_semaphore.clone().acquire_owned().await.ok();
                     let handle = tokio::spawn(async move {
                         let _permit = conn_permit;
@@ -584,7 +584,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     }
                 }
 
-                // Drena conexões em andamento por até 5 segundos no shutdown
+                // Drains in-flight connections for up to 5 seconds on shutdown
                 let _ = tokio::time::timeout(Duration::from_secs(5), graceful.shutdown()).await;
                 Ok(())
             }

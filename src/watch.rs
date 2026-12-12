@@ -8,15 +8,15 @@ use anyhow::Result;
 use crate::permissions::Permissions;
 use crate::runtime::OrbRuntime;
 
-/// 0 quando fora de `--watch`; incrementa (1, 2, 3...) a cada reinício no modo `--watch`.
+/// 0 outside `--watch`; increments (1, 2, 3...) on every restart in `--watch` mode.
 static WATCH_BOOT_ID: AtomicU64 = AtomicU64::new(0);
 
 pub fn watch_boot_id() -> u64 {
     WATCH_BOOT_ID.load(Ordering::Relaxed)
 }
 
-/// Executa um arquivo em modo `--watch`, recarregando automaticamente ao salvar alterações.
-/// Suporta tanto scripts pontuais quanto servidores HTTP de longa duração (`http.serve`).
+/// Runs a file in `--watch` mode, reloading automatically when changes are saved.
+/// Supports both one-off scripts and long-running HTTP servers (`http.serve`).
 pub async fn run_watch(
     project_dir: &Path,
     entry_file: &Path,

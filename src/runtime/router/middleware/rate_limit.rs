@@ -1,7 +1,7 @@
 use super::*;
 
 pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
-    // Middleware embutido de Rate Limiting (sliding window por IP)
+    // Built-in Rate Limiting middleware (sliding window per IP)
     t.set(
         "rate_limit",
         lua.create_function(|lua, opts: Option<Table>| {

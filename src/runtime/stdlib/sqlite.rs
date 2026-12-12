@@ -21,7 +21,7 @@ impl UserData for SqliteDb {
                 .map_err(|_| mlua::Error::RuntimeError("sqlite lock poisoned".to_string()))?;
             let conn = guard
                 .as_ref()
-                .ok_or_else(|| mlua::Error::RuntimeError("conexão sqlite fechada".to_string()))?;
+                .ok_or_else(|| mlua::Error::RuntimeError("sqlite connection closed".to_string()))?;
 
             let sql_params = lua_table_to_sql_params(params)?;
             let mut stmt = conn
@@ -51,7 +51,7 @@ impl UserData for SqliteDb {
                     .lock()
                     .map_err(|_| mlua::Error::RuntimeError("sqlite lock poisoned".to_string()))?;
                 let conn = guard.as_ref().ok_or_else(|| {
-                    mlua::Error::RuntimeError("conexão sqlite fechada".to_string())
+                    mlua::Error::RuntimeError("sqlite connection closed".to_string())
                 })?;
 
                 run_cached_query(lua, conn, &sql, &sql_params, "ob:sqlite")

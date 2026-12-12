@@ -3,7 +3,7 @@ use super::*;
 pub(super) fn sanitize_ident(raw: &str) -> Result<String> {
     let s = raw.trim().to_ascii_lowercase().replace('-', "_");
     if s.is_empty() || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        bail!("nome inválido '{raw}': use apenas letras, números, '_' ou '-'");
+        bail!("invalid name '{raw}': use only letters, digits, '_' or '-'");
     }
     Ok(s)
 }

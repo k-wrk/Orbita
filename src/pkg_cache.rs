@@ -23,14 +23,14 @@ pub enum CacheError {
     },
 }
 
-/// Estatísticas da materialização de um pacote em `.abi/packages/<alias>/`.
+/// Statistics of materializing a package into `.abi/packages/<alias>/`.
 #[derive(Debug, Clone, Default)]
 pub struct MaterializeStats {
     pub hardlinked_files: usize,
     pub copied_files: usize,
 }
 
-/// Relatório da operação `abi cache clean`.
+/// Report of the `abi cache clean` operation.
 #[derive(Debug, Clone)]
 pub struct CleanReport {
     pub root: PathBuf,
@@ -40,14 +40,14 @@ pub struct CleanReport {
     pub dry_run: bool,
 }
 
-/// Gerenciador do cache global content-addressable (`~/.cache/abi/pkg/<owner>/<repo>/<sha256>/`).
+/// Manager of the global content-addressable cache (`~/.cache/abi/pkg/<owner>/<repo>/<sha256>/`).
 #[derive(Debug, Clone)]
 pub struct GlobalCache {
     root: PathBuf,
 }
 
 impl GlobalCache {
-    /// Abre o cache global usando `OB_CACHE_DIR` (se definido) ou o diretório padrão da plataforma.
+    /// Opens the global cache using `OB_CACHE_DIR` (if set) or the platform default directory.
     pub fn open() -> Result<Self, CacheError> {
         let root = if let Ok(custom) = std::env::var("OB_CACHE_DIR") {
             if !custom.trim().is_empty() {
@@ -70,18 +70,18 @@ impl GlobalCache {
         self.root.join("tmp")
     }
 
-    /// Caminho content-addressable de um pacote específico no cache global.
+    /// Content-addressable path of a specific package in the global cache.
     pub fn package_dir(&self, owner: &str, repo: &str, sha256: &str) -> PathBuf {
         self.pkg_root().join(owner).join(repo).join(sha256)
     }
 
-    /// Verifica se o pacote existe no cache global (checagem rápida de presença).
+    /// Checks whether the package exists in the global cache (quick presence check).
     pub fn has_package(&self, owner: &str, repo: &str, sha256: &str) -> bool {
         self.package_dir(owner, repo, sha256).is_dir()
     }
 
-    /// Verifica a integridade completa do pacote em cache recalculando o SHA-256 do conteúdo extraído.
-    /// Se o diretório existir mas estiver corrompido, remove-o automaticamente e retorna `Ok(false)`.
+    /// Verifies the full integrity of the cached package by recomputing the SHA-256 of the extracted content.
+    /// If the directory exists but is corrupted, it is removed automatically and `Ok(false)` is returned.
     pub fn verify_package(
         &self,
         owner: &str,
@@ -102,7 +102,7 @@ impl GlobalCache {
         }
     }
 
-    /// Cria um diretório temporário de staging dentro do mesmo filesystem do cache global.
+    /// Creates a temporary staging directory inside the same filesystem as the global cache.
     pub fn create_staging_dir(&self, prefix: &str) -> Result<PathBuf, CacheError> {
         let tmp_root = self.tmp_root();
         fs::create_dir_all(&tmp_root).map_err(|source| CacheError::Io {
@@ -134,12 +134,12 @@ impl GlobalCache {
             path: tmp_root,
             source: io::Error::new(
                 io::ErrorKind::AlreadyExists,
-                "não foi possível criar diretório temporário único",
+                "could not create a unique temporary directory",
             ),
         })
     }
 
-    /// Move um diretório extraído para o cache global de forma atômica (com fallback de cópia).
+    /// Moves an extracted directory into the global cache atomically (with a copy fallback).
     pub fn store_extracted(
         &self,
         owner: &str,
@@ -177,12 +177,12 @@ impl GlobalCache {
         match fs::rename(extracted_dir, &target) {
             Ok(()) => Ok(target),
             Err(_) if target.is_dir() => {
-                // Outro worker concorrente já armazenou o mesmo hash.
+                // Another concurrent worker already stored the same hash.
                 let _ = fs::remove_dir_all(extracted_dir);
                 Ok(target)
             }
             Err(_) => {
-                // Fallback caso o staging esteja em outro dispositivo.
+                // Fallback in case staging is on another device.
                 copy_dir_recursive(extracted_dir, &target, false)?;
                 let _ = fs::remove_dir_all(extracted_dir);
                 Ok(target)
@@ -190,7 +190,7 @@ impl GlobalCache {
         }
     }
 
-    /// Limpa o cache global (ou apenas simula com `dry_run = true`).
+    /// Cleans the global cache (or only simulates with `dry_run = true`).
     pub fn clean(&self, dry_run: bool) -> Result<CleanReport, CacheError> {
         let pkg_root = self.pkg_root();
         let tmp_root = self.tmp_root();
@@ -237,12 +237,12 @@ impl GlobalCache {
     }
 }
 
-/// Retorna `.ob/packages` dentro do diretório do projeto.
+/// Returns `.ob/packages` inside the project directory.
 pub fn packages_dir(project_dir: &Path) -> PathBuf {
     project_dir.join(OB_DIR).join(PACKAGES_SUBDIR)
 }
 
-/// Materializa um pacote do cache global em `.abi/packages/<alias>/` usando hardlinks (com fallback para cópia).
+/// Materializes a package from the global cache into `.abi/packages/<alias>/` using hardlinks (with a copy fallback).
 pub fn materialize_package(
     cache_pkg_dir: &Path,
     project_dir: &Path,
@@ -265,7 +265,7 @@ pub fn materialize_package(
     copy_dir_recursive(cache_pkg_dir, &dest, true)
 }
 
-/// Remove `.abi/packages/<alias>/` se existir.
+/// Removes `.abi/packages/<alias>/` if it exists.
 pub fn remove_materialized(project_dir: &Path, alias: &str) -> Result<bool, CacheError> {
     let dest = packages_dir(project_dir).join(alias);
     if !dest.exists() {
@@ -276,7 +276,7 @@ pub fn remove_materialized(project_dir: &Path, alias: &str) -> Result<bool, Cach
     Ok(true)
 }
 
-/// Remove diretórios órfãos em `.abi/packages/` que não pertencem mais às dependências ativas.
+/// Removes orphan directories in `.abi/packages/` that no longer belong to active dependencies.
 pub fn prune_materialized(
     project_dir: &Path,
     active_aliases: &HashSet<String>,
@@ -346,7 +346,7 @@ pub fn modes_digest(root: &Path) -> Result<Option<String>, CacheError> {
     }
 }
 
-/// Calcula um hash SHA-256 determinístico sobre todo o conteúdo extraído de um diretório.
+/// Computes a deterministic SHA-256 hash over all the extracted content of a directory.
 pub fn hash_directory(root: &Path) -> Result<String, CacheError> {
     let mut entries = Vec::new();
     collect_entries(root, root, &mut entries)?;
@@ -596,7 +596,7 @@ fn dir_usage(dir: &Path) -> Result<(usize, u64), CacheError> {
     Ok((files, bytes))
 }
 
-/// Formata tamanhos em bytes de forma legível para humanos.
+/// Formats sizes in bytes in a human-readable way.
 pub fn format_bytes(bytes: u64) -> String {
     const KIB: f64 = 1024.0;
     const MIB: f64 = 1024.0 * 1024.0;

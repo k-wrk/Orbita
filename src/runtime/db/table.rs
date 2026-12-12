@@ -192,7 +192,7 @@ impl UserData for OrbTable {
             Ok(rows.raw_len() > 0)
         });
 
-        // ActiveRecord / Eloquent: Tasks:destroy(id) -> boolean (deleta direto pela PK)
+        // ActiveRecord / Eloquent: Tasks:destroy(id) -> boolean (deletes directly by primary key)
         methods.add_method("destroy", |_, this, id: Value| {
             let sql = format!("DELETE FROM {} WHERE {} = ?", this.name, this.pk_col);
             let changed = this.db.exec_sql(&sql, &[lua_val_to_sql(id)?])?;
@@ -210,7 +210,7 @@ impl UserData for OrbTable {
             Ok(changed > 0)
         });
 
-        // ActiveRecord / Eloquent: Tasks:where({ done = 0 }) -> QueryBuilder direto (atalho sem :select())
+        // ActiveRecord / Eloquent: Tasks:where({ done = 0 }) -> QueryBuilder directly (shortcut without :select())
         methods.add_method("where", |lua, this, filters: Table| {
             let (clause, params) = build_where_from_table(&filters)?;
             let mut wheres = Vec::new();
@@ -259,8 +259,8 @@ impl UserData for OrbTable {
         });
 
         // DSL + ActiveRecord:
-        // - Tasks:update(id, { done = 1 }) -> boolean (atualiza direto pela PK!)
-        // - Tasks:update({ done = 1 }) -> UpdateBuilder (para `:where(...):exec()`)
+        // - Tasks:update(id, { done = 1 }) -> boolean (updates directly by primary key)
+        // - Tasks:update({ done = 1 }) -> UpdateBuilder (for `:where(...):exec()`)
         methods.add_method(
             "update",
             |lua, this, (first, second): (Value, Option<Table>)| {

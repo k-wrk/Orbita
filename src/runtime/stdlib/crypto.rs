@@ -67,7 +67,7 @@ pub(super) fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
     t.set(
         "verify_password",
         lua.create_function(|_, (password, stored): (String, String)| {
-            // Padrão Argon2id (PHC format `$argon2id$...`)
+            // Argon2id default (PHC format `$argon2id$...`)
             if stored.starts_with("$argon2") {
                 let Ok(parsed) = PasswordHash::new(&stored) else {
                     return Ok(false);
@@ -77,7 +77,7 @@ pub(super) fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
                     .is_ok());
             }
 
-            // Retrocompatibilidade com hashes legados `ob_sha256$...`
+            // Backward compatibility with legacy hashes `ob_sha256$...`
             if stored.starts_with("ob_sha256$") {
                 crate::deprecation::warn_known("password hashes in the legacy `ob_sha256$` format");
             }
@@ -120,7 +120,7 @@ pub(crate) fn generate_random_bytes(len: usize) -> Vec<u8> {
             }
         }
     }
-    // Fallback multiplataforma usando RandomState + SystemTime + SHA-256
+    // Cross-platform fallback using RandomState + SystemTime + SHA-256
     use std::collections::hash_map::RandomState;
     use std::hash::{BuildHasher, Hasher};
     use std::time::{SystemTime, UNIX_EPOCH};

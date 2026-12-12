@@ -25,7 +25,7 @@ pub enum PermissionError {
     RunDenied { target: String },
 }
 
-/// Estado de uma permissão granular (estilo Deno).
+/// State of a granular permission (Deno style).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum PermissionState {
     #[default]
@@ -56,7 +56,7 @@ impl PermissionState {
     }
 }
 
-/// Modelo de segurança por capacidades (inspirado no Deno).
+/// Capability-based security model (inspired by Deno).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Permissions {
     pub allow_read: PermissionState,

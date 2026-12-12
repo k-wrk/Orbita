@@ -107,7 +107,7 @@ pub fn build_i18n_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
         lua.create_function(move |_, ()| Ok(st_get.read().unwrap().default_locale.clone()))?,
     )?;
 
-    // i18n.load("pt-BR", { welcome = "Olá, :name!" })
+    // i18n.load("pt-BR", { welcome = "Hello, :name!" })
     let st_load = state.clone();
     t.set(
         "load",

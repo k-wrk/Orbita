@@ -115,7 +115,7 @@ pub(super) fn parse_multipart(
         if part_start >= body.len() {
             break;
         }
-        // Fim do multipart: `--boundary--`
+        // End of the multipart body: `--boundary--`
         if body[part_start..].starts_with(b"--") {
             break;
         }

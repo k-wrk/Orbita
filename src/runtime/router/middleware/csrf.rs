@@ -1,7 +1,7 @@
 use super::*;
 
 pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
-    // Middleware embutido de proteção CSRF (double-submit cookie)
+    // Built-in CSRF protection middleware (double-submit cookie)
     t.set(
         "csrf",
         lua.create_function(|lua, opts: Option<Table>| {

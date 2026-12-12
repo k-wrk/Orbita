@@ -1,7 +1,7 @@
 use super::*;
 
 pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
-    // Middleware embutido de Prometheus Metrics (`router.metrics({ path = "/metrics" })`)
+    // Built-in Prometheus Metrics middleware (`router.metrics({ path = "/metrics" })`)
     t.set(
         "metrics",
         lua.create_function(|lua, opts: Option<Table>| {

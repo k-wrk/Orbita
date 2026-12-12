@@ -53,7 +53,7 @@ function expect(actual)
         end,
         to_equal = function(expected)
             if not __deep_equal(actual, expected) then
-                error("tabelas/valores não são iguais", 2)
+                error("tables/values are not equal", 2)
             end
         end,
         to_contain = function(needle)
@@ -82,14 +82,14 @@ function expect(actual)
         end,
         to_throw = function(expected_substr)
             if type(actual) ~= "function" then
-                error("to_throw espera uma função", 2)
+                error("to_throw expects a function", 2)
             end
             local ok, err = pcall(actual)
             if ok then
-                error("esperava que a função lançasse erro, mas ela concluiu sem erro", 2)
+                error("expected the function to raise an error, but it finished without one", 2)
             end
             if expected_substr and not string.find(tostring(err), expected_substr, 1, true) then
-                error("erro '" .. tostring(err) .. "' não contém '" .. expected_substr .. "'", 2)
+                error("error '" .. tostring(err) .. "' does not contain '" .. expected_substr .. "'", 2)
             end
         end,
     }

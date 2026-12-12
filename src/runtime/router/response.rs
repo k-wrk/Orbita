@@ -13,7 +13,7 @@ pub(super) fn build_html_response(lua: &Lua, val: Value, status: u16) -> LuaResu
     if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("<html") {
         html = format!("<!DOCTYPE html>{html}");
     }
-    // Em modo `--watch`, injeta automaticamente o client de Live Reload antes de `</body>`
+    // In `--watch` mode, automatically injects the Live Reload client before `</body>`
     if crate::watch::watch_boot_id() > 0
         && html.contains("</body>")
         && !html.contains("/__orbita/client.js")

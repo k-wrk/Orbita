@@ -129,7 +129,7 @@ pub struct PackageMeta {
 }
 
 impl Manifest {
-    /// Cria um manifesto inicial padrão para projetos Lua/TypeLua.
+    /// Creates a default initial manifest for Lua/TypeLua projects.
     pub fn new(name: impl Into<String>) -> Self {
         let mut scripts = BTreeMap::new();
         scripts.insert("dev".to_string(), "ob run src/main.tyl --watch".to_string());
@@ -153,12 +153,12 @@ impl Manifest {
         }
     }
 
-    /// Caminho padrão do `orb.toml` a partir de um diretório raiz.
+    /// Default path of `orb.toml` from a root directory.
     pub fn path_in(dir: &Path) -> PathBuf {
         dir.join(MANIFEST_FILE)
     }
 
-    /// Carrega e valida o `orb.toml` do diretório informado.
+    /// Loads and validates the `orb.toml` of the given directory.
     pub fn load(dir: &Path) -> Result<Self, ManifestError> {
         let path = Self::path_in(dir);
         if !path.exists() {
@@ -178,7 +178,7 @@ impl Manifest {
         Ok(manifest)
     }
 
-    /// Carrega `orb.toml` se existir; caso contrário retorna `Ok(None)`.
+    /// Loads `orb.toml` if it exists; otherwise returns `Ok(None)`.
     pub fn load_optional(dir: &Path) -> Result<Option<Self>, ManifestError> {
         let path = Self::path_in(dir);
         if !path.exists() {
@@ -187,7 +187,7 @@ impl Manifest {
         Self::load(dir).map(Some)
     }
 
-    /// Salva o `orb.toml` no diretório informado de forma formatada e determinística.
+    /// Saves `orb.toml` in the given directory, formatted and deterministic.
     pub fn save(&self, dir: &Path) -> Result<PathBuf, ManifestError> {
         let path = Self::path_in(dir);
         let content = toml::to_string_pretty(self).map_err(|source| ManifestError::Serialize {
@@ -203,7 +203,7 @@ impl Manifest {
         Ok(path)
     }
 
-    /// Valida e retorna todas as dependências declaradas em `[dependencies]`.
+    /// Validates and returns every dependency declared in `[dependencies]`.
     pub fn parsed_dependencies(&self) -> Result<Vec<(String, PackageSpec)>, ManifestError> {
         let mut result = Vec::with_capacity(self.dependencies.len());
         for (alias, raw_spec) in &self.dependencies {
@@ -222,12 +222,12 @@ impl Manifest {
         Ok(result)
     }
 
-    /// Insere ou atualiza uma dependência em `[dependencies]`.
+    /// Inserts or updates a dependency in `[dependencies]`.
     pub fn set_dependency(&mut self, alias: String, spec: &PackageSpec) {
         self.dependencies.insert(alias, spec.to_string());
     }
 
-    /// Remove uma dependência de `[dependencies]`.
+    /// Removes a dependency from `[dependencies]`.
     pub fn remove_dependency(&mut self, alias: &str) -> Result<String, ManifestError> {
         self.dependencies
             .remove(alias)
@@ -235,7 +235,7 @@ impl Manifest {
     }
 }
 
-/// Inicializa `orb.toml` no diretório atual e adiciona `.orb/` ao `.gitignore` caso ele exista.
+/// Initializes `orb.toml` in the current directory and adds `.orb/` to `.gitignore` if it exists.
 pub fn init_project(dir: &Path, name: Option<String>) -> Result<(PathBuf, bool), ManifestError> {
     let manifest_path = Manifest::path_in(dir);
     if manifest_path.exists() {

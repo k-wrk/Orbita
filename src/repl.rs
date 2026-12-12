@@ -7,8 +7,8 @@ use mlua::Value;
 use crate::permissions::Permissions;
 use crate::runtime::OrbRuntime;
 
-/// Inicia o console interativo do projeto (`ob console` / `ob tinker`, estilo Rails Console / Laravel Tinker),
-/// pré-carregando `config`, `cache`, `auth`, `i18n`, `json`, `crypto` e `db` (conexão padrão do projeto).
+/// Starts the project interactive console (`ob console` / `ob tinker`, Rails Console / Laravel Tinker style),
+/// preloading `config`, `cache`, `auth`, `i18n`, `json`, `crypto` and `db` (the project default connection).
 pub async fn run_console(project_dir: &Path, permissions: Permissions) -> Result<()> {
     let rt = OrbRuntime::new(project_dir.to_path_buf(), permissions, None, Vec::new())?;
     let preload = r#"
@@ -32,7 +32,7 @@ pub async fn run_console(project_dir: &Path, permissions: Permissions) -> Result
     run_interactive_loop(&rt, "console> ").await
 }
 
-/// Inicia o REPL interativo do Orbita (Luau + TypeLua).
+/// Starts the interactive Orbita REPL (Luau + TypeLua).
 pub async fn run_repl(project_dir: &Path, permissions: Permissions) -> Result<()> {
     let rt = OrbRuntime::new(project_dir.to_path_buf(), permissions, None, Vec::new())?;
 

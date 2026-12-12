@@ -57,7 +57,7 @@ use process::*;
 use sqlite::*;
 pub use template::*;
 
-/// Contexto compartilhado pelos módulos nativos `orb:*`.
+/// Context shared by the native `orb:*`.
 #[derive(Clone)]
 pub struct RuntimeContext {
     pub project_dir: PathBuf,
@@ -66,7 +66,7 @@ pub struct RuntimeContext {
     pub script_args: Arc<Vec<String>>,
 }
 
-/// Constrói um módulo nativo `ob:<nome>` sob demanda.
+/// Builds a native `ob:<name>` module on demand.
 pub fn load_builtin_module(
     lua: &Lua,
     name: &str,

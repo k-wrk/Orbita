@@ -22,7 +22,7 @@ pub(super) fn build_embed_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Ta
                     "embedded file '{rel_path}' not found in binary"
                 )));
             }
-            // Modo desenvolvimento: lê diretamente da pasta do projeto
+            // Development mode: reads directly from the project folder
             let full = project_dir.join(&norm);
             std::fs::read_to_string(&full)
                 .map_err(|e| mlua::Error::RuntimeError(format!("embed.read('{rel_path}'): {e}")))

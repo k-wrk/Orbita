@@ -2,7 +2,7 @@ use anyhow::{Result, bail};
 
 /// Compila um template HTML estilo Angular 17+ (`@if`, `@else`, `@for`, `@empty`, `{{ expr }}`,
 /// `{{{ raw }}}`, `[attr]="expr"`, `:attr="expr"`, `<slot />`, `<Component [prop]="expr" />`)
-/// para código Luau executável de alta performance.
+/// into high-performance executable Luau code.
 pub fn compile_template(source: &str) -> Result<String> {
     let mut compiler = TemplateCompiler::new(source);
     let body = compiler.compile_block(false)?;
@@ -58,7 +58,7 @@ impl<'a> TemplateCompiler<'a> {
                 return Ok(out);
             }
 
-            // Comentário HTML: <!-- ... -->
+            // HTML comment: <!-- ... -->
             if self.rest().starts_with("<!--")
                 && let Some(end_rel) = self.rest().find("-->")
             {
@@ -118,7 +118,7 @@ impl<'a> TemplateCompiler<'a> {
                 continue;
             }
 
-            // Componente com inicial maiúscula: <TaskCard [task]="task" />
+            // Component with a capital first letter: <TaskCard [task]="task" />
             if self.peek() == Some(b'<')
                 && self
                     .bytes
@@ -130,7 +130,7 @@ impl<'a> TemplateCompiler<'a> {
                 continue;
             }
 
-            // Tag HTML normal que possa conter atributos dinâmicos [attr]="expr" ou :attr="expr"
+            // Plain HTML tag that may hold dynamic attributes [attr]="expr" ou :attr="expr"
             if self.peek() == Some(b'<')
                 && self
                     .bytes
@@ -302,7 +302,7 @@ impl<'a> TemplateCompiler<'a> {
             ("_i", vars_part)
         };
 
-        // Verifica se há bloco `@empty { ... }` logo em seguida
+        // Checks whether an `@empty { ... }` block follows right after
         let saved = self.pos;
         self.skip_ws();
         let empty_body = if self.rest().starts_with("@empty") {
@@ -329,7 +329,7 @@ impl<'a> TemplateCompiler<'a> {
     }
 
     fn compile_html_open_tag(&mut self, out: &mut String) -> Result<()> {
-        // Lê a tag inteira `<tag ...>` respeitando aspas
+        // Reads the whole `<tag ...>` tag, respecting quotes
         let start = self.pos;
         self.pos += 1; // '<'
         let name_start = self.pos;
@@ -345,7 +345,7 @@ impl<'a> TemplateCompiler<'a> {
         let mut static_buf = format!("<{tag_name}");
 
         while self.pos < self.bytes.len() {
-            // Espaços antes do atributo ou fechamento
+            // Spaces before the attribute or the closing
             let ws_start = self.pos;
             self.skip_ws();
             let ws = &self.src[ws_start..self.pos];
@@ -393,7 +393,7 @@ impl<'a> TemplateCompiler<'a> {
                 }
             }
 
-            // Atributo dinâmico: :attr="expr" (ou [attr]="expr")
+            // Dynamic attribute: :attr="expr" (or [attr]="expr")
             if self.peek() == Some(b'[') || self.peek() == Some(b':') {
                 let is_bracket = self.peek() == Some(b'[');
                 self.pos += 1;
@@ -426,7 +426,7 @@ impl<'a> TemplateCompiler<'a> {
                 }
             }
 
-            // Atributo estático normal: name="val" ou booleano
+            // Plain static attribute: name="val" or boolean
             static_buf.push_str(ws);
             let attr_start = self.pos;
             while let Some(b) = self.peek() {
@@ -450,7 +450,7 @@ impl<'a> TemplateCompiler<'a> {
                 self.skip_ws();
                 if let Some(q @ (b'"' | b'\'')) = self.peek() {
                     let val = self.read_quoted_value()?;
-                    // Permite interpolação {{ expr }} dentro de atributos estáticos também!
+                    // Allows {{ expr }} interpolation inside static attributes as well
                     if val.contains("{{") {
                         static_buf.push(q as char);
                         flush_text(out, &mut static_buf);

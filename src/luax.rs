@@ -6,7 +6,7 @@ pub enum LuaxError {
     Syntax { pos: usize, message: String },
 }
 
-/// Transpila código `.luax` / `.tylx` (JSX embutido em Lua/TypeLua) para Lua/Luau válido.
+/// Transpiles `.luax` / `.tylx` code (JSX embedded in Lua/TypeLua) to valid Lua/Luau.
 ///
 /// Exemplo:
 /// ```lua
@@ -25,7 +25,7 @@ pub fn transpile_luax(source: &str) -> Result<String, LuaxError> {
     parser.transpile_all()
 }
 
-/// Verifica se o caminho usa extensão `.luax` ou `.tylx`.
+/// Checks whether the path uses the `.luax` or `.tylx` extension.
 pub fn is_luax_extension(path: &str) -> bool {
     path.ends_with(".luax") || path.ends_with(".tylx")
 }
@@ -49,7 +49,7 @@ impl<'a> LuaxParser<'a> {
         let mut out = String::with_capacity(self.src.len() + 64);
 
         while self.pos < self.bytes.len() {
-            // Comentários Lua: --[[ ... ]] ou -- ...
+            // Lua comments: --[[ ... ]] ou -- ...
             if self.starts_with("--") {
                 self.copy_lua_comment(&mut out);
                 continue;
@@ -65,7 +65,7 @@ impl<'a> LuaxParser<'a> {
                 continue;
             }
 
-            // Detecta início de elemento JSX: `<Tag...` ou `<>` em posição de expressão
+            // Detects the start of a JSX element: `<Tag...` or `<>` in expression position
             if self.peek() == Some(b'<') && self.looks_like_jsx_start(&out) {
                 let expr = self.parse_jsx_element()?;
                 out.push_str(&expr);
@@ -79,9 +79,9 @@ impl<'a> LuaxParser<'a> {
         Ok(out)
     }
 
-    /// Heurística segura para distinguir `<div ...>` / `<>` de operadores de comparação `a < b`.
+    /// Safe heuristic to tell `<div ...>` / `<>` from the comparison operator `a < b`.
     fn looks_like_jsx_start(&self, out_so_far: &str) -> bool {
-        // Verifica o que vem depois de `<`
+        // Checks what follows `<`
         let next = self.bytes.get(self.pos + 1).copied();
         let valid_after_lt = match next {
             Some(b'>') => true, // Fragmento <>
@@ -92,7 +92,7 @@ impl<'a> LuaxParser<'a> {
             return false;
         }
 
-        // Verifica o último token significativo antes de `<`
+        // Checks the last significant token before `<`
         let trimmed = out_so_far.trim_end();
         if trimmed.is_empty() {
             return true;
@@ -103,7 +103,7 @@ impl<'a> LuaxParser<'a> {
             return true;
         }
 
-        // Palavras-chave Lua que podem preceder uma expressão
+        // Lua keywords that may precede an expression
         let last_word: String = trimmed
             .chars()
             .rev()
@@ -163,7 +163,7 @@ impl<'a> LuaxParser<'a> {
             if self.pos >= self.bytes.len() {
                 return Err(LuaxError::Syntax {
                     pos: start_pos,
-                    message: format!("tag '<{tag}>' não foi fechada"),
+                    message: format!("tag '<{tag}>' was not closed"),
                 });
             }
 
@@ -224,7 +224,7 @@ impl<'a> LuaxParser<'a> {
                     return Err(LuaxError::Syntax {
                         pos: self.pos,
                         message: format!(
-                            "tag de fechamento '</{found_tag}>' não corresponde a '<{closing_tag}>'"
+                            "closing tag '</{found_tag}>' does not match '<{closing_tag}>'"
                         ),
                     });
                 }
@@ -261,7 +261,7 @@ impl<'a> LuaxParser<'a> {
         if buf.is_empty() {
             return;
         }
-        // Normaliza quebras de linha puramente de indentação entre tags
+        // Normalizes line breaks that are purely indentation between tags
         let collapsed = if buf.contains('\n') && buf.trim().is_empty() {
             String::new()
         } else {
@@ -316,7 +316,7 @@ impl<'a> LuaxParser<'a> {
         if depth != 0 {
             return Err(LuaxError::Syntax {
                 pos: start,
-                message: "bloco '{...}' não fechado dentro de JSX".to_string(),
+                message: "block '{...}' not closed inside JSX".to_string(),
             });
         }
 
@@ -335,7 +335,7 @@ impl<'a> LuaxParser<'a> {
         if self.pos == start {
             return Err(LuaxError::Syntax {
                 pos: start,
-                message: "nome de tag inválido".to_string(),
+                message: "invalid tag name".to_string(),
             });
         }
         Ok(self.src[start..self.pos].to_string())
@@ -353,7 +353,7 @@ impl<'a> LuaxParser<'a> {
         if self.pos == start {
             return Err(LuaxError::Syntax {
                 pos: start,
-                message: "nome de atributo inválido".to_string(),
+                message: "invalid attribute name".to_string(),
             });
         }
         Ok(self.src[start..self.pos].to_string())

@@ -21,7 +21,7 @@ impl OrbRouter {
         ctx_tbl: &Table,
         method: &str,
     ) -> LuaResult<Value> {
-        // Caso 1: Rota baseada em template HTML (`.html` sozinho ou pareado com `.tyl` + `.css`)
+        // Case 1: route based on an HTML template (`.html` alone or paired with `.tyl` + `.css`)
         if let Some(ref tpl_key) = route.template_key {
             let data_tbl = lua.create_table()?;
             data_tbl.set("ctx", ctx_tbl.clone())?;
@@ -53,7 +53,7 @@ impl OrbRouter {
                         }
                     }
                     Value::Table(tbl) => {
-                        // Registra componentes declarados em `components = { TaskCard = ... }`
+                        // Registers components declared in `components = { TaskCard = ... }`
                         if let Ok(comps) = tbl.get::<Table>("components") {
                             merge_table(&data_tbl, &comps)?;
                         }
@@ -104,7 +104,7 @@ impl OrbRouter {
             return build_html_response(lua, Value::String(lua.create_string(&rendered)?), 200);
         }
 
-        // Caso 2: Rota somente script (`.luax` ou API `.tyl`)
+        // Case 2: script-only route (`.luax` ou API `.tyl`)
         let Some(ref module_key) = route.script_key else {
             return build_text_response(lua, "Empty route", 500, "text/plain; charset=utf-8");
         };
@@ -166,7 +166,7 @@ impl OrbRouter {
             other => other,
         };
 
-        // Se o resultado for um VNode .luax, embrulha nos `_layout` da hierarquia
+        // If the result is a .luax VNode, wrap it in the `_layout` files of the hierarchy
         if is_vnode(&result) && !layouts.is_empty() {
             let html = render_vnode(&result)?;
             let wrapped = self.apply_layouts_to_html(lua, html, layouts, ctx_tbl)?;

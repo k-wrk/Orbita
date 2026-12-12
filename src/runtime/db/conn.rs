@@ -533,7 +533,7 @@ impl UserData for OrbDb {
                 }
                 cols.push((col_name, spec));
             }
-            // Ordena PK primeiro, depois alfabeticamente para DDL determinístico
+            // Sorts the primary key first, then alphabetically, for deterministic DDL
             cols.sort_by(|a, b| {
                 b.1.primary_key
                     .cmp(&a.1.primary_key)

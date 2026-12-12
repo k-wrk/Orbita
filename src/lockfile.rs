@@ -75,12 +75,12 @@ pub struct LockedPackage {
 }
 
 impl LockedPackage {
-    /// Verifica se o pacote no lockfile corresponde à mesma origem e referência solicitada.
+    /// Checks whether the package in the lockfile matches the requested origin and reference.
     pub fn matches_spec(&self, source: &str, requested: &str) -> bool {
         self.source == source && self.requested == requested
     }
 
-    /// Valida que o hash calculado corresponde exatamente ao registrado no lockfile.
+    /// Validates that the computed hash matches the one recorded in the lockfile exactly.
     pub fn verify_sha256(&self, actual_sha256: &str) -> Result<(), LockfileError> {
         if self.sha256 != actual_sha256 {
             return Err(LockfileError::HashMismatch {
@@ -114,7 +114,7 @@ impl LockedPackage {
         }
     }
 
-    /// Retorna os primeiros 12 caracteres do SHA-256 para exibição compacta.
+    /// Returns the first 12 characters of the SHA-256 for compact display.
     pub fn short_sha256(&self) -> &str {
         let len = self.sha256.len().min(12);
         &self.sha256[..len]
@@ -126,7 +126,7 @@ impl Lockfile {
         dir.join(LOCKFILE_NAME)
     }
 
-    /// Carrega `abi.lock` se existir; caso contrário, retorna um lockfile vazio.
+    /// Loads `abi.lock` if it exists; otherwise returns an empty lockfile.
     pub fn load_or_default(dir: &Path) -> Result<Self, LockfileError> {
         let path = Self::path_in(dir);
         if !path.exists() {
@@ -147,7 +147,7 @@ impl Lockfile {
         Ok(lockfile)
     }
 
-    /// Valida o formato dos hashes registrados em `abi.lock`.
+    /// Validates the format of the hashes recorded in `abi.lock`.
     pub fn validate(&self) -> Result<(), LockfileError> {
         for pkg in &self.package {
             if !is_valid_sha256(&pkg.sha256) {
@@ -160,7 +160,7 @@ impl Lockfile {
         Ok(())
     }
 
-    /// Salva `abi.lock` ordenado deterministicamente por nome do pacote.
+    /// Saves `abi.lock`, deterministically sorted by package name.
     pub fn save(&mut self, dir: &Path) -> Result<PathBuf, LockfileError> {
         self.package.sort_by(|a, b| a.name.cmp(&b.name));
 

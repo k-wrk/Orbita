@@ -14,16 +14,16 @@ use split::*;
 
 const JS_RUNTIME_PREAMBLE: &str = include_str!("../../assets/ob_runtime.js");
 
-/// Compila código Lua / TypeLua (`.tyl`) / `.luax` para JavaScript moderno (estilo Gleam → JS).
+/// Compiles Lua / TypeLua (`.tyl`) / `.luax` code to modern JavaScript (Gleam → JS style).
 pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
-    // 1. Se for `.luax` / `.tylx`, transpila JSX para chamadas `ob_jsx(...)` primeiro
+    // 1. If it is `.luax` / `.tylx`, transpile JSX to `ob_jsx(...)` calls first
     let lua_source = if is_luax_extension(filename) {
         transpile_luax(source)?
     } else {
         source.to_string()
     };
 
-    // 2. Remove shebang se existir
+    // 2. Remove the shebang if present
     let cleaned = if let Some(rest) = lua_source.strip_prefix("#!") {
         match rest.find('\n') {
             Some(i) => &rest[i + 1..],
@@ -52,7 +52,7 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
             continue;
         }
 
-        // Comentário de linha Lua
+        // Lua line comment
         if let Some(comment) = raw_line.strip_prefix("--") {
             push_indent(&mut out, indent);
             out.push_str("//");
@@ -61,7 +61,7 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
             continue;
         }
 
-        // Ignora declarações puras de tipo Luau (`type Foo = ...` / `export type Foo = ...`)
+        // Ignores pure Luau type declarations (`type Foo = ...` / `export type Foo = ...`)
         if raw_line.starts_with("type ") || raw_line.starts_with("export type ") {
             if raw_line.contains('{') && !raw_line.contains('}') {
                 while i < lines.len() && !lines[i].contains('}') {
@@ -74,7 +74,7 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
             continue;
         }
 
-        // Fechamento de bloco: `end`
+        // Block close: `end`
         if raw_line == "end" {
             indent = indent.saturating_sub(1);
             push_indent(&mut out, indent);
@@ -130,7 +130,7 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
             continue;
         }
 
-        // `for i = start, stop[, step] do` ou `for k, v in ipairs/pairs(t) do`
+        // `for i = start, stop[, step] do` or `for k, v in ipairs/pairs(t) do`
         if let Some(rest) = raw_line.strip_prefix("for ") {
             let header = rest.strip_suffix(" do").unwrap_or(rest).trim();
             if let Some((var, bounds)) = header.split_once('=') {
@@ -251,7 +251,7 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
             }
         }
 
-        // Statement comum (`local x: number = ...`, `return ...`, chamadas, linhas dentro de `return (...)` ou `{ ... }`)
+        // Plain statement (`local x: number = ...`, `return ...`, calls, lines inside `return (...)` or `{ ... }`)
         let translated = if brace_depth > 0 {
             translate_multiline_table_line(raw_line)
         } else {

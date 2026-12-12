@@ -1,7 +1,7 @@
 use super::*;
 
 pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
-    // URLs Assinadas (HMAC-SHA256 com expiração)
+    // Signed URLs (HMAC-SHA256 with expiry)
     t.set(
         "signed_url",
         lua.create_function(|_, (path, opts): (String, Table)| {

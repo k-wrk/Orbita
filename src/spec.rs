@@ -1,7 +1,7 @@
 use std::fmt;
 use thiserror::Error;
 
-/// Erros de parsing e validação de especificações de pacotes.
+/// Parsing and validation errors for package specifications.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SpecError {
     #[error("empty specification; expected format: [alias=]owner/repo@version")]
@@ -30,7 +30,7 @@ pub enum SpecError {
     InvalidReference(String),
 }
 
-/// Especificação de um pacote no GitHub (`owner/repo@reference`).
+/// Specification of a package on GitHub (`owner/repo@reference`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageSpec {
     pub owner: String,
@@ -39,7 +39,7 @@ pub struct PackageSpec {
 }
 
 impl PackageSpec {
-    /// Faz o parse e validação de uma especificação no formato `owner/repo@versao`.
+    /// Parses and validates a specification in the format `owner/repo@versao`.
     pub fn parse(input: &str) -> Result<Self, SpecError> {
         if input.is_empty() {
             return Err(SpecError::Empty);
@@ -68,12 +68,12 @@ impl PackageSpec {
         })
     }
 
-    /// Retorna a origem no formato `owner/repo`.
+    /// Returns the origin in the `owner/repo` format.
     pub fn source(&self) -> String {
         format!("{}/{}", self.owner, self.repo)
     }
 
-    /// Retorna a URL de download do tarball HTTP do GitHub.
+    /// Returns the download URL of the GitHub HTTP tarball.
     pub fn tarball_url(&self) -> String {
         format!(
             "https://github.com/{}/{}/archive/{}.tar.gz",
@@ -88,7 +88,7 @@ impl fmt::Display for PackageSpec {
     }
 }
 
-/// Especificação de dependência aceita por `abi add`, com alias opcional (`[alias=]owner/repo@versao`).
+/// Dependency specification accepted by `abi add`, with an optional alias (`[alias=]owner/repo@versao`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DependencySpec {
     pub alias: String,
@@ -96,8 +96,8 @@ pub struct DependencySpec {
 }
 
 impl DependencySpec {
-    /// Faz o parse de `owner/repo@versao` ou `alias=owner/repo@versao`.
-    /// Quando o alias é omitido, utiliza o nome do repositório como alias padrão.
+    /// Parses `owner/repo@version` or `alias=owner/repo@version`.
+    /// When the alias is omitted, the repository name is used as the default alias.
     pub fn parse(input: &str) -> Result<Self, SpecError> {
         if input.is_empty() {
             return Err(SpecError::Empty);
@@ -320,7 +320,7 @@ mod tests {
         for spec in invalid_specs {
             assert!(
                 PackageSpec::parse(spec).is_err(),
-                "esperava erro para especificação inválida: '{spec}'"
+                "expected an error for invalid specification: '{spec}'"
             );
         }
     }
@@ -338,7 +338,7 @@ mod tests {
         for spec in invalid_aliases {
             assert!(
                 DependencySpec::parse(spec).is_err(),
-                "esperava erro para alias inválido: '{spec}'"
+                "expected an error for invalid alias: '{spec}'"
             );
         }
     }

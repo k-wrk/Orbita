@@ -154,7 +154,7 @@ pub(super) fn paren_delta(s: &str) -> isize {
 }
 
 pub(super) fn translate_statement(stmt: &str) -> String {
-    // Suporte a desestruturação múltipla estilo Lua: `local count, setCount = useState(0)`
+    // Multiple destructuring, Lua style: `local count, setCount = useState(0)`
     if let Some(rest) = stmt.strip_prefix("local ") {
         if let Some((lhs, rhs)) = rest.split_once('=') {
             let lhs_trim = lhs.trim();

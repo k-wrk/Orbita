@@ -1,7 +1,7 @@
 use super::*;
 
 pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
-    // Middleware embutido de Security Headers (OWASP defaults)
+    // Built-in Security Headers middleware (OWASP defaults)
     t.set(
         "security_headers",
         lua.create_function(|lua, opts: Option<Table>| {
