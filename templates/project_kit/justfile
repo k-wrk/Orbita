@@ -9,7 +9,7 @@ default:
 doctor:
     ob doctor
 
-# Start PostgreSQL in Docker (port 5433) and run the app with the dev profile
+# Start PostgreSQL (Docker Compose, port 5433) and run the app with the dev profile
 up:
     ./infra/dev.sh
 
@@ -34,6 +34,10 @@ migrate:
 build:
     ob run compile
 
-# Stop and remove the development PostgreSQL container (its data volume is kept)
+# Start the optional Redis and MongoDB services (ports 6380 and 27018)
+services:
+    docker compose --profile redis --profile mongo up -d --wait
+
+# Stop the development services (volumes are kept; add -v to delete the data)
 down:
-    docker rm -f __NAME__-postgres
+    docker compose --profile redis --profile mongo down

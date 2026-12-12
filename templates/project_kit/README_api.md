@@ -7,8 +7,10 @@ limiting, JWT, SQLite out of the box.
 
 ```bash
 just dev        # live reload on http://127.0.0.1:3000, SQLite in storage/app.db
-just up         # same API on PostgreSQL (Docker, port 5433), dev profile
+just up         # same API on PostgreSQL (Docker Compose, port 5433), dev profile
 just doctor     # is my environment sane? (config, database, migrations, lockfile)
+just services   # optional Redis (6380) and MongoDB (27018): REDIS_URL, MONGODB_URL
+just down       # stop the development services
 ```
 
 ```bash
@@ -53,7 +55,8 @@ Before deploying, work through `DEPLOY.md`.
 ob.toml                    manifest: scripts, permissions, dependencies
 config.toml                base configuration (config.dev.toml = dev profile)
 justfile                   tasks: dev, up, test, check, migrate, build
-infra/dev.sh               PostgreSQL in Docker + the app (just up)
+docker-compose.yml         PostgreSQL, and optional Redis / MongoDB (dev only)
+infra/dev.sh               starts PostgreSQL, migrates, runs the app (just up)
 migrations/                SQL migrations (ob g migration / ob g model)
 src/main.tyl               entry point
 src/app.tyl                router, middleware, shared routes

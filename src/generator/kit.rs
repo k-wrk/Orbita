@@ -74,6 +74,15 @@ pub(super) fn write_project_kit(
         ),
         created,
     )?;
+    write_if_missing(
+        &project_dir.join("docker-compose.yml"),
+        &fill(
+            include_str!("../../templates/project_kit/docker-compose.yml"),
+            &docker,
+            &db,
+        ),
+        created,
+    )?;
     let dev_sh = project_dir.join("infra/dev.sh");
     write_if_missing(
         &dev_sh,
@@ -131,6 +140,7 @@ mod tests {
         for t in [
             include_str!("../../templates/project_kit/justfile"),
             include_str!("../../templates/project_kit/infra/dev.sh"),
+            include_str!("../../templates/project_kit/docker-compose.yml"),
             include_str!("../../templates/project_kit/README_web.md"),
             include_str!("../../templates/project_kit/README_api.md"),
         ] {

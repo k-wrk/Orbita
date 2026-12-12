@@ -458,11 +458,19 @@ fn web_and_api_scaffolds_ship_the_project_kit() {
             assert!(readme.contains(section), "{kind}: README lacks '{section}'");
         }
         let just = std::fs::read_to_string(p.dir.join("justfile")).unwrap();
-        for recipe in ["doctor:", "up:", "test:"] {
+        for recipe in ["doctor:", "up:", "test:", "services:", "down:"] {
             assert!(just.contains(recipe), "{kind}: justfile lacks '{recipe}'");
         }
         let dev = std::fs::read_to_string(p.dir.join("infra/dev.sh")).unwrap();
         assert!(dev.contains("5433") && dev.contains("APP_ENV=dev"), "{dev}");
+        assert!(
+            dev.contains("docker compose up -d --wait postgres"),
+            "{dev}"
+        );
+        let compose = std::fs::read_to_string(p.dir.join("docker-compose.yml")).unwrap();
+        for svc in ["postgres:", "redis:", "mongo:", "healthcheck:"] {
+            assert!(compose.contains(svc), "{kind}: compose lacks '{svc}'");
+        }
         assert!(!dev.contains("__NAME__") && !dev.contains("__DB__"));
         #[cfg(unix)]
         {
@@ -484,5 +492,8 @@ fn the_web_scaffold_may_reach_the_dev_postgres_port() {
     let p = Project::new("kit-perms");
     p.ok(&["init", "--web"]);
     let manifest = std::fs::read_to_string(p.dir.join("ob.toml")).unwrap();
-    assert!(manifest.contains("127.0.0.1:5433"), "{manifest}");
+    assert!(
+        manifest.contains("127.0.0.1:5433") && manifest.contains("127.0.0.1:27018"),
+        "{manifest}"
+    );
 }

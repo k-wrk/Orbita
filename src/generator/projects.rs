@@ -39,7 +39,7 @@ entry = "src/main.tyl"
 [permissions]
 read  = ["."]
 write = ["storage", "public"]
-net   = ["127.0.0.1:3000", "0.0.0.0:3000", "127.0.0.1:5433"]
+net   = ["127.0.0.1:3000", "0.0.0.0:3000", "127.0.0.1:5433", "127.0.0.1:6380", "127.0.0.1:27018"]
 env   = ["APP_ENV", "APP_SECRET", "APP_URL", "HOST", "PORT", "DATABASE_URL", "ORBITA_DB", "CACHE_DRIVER", "REDIS_URL"]
 
 [scripts]

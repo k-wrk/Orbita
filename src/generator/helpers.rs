@@ -91,7 +91,7 @@ mod tests {
 
         let api_dir = tmp.join("my_api");
         let api_files = init_api_project(&api_dir, Some("my-api".into())).unwrap();
-        assert_eq!(api_files.len(), 15);
+        assert_eq!(api_files.len(), 16);
         assert!(api_dir.join("config.local.example.toml").is_file());
         for kit_file in [
             "README.md",
@@ -104,7 +104,9 @@ mod tests {
         }
         // The container and database names are derived from the package name.
         let dev_sh = std::fs::read_to_string(api_dir.join("infra/dev.sh")).unwrap();
-        assert!(dev_sh.contains("my-api-postgres") && dev_sh.contains("DB=\"my_api\""));
+        assert!(dev_sh.contains("DB=\"my_api\""));
+        let compose = std::fs::read_to_string(api_dir.join("docker-compose.yml")).unwrap();
+        assert!(compose.contains("POSTGRES_DB: my_api") && compose.contains("127.0.0.1:5433:5432"));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
