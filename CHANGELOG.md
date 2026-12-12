@@ -14,6 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+*Milestone 0.9.3, "Distribution & tooling".*
+
+### Added
+
+- **`ob test --filter <text>`** runs only the tests whose name contains the text (case-insensitive),
+  or every test of a file whose path contains it. A filter that matches nothing exits with status 1.
+- **CI:** the declared MSRV is built on every push (`msrv` job), the documentation examples run
+  (`cargo test --doc`), and the dependency lock file is enforced (`--locked`).
+- **Releases:** Linux ARM64 binaries (`ob-linux-arm64.tar.gz`) and one `SHA256SUMS` file attached to
+  each release, next to the per-archive `.sha256` files. The Intel macOS build moved to the
+  `macos-15-intel` runner, since `macos-13` is retired.
+
 ## [0.9.2] - 2026-12-12
 
 *Milestone 0.9.2, "Operability".*

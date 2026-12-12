@@ -235,6 +235,11 @@ pub enum Commands {
         #[arg(long, requires = "database")]
         reset: bool,
 
+        /// Run only the tests whose name contains this text, or every test of a file whose path
+        /// contains it (case-insensitive).
+        #[arg(long, value_name = "TEXT")]
+        filter: Option<String>,
+
         #[command(flatten)]
         perms: PermissionFlags,
     },

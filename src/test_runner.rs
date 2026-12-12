@@ -97,13 +97,16 @@ end
 
 function __orb_run_collected_tests()
     local results = {}
+    local filter = __orb_filter and string.lower(__orb_filter) or nil
     for _, t in ipairs(__orb_tests) do
+      if not filter or string.find(string.lower(t.name), filter, 1, true) or __orb_file_matches then
         local ok, err = pcall(t.fn)
         table.insert(results, {
             name = t.name,
             ok = ok,
             error = ok and "" or tostring(err),
         })
+      end
     end
     return results
 end
@@ -114,6 +117,7 @@ pub async fn run_tests(
     target: Option<&Path>,
     permissions: Permissions,
     reset: bool,
+    filter: Option<&str>,
 ) -> Result<bool> {
     let started = Instant::now();
     let files = discover_test_files(project_dir, target)?;
@@ -130,7 +134,14 @@ pub async fn run_tests(
 
     for file in &files {
         let rel = file.strip_prefix(project_dir).unwrap_or(file);
-        println!("\n{}", rel.display());
+        let file_matches = filter.is_some_and(|f| {
+            rel.to_string_lossy()
+                .to_lowercase()
+                .contains(&f.to_lowercase())
+        });
+        if filter.is_none() {
+            println!("\n{}", rel.display());
+        }
 
         if reset {
             // The PostgreSQL and MySQL clients are synchronous and start their own runtime, which
@@ -149,11 +160,19 @@ pub async fn run_tests(
             Vec::new(),
         )?;
         rt.eval_source(TEST_HARNESS_LUA, "@ob:test_harness").await?;
+        if let Some(f) = filter {
+            let globals = rt.lua().globals();
+            globals.set("__orb_filter", f)?;
+            globals.set("__orb_file_matches", file_matches)?;
+        }
         rt.run_file(file).await?;
 
         let run_fn: mlua::Function = rt.lua().globals().get("__orb_run_collected_tests")?;
         let results: Table = run_fn.call_async(()).await?;
         let len = results.raw_len();
+        if filter.is_some() && len > 0 {
+            println!("\n{}", rel.display());
+        }
 
         for i in 1..=len {
             let entry: Table = results.raw_get(i)?;
@@ -172,12 +191,19 @@ pub async fn run_tests(
     }
 
     let elapsed = started.elapsed().as_millis();
+    if let Some(f) = filter
+        && total_passed + total_failed == 0
+    {
+        println!("\nNo test matches '{f}' (it is compared with test names and file paths).");
+    }
     println!(
         "\nSummary: {total_passed} passed, {total_failed} failed ({} file(s) in {elapsed}ms)",
         files.len()
     );
 
-    Ok(total_failed == 0)
+    // A filter that matches nothing is almost always a typo: do not let it pass a CI job.
+    let none_matched = filter.is_some() && total_passed + total_failed == 0;
+    Ok(total_failed == 0 && !none_matched)
 }
 
 fn discover_test_files(project_dir: &Path, target: Option<&Path>) -> Result<Vec<PathBuf>> {

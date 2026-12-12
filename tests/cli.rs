@@ -1308,6 +1308,26 @@ fn dev_items(p: &Project) -> Option<i64> {
 }
 
 #[test]
+fn ob_test_filter_runs_only_the_matching_tests() {
+    let p = Project::new("filtered");
+    p.ok(&["init", "--api"]);
+
+    let by_name = p.ok(&["test", "--filter", "404"]);
+    assert!(by_name.contains("1 passed, 0 failed"), "{by_name}");
+    assert!(by_name.contains("an unknown item"), "{by_name}");
+    assert!(!by_name.contains("the price is stored"), "{by_name}");
+
+    // The path of a file selects all of its tests, whatever their names.
+    let by_file = p.ok(&["test", "--filter", "ITEMS_TEST"]);
+    assert!(by_file.contains("5 passed, 0 failed"), "{by_file}");
+
+    // A filter that matches nothing is a failure, not a green run.
+    let none = p.ob(&["test", "--filter", "no-such-test"]);
+    assert!(!none.status.success(), "{}", plain(&none));
+    assert!(plain(&none).contains("No test matches 'no-such-test'"));
+}
+
+#[test]
 fn ob_test_leaves_the_development_database_alone() {
     // With the scaffold's config.test.toml: the suite passes and storage/app.db is not written.
     let p = Project::new("isolated");

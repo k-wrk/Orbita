@@ -45,6 +45,16 @@ Run a single test file or directory:
 ob test src/apps/issues/issues_test.tyl
 ```
 
+Run only some tests with `--filter`. The text is compared, case-insensitively, with each test's name;
+a test file whose path contains it runs completely:
+
+```bash
+ob test --filter "404"          # tests with 404 in the name
+ob test --filter issues_test    # every test of the files whose path contains issues_test
+```
+
+A filter that matches nothing exits with status 1, so a typo cannot pass a CI job.
+
 ---
 
 ## Built-In `expect()` Matchers

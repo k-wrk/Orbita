@@ -362,6 +362,7 @@ ob test --allow-read
 ob test --allow-run
 ob test --allow-write
 ob test --database
+ob test --filter
 ob test --reset
 ob tree
 

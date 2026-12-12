@@ -55,6 +55,7 @@ pub async fn test(
     path: Option<PathBuf>,
     database: Option<String>,
     reset: bool,
+    filter: Option<String>,
     perms: PermissionFlags,
 ) -> Result<ExitCode> {
     // Tests run under the `test` profile unless the environment says otherwise, so a project's
@@ -88,6 +89,7 @@ pub async fn test(
         path.as_deref(),
         perms.resolve_with_manifest(cwd),
         reset,
+        filter.as_deref().filter(|f| !f.trim().is_empty()),
     )
     .await?;
     if !passed {
