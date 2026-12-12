@@ -45,9 +45,27 @@ async fn run_each(tag: &str, src: &str) {
     }
 }
 
+/// [`run_each`], and also on RabbitMQ when `ORBITA_TEST_AMQP_URL` is set.
+async fn run_each_with_rabbit(tag: &str, src: &str) {
+    run_each(tag, src).await;
+    if let Ok(url) = std::env::var("ORBITA_TEST_AMQP_URL") {
+        let dir = project(&format!("{tag}-amqp"));
+        let config = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+        std::fs::write(
+            dir.join("config.toml"),
+            format!(
+                "{config}\n[queue]\ndriver = \"rabbitmq\"\nstore = \"database\"\namqp_url = \"{url}\"\nprefix = \"orbita-t-{}\"\n",
+                crate::runtime::request_id::generate()
+            ),
+        )
+        .unwrap();
+        run_in(&dir, src).await;
+    }
+}
+
 /// [`run_each`], and also on SQS (the in-process stand-in) with the locks in the database.
 async fn run_each_with_sqs(tag: &str, src: &str) {
-    run_each(tag, src).await;
+    run_each_with_rabbit(tag, src).await;
     let mock = super::sqs_mock::MockSqs::start();
     let dir = project(&format!("{tag}-sqs"));
     let config = std::fs::read_to_string(dir.join("config.toml")).unwrap();

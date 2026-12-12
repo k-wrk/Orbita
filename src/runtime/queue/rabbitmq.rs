@@ -136,6 +136,25 @@ impl RabbitDriver {
         Ok(name)
     }
 
+    /// The `.failed` queues to look at: `default` and every queue this process has used (RabbitMQ
+    /// cannot list queues by prefix without its management API).
+    fn failed_queues(&self) -> LuaResult<Vec<String>> {
+        let mut names: Vec<String> = vec!["default".into()];
+        let suffix = ".failed";
+        if let Ok(seen) = self.declared.lock() {
+            for n in seen.iter() {
+                if let Some(q) = n
+                    .strip_suffix(suffix)
+                    .and_then(|n| n.strip_prefix(&self.prefix))
+                    && !names.iter().any(|x| x == q)
+                {
+                    names.push(q.to_string());
+                }
+            }
+        }
+        names.into_iter().map(|q| self.failed_queue(&q)).collect()
+    }
+
     fn failed_queue(&self, queue: &str) -> LuaResult<String> {
         let name = format!("{}.failed", self.name(queue));
         self.declare(&name, FieldTable::default())?;
@@ -416,36 +435,37 @@ impl Driver for RabbitDriver {
     }
 
     fn failed(&self, _lua: &Lua, limit: usize) -> LuaResult<Vec<JobStatus>> {
-        let failed = self.failed_queue("default")?;
         let mut seen = Vec::new();
         let mut out = Vec::new();
-        for _ in 0..limit.clamp(1, 100) {
-            let Some(msg) = self.get(&failed)? else {
-                break;
-            };
-            seen.push(msg.delivery.delivery_tag);
-            if let Ok(job) = serde_json::from_slice::<Job>(&msg.delivery.data) {
-                let error = job
-                    .context
-                    .as_deref()
-                    .and_then(|c| serde_json::from_str::<serde_json::Value>(c).ok())
-                    .and_then(|c| c["error"].as_str().map(String::from));
-                out.push(JobStatus {
-                    id: job
-                        .id
-                        .clone()
-                        .unwrap_or(JobId::Str(msg.delivery.delivery_tag.to_string())),
-                    name: job.name,
-                    queue: job.queue,
-                    status: "failed".into(),
-                    attempts: job.tries,
-                    tries: job.tries,
-                    created_at: job.created_at,
-                    started_at: None,
-                    finished_at: None,
-                    last_error: error,
-                    result: None,
-                });
+        'queues: for failed in self.failed_queues()? {
+            while out.len() < limit.clamp(1, 100) {
+                let Some(msg) = self.get(&failed)? else {
+                    continue 'queues;
+                };
+                seen.push(msg.delivery.delivery_tag);
+                if let Ok(job) = serde_json::from_slice::<Job>(&msg.delivery.data) {
+                    let error = job
+                        .context
+                        .as_deref()
+                        .and_then(|c| serde_json::from_str::<serde_json::Value>(c).ok())
+                        .and_then(|c| c["error"].as_str().map(String::from));
+                    out.push(JobStatus {
+                        id: job
+                            .id
+                            .clone()
+                            .unwrap_or(JobId::Str(msg.delivery.delivery_tag.to_string())),
+                        name: job.name,
+                        queue: job.queue,
+                        status: "failed".into(),
+                        attempts: job.tries,
+                        tries: job.tries,
+                        created_at: job.created_at,
+                        started_at: None,
+                        finished_at: None,
+                        last_error: error,
+                        result: None,
+                    });
+                }
             }
         }
         // Peeking: put them all back.
@@ -466,21 +486,22 @@ impl Driver for RabbitDriver {
                 "retrying one job (use `retry all`)",
             ));
         }
-        let failed = self.failed_queue("default")?;
         let mut moved = 0;
-        while let Some(msg) = self.get(&failed)? {
-            if let Ok(mut job) = serde_json::from_slice::<Job>(&msg.delivery.data) {
-                job.attempts = 0;
-                job.reservation = None;
-                job.available_at = now_ms();
-                let key = self.main(&job.queue)?;
-                self.publish(&key, &job, FieldTable::default())?;
-                moved += 1;
+        for failed in self.failed_queues()? {
+            while let Some(msg) = self.get(&failed)? {
+                if let Ok(mut job) = serde_json::from_slice::<Job>(&msg.delivery.data) {
+                    job.attempts = 0;
+                    job.reservation = None;
+                    job.available_at = now_ms();
+                    let key = self.main(&job.queue)?;
+                    self.publish(&key, &job, FieldTable::default())?;
+                    moved += 1;
+                }
+                let (ch, tag) = (self.channel.clone(), msg.delivery.delivery_tag);
+                self.bridge
+                    .call(async move { ch.basic_ack(tag, BasicAckOptions::default()).await })
+                    .map_err(|e| rt("ack", e))?;
             }
-            let (ch, tag) = (self.channel.clone(), msg.delivery.delivery_tag);
-            self.bridge
-                .call(async move { ch.basic_ack(tag, BasicAckOptions::default()).await })
-                .map_err(|e| rt("ack", e))?;
         }
         Ok(moved)
     }
