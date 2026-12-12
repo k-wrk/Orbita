@@ -66,54 +66,63 @@ jobs:
       - name: Run unit & runtime tests
         run: cargo test
 
-    - name: Integration smoke test (PostgreSQL, MySQL, Redis, MongoDB)
-      run: |
-        cargo build
-        ./target/debug/ob eval --allow-net '
-            local db = require("ob:db")
-            local pg = db.connect("postgres://orbita:orbita_password@127.0.0.1:5432/orbita_test")
-            assert(pg:driver() == "postgres")
-            pg:exec("CREATE TABLE IF NOT EXISTS ci_pg (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL)")
-            local id = pg:table("ci_pg", { id = db.integer():primary_key():auto_increment(), name = db.text() }):insert({ name = "ok" })
-            assert(id >= 1)
+      - name: Integration smoke test (PostgreSQL, MySQL, Redis, MongoDB)
+        run: |
+          cargo build
+          ./target/debug/ob eval --allow-net '
+              local db = require("ob:db")
+              local pg = db.connect("postgres://orbita:orbita_password@127.0.0.1:5432/orbita_test")
+              assert(pg:driver() == "postgres")
+              pg:exec("CREATE TABLE IF NOT EXISTS ci_pg (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL)")
+              local id = pg:table("ci_pg", { id = db.integer():primary_key():auto_increment(), name = db.text() }):insert({ name = "ok" })
+              assert(id >= 1)
 
-            local my = db.connect("mysql://root:orbita_password@127.0.0.1:3306/orbita_test")
-            assert(my:driver() == "mysql")
-            my:exec("CREATE TABLE IF NOT EXISTS ci_my (id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(255) NOT NULL)")
-            local mid = my:table("ci_my", { id = db.integer():primary_key():auto_increment(), name = db.text() }):insert({ name = "ok" })
-            assert(mid >= 1)
+              local my = db.connect("mysql://root:orbita_password@127.0.0.1:3306/orbita_test")
+              assert(my:driver() == "mysql")
+              my:exec("CREATE TABLE IF NOT EXISTS ci_my (id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(255) NOT NULL)")
+              local mid = my:table("ci_my", { id = db.integer():primary_key():auto_increment(), name = db.text() }):insert({ name = "ok" })
+              assert(mid >= 1)
 
-            local cache = require("ob:cache")
-            cache.use("redis", { url = "redis://127.0.0.1:6379/" })
-            assert(cache.driver() == "redis")
-            cache.set("ci:hello", { ok = true }, 30)
-            local v = cache.get("ci:hello")
-            assert(v and v.ok == true)
-            cache.delete("ci:hello")
+              local cache = require("ob:cache")
+              cache.use("redis", { url = "redis://127.0.0.1:6379/" })
+              assert(cache.driver() == "redis")
+              cache.set("ci:hello", { ok = true }, 30)
+              local v = cache.get("ci:hello")
+              assert(v and v.ok == true)
+              cache.delete("ci:hello")
 
-            local mongo = require("ob:mongo")
-            assert(mongo.driver() == "mongodb")
-            local client = mongo.connect("mongodb://127.0.0.1:27017/orbita_test")
-            local mdb = client:database()
-            assert(mdb:ping() == true)
-            local Users = mdb:collection("ci_users")
-            Users:delete_many({})
-            local created = Users:create({ name = "ok", age = 30, active = true })
-            assert(created._id ~= nil)
-            local found = Users:find(created._id)
-            assert(found.name == "ok" and found.age == 30)
-            assert(Users:find_by({ name = "ok" }).age == 30)
-            assert(Users:where({ age = { [">="] = 30 } }):count() == 1)
-            assert(Users:where("age", ">", 10):count() == 1)
-            assert(Users:count() == 1)
-            assert(Users:exists({ name = "ok" }) == true)
-            assert(Users:update(created._id, { age = 31 }) == true)
-            assert(Users:find(created._id).age == 31)
-            assert(Users:toggle(created._id, "active") == true)
-            assert(Users:find(created._id).active == false)
-            assert(Users:destroy(created._id) == true)
-            assert(Users:count() == 0)
+              local mongo = require("ob:mongo")
+              assert(mongo.driver() == "mongodb")
+              local client = mongo.connect("mongodb://127.0.0.1:27017/orbita_test")
+              local mdb = client:database()
+              assert(mdb:ping() == true)
+              local Users = mdb:collection("ci_users")
+              Users:delete_many({})
+              local created = Users:create({ name = "ok", age = 30, active = true })
+              assert(created._id ~= nil)
+              local found = Users:find(created._id)
+              assert(found.name == "ok" and found.age == 30)
+              assert(Users:find_by({ name = "ok" }).age == 30)
+              assert(Users:where({ age = { [">="] = 30 } }):count() == 1)
+              assert(Users:where("age", ">", 10):count() == 1)
+              assert(Users:count() == 1)
+              assert(Users:exists({ name = "ok" }) == true)
+              assert(Users:update(created._id, { age = 31 }) == true)
+              assert(Users:find(created._id).age == 31)
+              assert(Users:toggle(created._id, "active") == true)
+              assert(Users:find(created._id).active == false)
+              assert(Users:destroy(created._id) == true)
+              assert(Users:count() == 0)
 
-            print("ALL INTEGRATION SERVICES PASSED!")
-          '
+              print("ALL INTEGRATION SERVICES PASSED!")
+            '
 
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Audit dependencies (RustSec)
+        run: cargo audit
