@@ -90,7 +90,7 @@ mod tests {
         ),
         (
             "docs/stdlib/storage.md",
-            "src/runtime/storage.rs",
+            "src/runtime/storage",
             &[
                 "put",
                 "get",
