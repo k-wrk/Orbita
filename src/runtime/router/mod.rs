@@ -16,6 +16,7 @@ mod dispatch;
 mod errors;
 mod files;
 mod forms;
+mod health;
 mod inspect;
 mod middleware;
 mod module;

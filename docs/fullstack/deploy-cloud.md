@@ -47,7 +47,7 @@ primary_region = "gru" # São Paulo (or iad, fra, sin, etc.)
     interval = "15s"
     timeout  = "3s"
     method   = "GET"
-    path     = "/healthz"
+    path     = "/_orbita/ready"
 
 [[mounts]]
   source      = "orbita_data"
@@ -85,7 +85,7 @@ Railway builds your `Dockerfile` directly from your GitHub repository with zero 
    - `HOST=0.0.0.0`
    - `DATABASE_URL=${{Postgres.DATABASE_URL}}` *(if using Railway Postgres)*
    - `CACHE_DRIVER=redis` and `REDIS_URL=${{Redis.REDIS_URL}}` *(if using Railway Redis)*
-5. Under **Settings → Networking**, click **Generate Domain** and set the healthcheck path to `/healthz`.
+5. Under **Settings → Networking**, click **Generate Domain** and set the healthcheck path to `/_orbita/ready`.
 
 Railway automatically injects `PORT`, which Orbita reads with top precedence over `config.toml`.
 
@@ -97,4 +97,4 @@ Render also supports native Docker deploys:
 
 1. Create a new **Web Service** connected to your GitHub repo and select **Docker** as the runtime.
 2. Set **Environment Variables**: `APP_ENV=production`, `APP_SECRET`, `HOST=0.0.0.0`, and `DATABASE_URL` (pointing to a Render PostgreSQL instance or a mounted Render Persistent Disk at `/app/storage/app.db`).
-3. Set **Health Check Path** to `/healthz` and click **Create Web Service**.
+3. Set **Health Check Path** to `/_orbita/ready` and click **Create Web Service**.

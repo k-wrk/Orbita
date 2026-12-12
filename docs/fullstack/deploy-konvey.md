@@ -29,14 +29,7 @@ konvey --version
 Make sure your Orbita project has:
 
 1. A production **`Dockerfile`** (see [Deploy with Docker & Compose](deploy-docker.md)) exposing port `3000`.
-2. A **`/healthz`** route so Konvey can verify your container is healthy before switching Nginx traffic:
-
-```lua
--- Inside src/app.tyl
-app:get("/healthz", function(ctx)
-    return ctx:json({ status = "ok" }, 200)
-end)
-```
+2. A health endpoint so Konvey can verify your container is healthy before switching Nginx traffic. Orbita already serves **`/_orbita/ready`** (it checks your database, cache and queue), so there is nothing to write.
 
 ---
 
@@ -68,7 +61,7 @@ Konvey uses a clean JSON profile describing your server, container, database, Re
     "greenHostPort": 3001,
     "port": 3000,
     "memory": "512M",
-    "healthcheck": "/healthz"
+    "healthcheck": "/_orbita/ready"
   },
   "database": {
     "mode": "docker",

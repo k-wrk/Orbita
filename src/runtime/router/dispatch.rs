@@ -35,6 +35,9 @@ impl OrbRouter {
             if decoded_path == "/__orbita/debug" && !self.is_prod() {
                 return self.render_dev_profiler(lua);
             }
+            if let Some(resp) = self.builtin_health(lua, &req, &decoded_path)? {
+                return Ok(resp);
+            }
         }
 
         // 1. Check static mounts first for GET/HEAD
@@ -121,6 +124,9 @@ impl OrbRouter {
             }
             if decoded_path == "/__orbita/debug" && !self.is_prod() {
                 return self.render_dev_profiler(lua);
+            }
+            if let Some(resp) = self.builtin_health(lua, &req, &decoded_path)? {
+                return Ok(resp);
             }
         }
 

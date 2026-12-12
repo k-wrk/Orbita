@@ -268,9 +268,16 @@ pub fn build_queue_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
             .map_err(|e| mlua::Error::RuntimeError(format!("ob:queue open('{target}'): {e}")))?;
 
             init_queue_schema(&conn)?;
-            lua.create_userdata(JobQueue {
-                conn: Arc::new(Mutex::new(conn)),
-            })
+            let shared = Arc::new(Mutex::new(conn));
+            let probe = shared.clone();
+            crate::runtime::health::register("queue", move || {
+                let c = probe
+                    .lock()
+                    .map_err(|_| "queue lock poisoned".to_string())?;
+                c.query_row("SELECT 1", [], |_| Ok(()))
+                    .map_err(|e| e.to_string())
+            });
+            lua.create_userdata(JobQueue { conn: shared })
         })?,
     )?;
 

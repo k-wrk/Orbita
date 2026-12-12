@@ -163,6 +163,26 @@ pub(super) fn mysql_val_to_lua(lua: &Lua, val: mysql::Value) -> LuaResult<Value>
 }
 
 impl OrbDb {
+    /// A cheap round trip, for `/_orbita/ready`.
+    pub(super) fn ping(&self) -> Result<(), String> {
+        match self.backend.as_ref() {
+            DbBackend::Sqlite { conn, .. } => {
+                let guard = conn
+                    .lock()
+                    .map_err(|_| "database lock poisoned".to_string())?;
+                let c = guard
+                    .as_ref()
+                    .ok_or_else(|| "database connection is closed".to_string())?;
+                c.query_row("SELECT 1", [], |_| Ok(()))
+                    .map_err(|e| e.to_string())
+            }
+            _ => self
+                .exec_sql("SELECT 1", &[])
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+        }
+    }
+
     pub(super) fn exec_sql(&self, sql: &str, params: &[SqlValue]) -> LuaResult<usize> {
         match self.backend.as_ref() {
             DbBackend::Sqlite { conn, .. } => {

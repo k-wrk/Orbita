@@ -45,7 +45,7 @@ ENV PORT=3000
 EXPOSE 3000
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:3000/healthz || exit 1
+  CMD curl -fsS http://127.0.0.1:3000/_orbita/ready || exit 1
 
 CMD ["server"]
 ```

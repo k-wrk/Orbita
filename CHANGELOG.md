@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Built-in health endpoints.** Every app answers `GET /_orbita/health` (liveness) and
+  `GET /_orbita/ready` (readiness: database, queue and cache, 503 when one is down) with no code;
+  `?verbose=1` lists each subsystem. They are served before middleware and user routes. The
+  deploy guides (Docker, Kubernetes, Fly.io/Railway/Render, Konvey) now use them.
 - **Deprecation warnings.** One mechanism prints `deprecated: X will be removed in 2.0, use Y` to
   stderr, once per item per process. TypeLua libraries can call `ob.deprecate(what, instead,
   removed_in?)`; `ORBITA_NO_DEPRECATIONS=1` silences them. First use: the `window_secs` option of

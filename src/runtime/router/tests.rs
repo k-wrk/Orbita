@@ -467,3 +467,51 @@ async fn security_middlewares_and_multipart_upload() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn health_endpoints_answer_without_user_routes_and_report_failing_probes() {
+    use crate::runtime::OrbRuntime;
+    use crate::runtime::Permissions;
+
+    // The probe registry is process-wide, so only this test's own probe is asserted on.
+    crate::runtime::health::register("unit-router-probe", || Err("probe is down".into()));
+
+    let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
+    rt.eval_source(
+        r#"
+        local json = require("ob:json")
+        local router = require("ob:router")
+        local app = router.new():get("/", function(ctx) return ctx:text("home") end)
+        local function get(path, query)
+            return app:handle({ method = "GET", path = path, query = query or {}, headers = {} })
+        end
+
+        -- Liveness never depends on a subsystem.
+        local live = get("/_orbita/health")
+        assert(live.status == 200)
+        assert(json.decode(live.body).status == "ok")
+        assert(live.headers["Cache-Control"] == "no-store")
+        assert(json.decode(get("/_orbita/health", { verbose = "1" }).body).version ~= nil)
+
+        -- Readiness fails while a probe is down, and says so only when asked.
+        local ready = get("/_orbita/ready")
+        assert(ready.status == 503, "status " .. ready.status)
+        local plain = json.decode(ready.body)
+        assert(plain.status == "unavailable" and plain.checks == nil)
+
+        local verbose = json.decode(get("/_orbita/ready", { verbose = "1" }).body)
+        assert(verbose.checks["unit-router-probe"].status == "down")
+        assert(verbose.checks["unit-router-probe"].error == "probe is down")
+        assert(verbose.checks.cache.status == "up" and verbose.checks.cache.driver ~= nil)
+
+        -- User routes are untouched.
+        assert(get("/").status == 200)
+        assert(get("/_orbita/nothing").status == 404)
+    "#,
+        "@health",
+    )
+    .await
+    .unwrap();
+
+    crate::runtime::health::register("unit-router-probe", || Ok(()));
+}

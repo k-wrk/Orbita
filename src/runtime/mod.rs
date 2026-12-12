@@ -7,6 +7,7 @@ pub mod cli_mod;
 pub mod context;
 pub mod db;
 pub mod feature;
+pub mod health;
 pub mod i18n;
 pub mod jobs;
 pub mod mail;

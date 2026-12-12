@@ -753,3 +753,44 @@ fn the_rate_limit_window_secs_option_is_reported_as_deprecated() {
         "{err}"
     );
 }
+
+#[test]
+fn health_endpoints_follow_the_database_the_app_opened() {
+    let p = Project::new("health");
+    p.ok(&["init", "--api"]);
+    p.write(
+        "probe.tyl",
+        r#"local json = require("ob:json")
+local router = require("ob:router")
+local app = router.new()
+local function ready(q)
+    local r = app:handle({ method = "GET", path = "/_orbita/ready", query = q or {}, headers = {} })
+    return r.status, json.decode(r.body)
+end
+
+-- No database opened yet: nothing to be unready about.
+local s0 = ready()
+print("before", s0)
+
+local db = require("ob:db").default()
+local s1, b1 = ready({ verbose = "1" })
+print("open", s1, b1.checks.database.status, b1.checks.cache.status)
+
+db:close()
+local s2, b2 = ready({ verbose = "1" })
+print("closed", s2, b2.status, b2.checks.database.status, b2.checks.database.error ~= nil)
+"#,
+    );
+    let out = p.ok(&[
+        "run",
+        "probe.tyl",
+        "--allow-read=.",
+        "--allow-write=storage",
+    ]);
+    assert!(out.contains("before\t200"), "{out}");
+    assert!(out.contains("open\t200\tup\tup"), "{out}");
+    assert!(
+        out.contains("closed\t503\tunavailable\tdown\ttrue"),
+        "{out}"
+    );
+}

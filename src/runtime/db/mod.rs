@@ -66,6 +66,8 @@ pub fn build_db_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
             let cfg = crate::config::AppConfig::load(&proj_dir_def);
             let target = cfg.database.path;
             let db = open_orb_db(&target, &perms_def)?;
+            let probe = db.clone();
+            crate::runtime::health::register("database", move || probe.ping());
             *slot_def.lock().unwrap() = Some(db.clone());
             lua.create_userdata(db)
         })?,

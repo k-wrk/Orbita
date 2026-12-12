@@ -204,3 +204,27 @@ fn add_admin_functions(lua: &Lua, t: &Table) -> LuaResult<()> {
     )?;
     Ok(())
 }
+
+/// Readiness check for `/_orbita/ready`: the active driver, and for Redis / SQLite a live round trip.
+pub fn health_check() -> Result<&'static str, String> {
+    use store::*;
+    let drv = active_driver()
+        .read()
+        .map_err(|_| "cache driver lock poisoned".to_string())?;
+    match &*drv {
+        ExternalCacheDriver::Memory => Ok("memory"),
+        ExternalCacheDriver::Sqlite(conn) => {
+            let c = conn.lock().map_err(|_| "cache lock poisoned".to_string())?;
+            c.query_row("SELECT 1", [], |_| Ok(()))
+                .map_err(|e| format!("cache sqlite: {e}"))?;
+            Ok("sqlite")
+        }
+        ExternalCacheDriver::Redis(conn) => {
+            let mut c = conn.lock().map_err(|_| "cache lock poisoned".to_string())?;
+            redis::cmd("PING")
+                .query::<String>(&mut *c)
+                .map_err(|e| format!("cache redis: {e}"))?;
+            Ok("redis")
+        }
+    }
+}

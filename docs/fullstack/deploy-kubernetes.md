@@ -79,13 +79,13 @@ spec:
               memory: "256Mi"
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: /_orbita/ready
               port: http
             initialDelaySeconds: 2
             periodSeconds: 5
           livenessProbe:
             httpGet:
-              path: /healthz
+              path: /_orbita/health
               port: http
             initialDelaySeconds: 5
             periodSeconds: 15
@@ -135,5 +135,5 @@ spec:
 During a rolling update, Kubernetes sends `SIGTERM` to old pods while removing them from the Service endpoints:
 
 1. Orbita's Hyper server catches `SIGTERM` immediately, stops accepting new TCP connections, and finishes serving every in-flight HTTP request cleanly.
-2. Setting `maxUnavailable: 0` + `readinessProbe` on `/healthz` ensures new pods receive traffic only after they are ready.
+2. Setting `maxUnavailable: 0` + `readinessProbe` on `/_orbita/ready` ensures new pods receive traffic only after they are ready.
 3. Setting `CACHE_DRIVER=redis` and `DATABASE_URL=postgres://...` keeps session/cache/database state shared across all replicas.
