@@ -99,6 +99,52 @@ impl JobOptions {
         }
     }
 
+    /// The options as JSON, for a chained job stored inside another job.
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut m = serde_json::Map::new();
+        if let Some(q) = &self.queue {
+            m.insert("queue".into(), q.clone().into());
+        }
+        if let Some(n) = self.tries {
+            m.insert("tries".into(), n.into());
+        }
+        if let Some(b) = &self.backoff {
+            m.insert("backoff".into(), b.clone().into());
+        }
+        if let Some(n) = self.timeout {
+            m.insert("timeout".into(), n.into());
+        }
+        if let Some(n) = self.delay {
+            m.insert("delay".into(), n.into());
+        }
+        if let Some(k) = &self.unique_key {
+            m.insert("unique_key".into(), k.clone().into());
+        }
+        if let Some(n) = self.unique_for {
+            m.insert("unique_for".into(), n.into());
+        }
+        serde_json::Value::Object(m)
+    }
+
+    pub fn from_json(v: &serde_json::Value) -> JobOptions {
+        let n = |k: &str| v.get(k).and_then(serde_json::Value::as_u64);
+        JobOptions {
+            queue: v.get("queue").and_then(|q| q.as_str()).map(String::from),
+            tries: n("tries").map(|t| t as u32),
+            backoff: v
+                .get("backoff")
+                .and_then(|b| b.as_array())
+                .map(|a| a.iter().filter_map(serde_json::Value::as_u64).collect()),
+            timeout: n("timeout"),
+            delay: n("delay"),
+            unique_key: v
+                .get("unique_key")
+                .and_then(|k| k.as_str())
+                .map(String::from),
+            unique_for: n("unique_for"),
+        }
+    }
+
     pub fn from_lua(opts: Option<&Table>) -> LuaResult<JobOptions> {
         let Some(t) = opts else {
             return Ok(JobOptions::default());

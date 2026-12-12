@@ -348,3 +348,118 @@ async fn the_sync_driver_runs_the_job_inside_dispatch() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn a_unique_job_is_queued_once_until_it_finishes() {
+    let dir = project("unique");
+    run_in(
+        &dir,
+        r#"
+        local queue = require("ob:queue")
+        local db = require("ob:db").default()
+        local ran = 0
+        queue.define("report", function() ran = ran + 1 end)
+        local first = queue.dispatch("report", {}, { unique_key = "daily" })
+        assert(first ~= nil)
+        assert(queue.dispatch("report", {}, { unique_key = "daily" }) == nil, "second one is a duplicate")
+        assert(queue.dispatch("report", {}, { unique_key = "other" }) ~= nil)
+        assert(queue.drain() == 2 and ran == 2)
+        assert(queue.dispatch("report", {}, { unique_key = "daily" }) ~= nil, "free again once it finished")
+
+        -- a lock taken inside a rolled back transaction is rolled back with it
+        queue.drain()
+        pcall(function()
+            db:transaction(function()
+                assert(queue.dispatch("report", {}, { unique_key = "tx" }) ~= nil)
+                error("rollback")
+            end)
+        end)
+        assert(queue.dispatch("report", {}, { unique_key = "tx" }) ~= nil)
+    "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_chain_runs_in_order_and_stops_at_the_first_failure() {
+    let dir = project("chain");
+    run_in(
+        &dir,
+        r#"
+        local queue = require("ob:queue")
+        local seen = {}
+        queue.define("a", function(p) seen[#seen + 1] = "a" .. p.n end)
+        queue.define("b", function(p) seen[#seen + 1] = "b" .. p.n end)
+        queue.define("c", function(p) seen[#seen + 1] = "c" .. p.n end)
+        queue.chain({ { "a", { n = 1 } }, { "b", { n = 2 } }, { "c", { n = 3 } } })
+        assert(queue.stats().pending == 1, "only the first is queued")
+        queue.drain()
+        assert(table.concat(seen, ",") == "a1,b2,c3", table.concat(seen, ","))
+
+        seen = {}
+        local notified
+        queue.define("bad", { tries = 1 }, function() error("step failed") end)
+        queue.define("notify", function(p) notified = p end)
+        queue.chain({ { "a", { n = 1 } }, { "bad", {} }, { "c", { n = 3 } } }, { on_failure = "notify" })
+        queue.drain()
+        assert(table.concat(seen, ",") == "a1", "c never ran")
+        assert(notified and notified.job == "bad" and notified.error:find("step failed"))
+    "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn rate_limit_and_overlap_middleware_put_jobs_back_without_a_failure() {
+    let dir = project("middleware");
+    run_in(
+        &dir,
+        r#"
+        local queue = require("ob:queue")
+        local ran = 0
+        queue.define("limited", {
+            tries = 1,
+            middleware = { queue.middleware.rate_limit("api", { max = 2, per = 3600 }) },
+        }, function() ran = ran + 1 end)
+        for _ = 1, 4 do queue.dispatch("limited", {}) end
+        queue.drain()
+        assert(ran == 2, "ran " .. ran)
+        local st = queue.stats()
+        assert(st.pending == 2 and st.failed == 0, "the other two wait, they did not fail")
+
+        -- Two jobs for the same user never run together.
+        local order = {}
+        queue.define("sync_user", {
+            tries = 1,
+            middleware = { queue.middleware.without_overlapping("user:{id}", { release = 3600 }) },
+        }, function(p)
+            order[#order + 1] = "start" .. p.n
+            if p.n == 1 then queue.drain() end -- while job 1 runs, job 2 is picked up and refused
+            order[#order + 1] = "end" .. p.n
+        end)
+        queue.dispatch("sync_user", { id = 7, n = 1 })
+        queue.dispatch("sync_user", { id = 7, n = 2 })
+        queue.drain({ queue = "default" })
+        assert(table.concat(order, ",") == "start1,end1", table.concat(order, ","))
+    "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_schedule_dispatches_once_per_tick_even_with_two_workers() {
+    let dir = project("schedule");
+    run_in(
+        &dir,
+        r#"
+        local queue = require("ob:queue")
+        local runs = 0
+        queue.define("tick", function() runs = runs + 1 end)
+        queue.schedule("tick", { every = "1h" })
+        queue.work({ stop_when_empty = true, sleep_ms = 10 })
+        queue.work({ stop_when_empty = true, sleep_ms = 10 })
+        assert(runs == 1, "ran " .. runs)
+    "#,
+    )
+    .await;
+}

@@ -181,6 +181,7 @@ ob:queue
 ob:queue.assert_not_pushed function
 ob:queue.assert_nothing_pushed function
 ob:queue.assert_pushed function
+ob:queue.chain function
 ob:queue.define function
 ob:queue.dispatch function
 ob:queue.drain function
@@ -188,14 +189,19 @@ ob:queue.failed function
 ob:queue.fake function
 ob:queue.flush function
 ob:queue.forget function
+ob:queue.middleware table
+ob:queue.middleware.rate_limit function
+ob:queue.middleware.without_overlapping function
 ob:queue.open function
 ob:queue.pause function
 ob:queue.paused function
 ob:queue.prune function
 ob:queue.pushed function
+ob:queue.release function
 ob:queue.restore function
 ob:queue.resume function
 ob:queue.retry function
+ob:queue.schedule function
 ob:queue.stats function
 ob:queue.status function
 ob:queue.work function

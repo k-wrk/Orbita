@@ -50,6 +50,17 @@ pub struct JobStatus {
     pub result: Option<String>,
 }
 
+/// Shared state the queue needs besides the jobs: locks (unique jobs, no overlapping) and
+/// counters (rate limits). The `database` driver keeps them in the application database, so a lock
+/// taken inside `db:transaction` is released by a rollback.
+pub trait Store: Send + Sync {
+    /// Takes the lock `key` for `ttl_secs`. `false` when someone holds it.
+    fn acquire(&self, lua: &Lua, key: &str, ttl_secs: u64) -> LuaResult<bool>;
+    fn release(&self, lua: &Lua, key: &str) -> LuaResult<()>;
+    /// Counts one hit in the current window of `window_secs` and returns the count so far.
+    fn hit(&self, lua: &Lua, key: &str, window_secs: u64) -> LuaResult<i64>;
+}
+
 pub trait Driver: Send + Sync {
     fn name(&self) -> &str;
     fn capabilities(&self) -> Capabilities;
@@ -69,6 +80,17 @@ pub trait Driver: Send + Sync {
     fn ack(&self, lua: &Lua, job: &Job, result: Option<&str>) -> LuaResult<()>;
     fn release(&self, lua: &Lua, job: &Job, delay_secs: u64, error: &str) -> LuaResult<()>;
     fn fail(&self, lua: &Lua, job: &Job, error: &str) -> LuaResult<()>;
+
+    /// Locks and counters for unique jobs, `without_overlapping` and `rate_limit`.
+    fn store(&self) -> Option<std::sync::Arc<dyn Store>> {
+        None
+    }
+
+    /// Puts a reserved job back after `delay_secs` without counting the attempt it consumed
+    /// (a middleware that refused to run it is not a failure).
+    fn requeue(&self, lua: &Lua, job: &Job, delay_secs: u64) -> LuaResult<()> {
+        self.release(lua, job, delay_secs, "")
+    }
 
     /// Whether `dispatch` inside a `db:transaction` is part of that transaction.
     fn transactional(&self) -> bool {

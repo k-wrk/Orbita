@@ -8,9 +8,11 @@
 //! only act while the token still matches, so a worker whose lease ran out cannot overwrite the
 //! worker that took the job over.
 
+use std::sync::Arc;
+
 use mlua::{Lua, Result as LuaResult, Table, Value};
 
-use super::driver::{Capabilities, Driver, JobStatus, PushOutcome, QueueStats};
+use super::driver::{Capabilities, Driver, JobStatus, PushOutcome, QueueStats, Store};
 use super::job::{Job, JobId, now_ms};
 use crate::runtime::db::DbDialect;
 use crate::runtime::db::SqlAccess;
@@ -19,6 +21,12 @@ use rusqlite::types::Value as SqlValue;
 pub const JOBS: &str = "_orbita_queue_jobs";
 
 pub struct DatabaseDriver {
+    db: SqlAccess,
+    store: Arc<DatabaseStore>,
+}
+
+/// Locks and counters in `_orbita_queue_locks`.
+pub struct DatabaseStore {
     db: SqlAccess,
 }
 
@@ -90,6 +98,14 @@ pub fn schema_sql(dialect: DbDialect) -> Vec<String> {
             "CREATE INDEX IF NOT EXISTS idx_orbita_queue_ready ON {JOBS} (queue, status, available_at, id)"
         ));
     }
+    let key = if dialect == DbDialect::Sqlite {
+        "TEXT"
+    } else {
+        "VARCHAR(190)"
+    };
+    out.push(format!(
+        "CREATE TABLE IF NOT EXISTS {LOCKS} (lock_key {key} PRIMARY KEY, expires_at BIGINT NOT NULL, n INTEGER NOT NULL DEFAULT 1)"
+    ));
     let pk = if dialect == DbDialect::Sqlite {
         "TEXT"
     } else {
@@ -106,7 +122,10 @@ impl DatabaseDriver {
         for sql in schema_sql(db.dialect()) {
             db.exec(&sql, &[]).map_err(|e| rt("schema", e))?;
         }
-        Ok(Self { db })
+        Ok(Self {
+            store: Arc::new(DatabaseStore { db: db.clone() }),
+            db,
+        })
     }
 
     /// Empties the queue tables (tests share one database between runs).
@@ -114,6 +133,7 @@ impl DatabaseDriver {
     pub fn reset_for_tests(&self, _lua: &Lua) -> LuaResult<()> {
         self.db.exec(&format!("DELETE FROM {JOBS}"), &[])?;
         self.db.exec(&format!("DELETE FROM {STATE}"), &[])?;
+        self.db.exec(&format!("DELETE FROM {LOCKS}"), &[])?;
         Ok(())
     }
 
@@ -229,6 +249,22 @@ impl Driver for DatabaseDriver {
 
     fn transactional(&self) -> bool {
         true
+    }
+
+    fn store(&self) -> Option<Arc<dyn Store>> {
+        Some(self.store.clone())
+    }
+
+    fn requeue(&self, _lua: &Lua, job: &Job, delay_secs: u64) -> LuaResult<()> {
+        self.finish(
+            job,
+            &format!(
+                "UPDATE {JOBS} SET status = 'pending', attempts = attempts - 1, available_at = ?,
+                    reservation = NULL, reserved_until = NULL
+                 WHERE id = ? AND status = 'running' AND reservation = ?"
+            ),
+            vec![int(now_ms() + (delay_secs as i64) * 1000)],
+        )
     }
 
     fn push(&self, _lua: &Lua, job: &Job) -> LuaResult<PushOutcome> {
@@ -550,3 +586,68 @@ impl Driver for DatabaseDriver {
 }
 
 pub const STATE: &str = "_orbita_queue_state";
+pub const LOCKS: &str = "_orbita_queue_locks";
+
+impl Store for DatabaseStore {
+    fn acquire(&self, _lua: &Lua, key: &str, ttl_secs: u64) -> LuaResult<bool> {
+        let now = now_ms();
+        self.db.exec(
+            &format!("DELETE FROM {LOCKS} WHERE lock_key = ? AND expires_at < ?"),
+            &[text(key), int(now)],
+        )?;
+        let insert = match self.db.dialect() {
+            DbDialect::Mysql => {
+                format!("INSERT IGNORE INTO {LOCKS} (lock_key, expires_at, n) VALUES (?, ?, 1)")
+            }
+            _ => format!(
+                "INSERT INTO {LOCKS} (lock_key, expires_at, n) VALUES (?, ?, 1) ON CONFLICT (lock_key) DO NOTHING"
+            ),
+        };
+        Ok(self
+            .db
+            .exec(&insert, &[text(key), int(now + (ttl_secs as i64) * 1000)])?
+            == 1)
+    }
+
+    fn release(&self, _lua: &Lua, key: &str) -> LuaResult<()> {
+        self.db.exec(
+            &format!("DELETE FROM {LOCKS} WHERE lock_key = ?"),
+            &[text(key)],
+        )?;
+        Ok(())
+    }
+
+    fn hit(&self, lua: &Lua, key: &str, window_secs: u64) -> LuaResult<i64> {
+        let now = now_ms();
+        let window = (window_secs.max(1) as i64) * 1000;
+        // One row per window: the window's number is part of the key.
+        let slot = format!("{key}#{}", now / window);
+        self.db.exec(
+            &format!("DELETE FROM {LOCKS} WHERE expires_at < ?"),
+            &[int(now)],
+        )?;
+        let upsert = match self.db.dialect() {
+            DbDialect::Mysql => format!(
+                "INSERT INTO {LOCKS} (lock_key, expires_at, n) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE n = n + 1"
+            ),
+            _ => format!(
+                "INSERT INTO {LOCKS} (lock_key, expires_at, n) VALUES (?, ?, 1) ON CONFLICT (lock_key) DO UPDATE SET n = n + 1"
+            ),
+        };
+        self.db
+            .exec(&upsert, &[text(&slot), int((now / window + 1) * window)])?;
+        let rows = self.db.query(
+            lua,
+            &format!("SELECT n FROM {LOCKS} WHERE lock_key = ?"),
+            &[text(&slot)],
+        )?;
+        Ok(match rows.raw_get::<Value>(1)? {
+            Value::Table(r) => match r.get::<Value>("n")? {
+                Value::Integer(n) => i64::from(n),
+                Value::Number(n) => n as i64,
+                _ => 1,
+            },
+            _ => 1,
+        })
+    }
+}

@@ -10,6 +10,7 @@
 mod admin;
 mod database;
 mod driver;
+mod flow;
 mod job;
 mod metrics;
 mod testing;
@@ -47,6 +48,7 @@ fn rt_err(msg: impl std::fmt::Display) -> mlua::Error {
 struct Definition {
     opts: JobOptions,
     handler: Function,
+    middleware: Vec<Function>,
 }
 
 /// Per Lua state: the driver in use and the job types defined so far.
@@ -54,6 +56,7 @@ pub struct QueueRuntime {
     driver: Arc<dyn Driver>,
     defs: Mutex<HashMap<String, Definition>>,
     project: std::path::PathBuf,
+    schedules: Mutex<Vec<flow::Schedule>>,
 }
 
 fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
@@ -81,6 +84,7 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
         driver,
         defs: Mutex::new(HashMap::new()),
         project: ctx.project_dir.clone(),
+        schedules: Mutex::new(Vec::new()),
     });
     lua.set_app_data(rt.clone());
     Ok(rt)
@@ -92,6 +96,7 @@ fn runtime_on(driver: Arc<dyn Driver>, project: std::path::PathBuf) -> Arc<Queue
         driver,
         defs: Mutex::new(HashMap::new()),
         project,
+        schedules: Mutex::new(Vec::new()),
     })
 }
 
@@ -184,38 +189,51 @@ impl QueueRuntime {
 
     /// Runs one reserved job with `handler` and records the outcome with the driver.
     /// Returns whether the handler succeeded.
-    fn run(&self, lua: &Lua, job: &Job, handler: Option<Function>) -> LuaResult<bool> {
+    fn run(&self, lua: &Lua, job: &Job, def: Option<(Function, Vec<Function>)>) -> LuaResult<bool> {
         let started = std::time::Instant::now();
-        let outcome = match handler {
-            Some(f) => {
+        let outcome = match def {
+            Some((handler, middleware)) => {
                 let (payload, info) = job_arguments(lua, job)?;
-                f.call::<Value>((payload, info)).map_err(|e| e.to_string())
+                let runner = flow::runner(lua)?;
+                Outcome::from_call(runner.call::<Value>((handler, middleware, payload, info)))
             }
-            None => Err(format!("no handler registered for job '{}'", job.name)),
+            None => Outcome::Failed(format!("no handler registered for job '{}'", job.name)),
         };
         self.settle(lua, job, outcome, started.elapsed())
     }
 
     /// Records the outcome of a job with the driver: acknowledge it, schedule its retry, or fail it.
+    /// Returns whether the handler succeeded.
     fn settle(
         &self,
         lua: &Lua,
         job: &Job,
-        outcome: Result<Value, String>,
+        outcome: Outcome,
         took: std::time::Duration,
     ) -> LuaResult<bool> {
         match outcome {
-            Ok(value) => {
+            Outcome::Done(value) => {
                 let result = serde_json::to_string(&value)
                     .ok()
                     .filter(|s| s != "null" && s.len() <= MAX_RESULT_BYTES);
+                // The next job of a chain is queued before this one is acknowledged: a crash in
+                // between runs this job twice, never loses the chain.
+                self.next_in_chain(lua, job)?;
                 self.driver.ack(lua, job, result.as_deref())?;
+                self.release_unique(lua, job);
                 metrics::finished(&job.queue, "done", took);
                 Ok(true)
             }
-            Err(msg) => {
+            Outcome::Requeue(delay) => {
+                self.driver.requeue(lua, job, delay)?;
+                metrics::finished(&job.queue, "requeued", took);
+                Ok(false)
+            }
+            Outcome::Failed(msg) => {
                 if job.attempts >= job.tries {
                     self.driver.fail(lua, job, &msg)?;
+                    self.release_unique(lua, job);
+                    self.notify_failure(lua, job, &msg);
                     metrics::finished(&job.queue, "failed", took);
                 } else {
                     let delay = retry_delay(&job.backoff, job.attempts);
@@ -239,11 +257,17 @@ impl QueueRuntime {
         let total = jobs.len();
         let mut ok = 0;
         for job in &jobs {
-            let handler = match handlers {
-                Some(t) => t.get::<Option<Function>>(job.name.as_str()).ok().flatten(),
-                None => self.definition(&job.name).map(|d| d.handler),
+            let def = match handlers {
+                Some(t) => t
+                    .get::<Option<Function>>(job.name.as_str())
+                    .ok()
+                    .flatten()
+                    .map(|h| (h, Vec::new())),
+                None => self
+                    .definition(&job.name)
+                    .map(|d| (d.handler, d.middleware)),
             };
-            if self.run(lua, job, handler)? {
+            if self.run(lua, job, def)? {
                 ok += 1;
             }
         }
@@ -258,14 +282,49 @@ impl QueueRuntime {
         call: &JobOptions,
     ) -> LuaResult<Option<JobId>> {
         let job = self.build_job(name, payload_json(payload)?, call)?;
+        self.enqueue(lua, job)
+    }
+
+    /// Stores `job`: honours `unique_key`, and `queue.fake()`.
+    fn enqueue(&self, lua: &Lua, job: Job) -> LuaResult<Option<JobId>> {
         if let Some(id) = testing::record(&self.project, &job) {
             return Ok(Some(id));
         }
-        match self.driver.push(lua, &job)? {
-            PushOutcome::Pushed(id) => Ok(Some(id)),
-            PushOutcome::Duplicate => Ok(None),
+        if let Some(key) = &job.unique_key {
+            let store = self.driver.store().ok_or_else(|| {
+                rt_err(format!(
+                    "unique_key needs a store and the \"{}\" driver has none; set [queue] store",
+                    self.driver.name()
+                ))
+            })?;
+            let ttl = job.unique_for.unwrap_or(86_400);
+            if !store.acquire(lua, &flow::unique_lock(&job.name, key), ttl)? {
+                return Ok(None);
+            }
+        }
+        match self.driver.push(lua, &job) {
+            Ok(PushOutcome::Pushed(id)) => Ok(Some(id)),
+            Ok(PushOutcome::Duplicate) => Ok(None),
+            Err(e) => {
+                self.release_unique(lua, &job);
+                Err(e)
+            }
         }
     }
+
+    fn release_unique(&self, lua: &Lua, job: &Job) {
+        if let (Some(key), Some(store)) = (&job.unique_key, self.driver.store()) {
+            let _ = store.release(lua, &flow::unique_lock(&job.name, key));
+        }
+    }
+}
+
+/// What came of running a job.
+pub enum Outcome {
+    Done(Value),
+    Failed(String),
+    /// A middleware declined to run the job now: put it back after this many seconds.
+    Requeue(u64),
 }
 
 /// The payload and the `job` table a handler receives.
@@ -362,12 +421,20 @@ pub fn build_queue_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                         ));
                     }
                 };
+                let middleware = flow::middleware_from(opts.as_ref())?;
                 let opts = JobOptions::from_lua(opts.as_ref())?;
                 let rt = runtime(lua, &c)?;
                 rt.defs
                     .lock()
                     .map_err(|_| rt_err("definitions lock poisoned"))?
-                    .insert(name, Definition { opts, handler });
+                    .insert(
+                        name,
+                        Definition {
+                            opts,
+                            handler,
+                            middleware,
+                        },
+                    );
                 Ok(())
             },
         )?,
@@ -440,7 +507,7 @@ pub fn build_queue_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
             let mut ran = 0;
             // A job that fails and is retried later is not ready again, so this ends.
             loop {
-                let (_, n) = rt.work(lua, &queues, 50, None)?;
+                let (_, n) = rt.work(lua, &queues, 1, None)?;
                 if n == 0 {
                     return Ok(ran);
                 }
@@ -490,6 +557,7 @@ pub fn build_queue_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     )?;
 
     admin::install(lua, &t, &ctx)?;
+    flow::install(lua, &t, &ctx)?;
     testing::install(lua, &t, &ctx.project_dir)?;
     Ok(t)
 }

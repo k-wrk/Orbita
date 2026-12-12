@@ -17,7 +17,7 @@ use mlua::{Lua, LuaSerdeExt, Result as LuaResult, Table, Value, VmState};
 use tokio::task::JoinSet;
 
 use super::job::{DEFAULT_QUEUE, Job, now_ms};
-use super::{QueueRuntime, job_arguments, metrics};
+use super::{Outcome, QueueRuntime, flow, job_arguments, metrics};
 
 #[derive(Clone, Debug)]
 pub struct WorkerOptions {
@@ -150,8 +150,13 @@ async fn run_job(lua: Lua, rt: Arc<QueueRuntime>, job: Job) {
             "duration_ms": took.as_millis() as u64,
         });
         match &outcome {
-            Ok(_) => log(&lua, "info", "job done", fields),
-            Err(e) => {
+            Outcome::Done(_) => log(&lua, "info", "job done", fields),
+            Outcome::Requeue(secs) => {
+                let mut f = fields;
+                f["release_secs"] = (*secs).into();
+                log(&lua, "info", "job put back by its middleware", f);
+            }
+            Outcome::Failed(e) => {
                 let mut f = fields;
                 f["error"] = serde_json::Value::String(e.clone());
                 log(&lua, "warn", "job failed", f);
@@ -170,22 +175,27 @@ async fn run_job(lua: Lua, rt: Arc<QueueRuntime>, job: Job) {
     .await;
 }
 
-async fn execute(lua: &Lua, rt: &QueueRuntime, job: &Job) -> Result<Value, String> {
+async fn execute(lua: &Lua, rt: &QueueRuntime, job: &Job) -> Outcome {
     let Some(def) = rt.definition(&job.name) else {
-        return Err(format!("no handler registered for job '{}'", job.name));
+        return Outcome::Failed(format!("no handler registered for job '{}'", job.name));
     };
-    let (payload, info) = job_arguments(lua, job).map_err(|e| e.to_string())?;
-    let thread = lua.create_thread(def.handler).map_err(|e| e.to_string())?;
+    let args = job_arguments(lua, job).and_then(|(payload, info)| {
+        let thread = lua.create_thread(flow::runner(lua)?)?;
+        Ok((thread, (def.handler, def.middleware, payload, info)))
+    });
+    let (thread, args) = match args {
+        Ok(v) => v,
+        Err(e) => return Outcome::Failed(e.to_string()),
+    };
     let key = thread.to_pointer() as usize;
     let limit = Duration::from_secs(job.timeout.max(1));
     if let Ok(mut d) = deadlines().lock() {
         d.insert(key, Instant::now() + limit);
     }
-    let fut = thread.into_async::<Value>((payload, info));
+    let fut = thread.into_async::<Value>(args);
     let outcome = match tokio::time::timeout(limit, fut).await {
-        Ok(Ok(v)) => Ok(v),
-        Ok(Err(e)) => Err(e.to_string()),
-        Err(_) => Err(format!("job timed out after {}s", job.timeout)),
+        Ok(result) => Outcome::from_call(result),
+        Err(_) => Outcome::Failed(format!("job timed out after {}s", job.timeout)),
     };
     if let Ok(mut d) = deadlines().lock() {
         d.remove(&key);
@@ -244,6 +254,14 @@ pub async fn run(
             || opts.max_jobs.is_some_and(|m| report.started >= m)
         {
             break;
+        }
+        if let Err(e) = rt.run_schedules(lua) {
+            log(
+                lua,
+                "error",
+                "could not run the schedules",
+                serde_json::json!({ "error": e.to_string() }),
+            );
         }
         if last_maintenance.elapsed() > Duration::from_secs(30) {
             maintain(lua, &rt, &opts.queues, retention.0, retention.1);
