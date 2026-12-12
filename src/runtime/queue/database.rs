@@ -128,15 +128,6 @@ impl DatabaseDriver {
         })
     }
 
-    /// Empties the queue tables (tests share one database between runs).
-    #[cfg(test)]
-    pub fn reset_for_tests(&self, _lua: &Lua) -> LuaResult<()> {
-        self.db.exec(&format!("DELETE FROM {JOBS}"), &[])?;
-        self.db.exec(&format!("DELETE FROM {STATE}"), &[])?;
-        self.db.exec(&format!("DELETE FROM {LOCKS}"), &[])?;
-        Ok(())
-    }
-
     fn row_to_job(row: &Table) -> LuaResult<Job> {
         let s = |k: &str| -> LuaResult<Option<String>> {
             Ok(match row.get::<Value>(k)? {
@@ -326,6 +317,12 @@ impl Driver for DatabaseDriver {
             Some(s) => (s * 1000).to_string(),
             None => "(timeout + 30) * 1000".to_string(),
         };
+        // PostgreSQL types a bare `? + 60000` as int4; milliseconds since the epoch need a cast.
+        let big = match self.db.dialect() {
+            DbDialect::Postgres => "CAST(? AS BIGINT)",
+            DbDialect::Mysql => "CAST(? AS SIGNED)",
+            DbDialect::Sqlite => "?",
+        };
         let mut out = Vec::new();
         // Highest-priority queue first: ask queue by queue so the order is the caller's.
         for q in queues {
@@ -363,7 +360,7 @@ impl Driver for DatabaseDriver {
                 let claimed = self.db.exec(
                     &format!(
                         "UPDATE {JOBS} SET status = 'running', attempts = attempts + 1,
-                            reservation = ?, reserved_until = ? + {lease}, started_at = ?
+                            reservation = ?, reserved_until = {big} + {lease}, started_at = ?
                          WHERE id = ? AND {ready} AND attempts < tries"
                     ),
                     &[
@@ -564,6 +561,14 @@ impl Driver for DatabaseDriver {
                 &[text(queue)],
             )?;
         }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn reset_for_tests(&self, _lua: &Lua) -> LuaResult<()> {
+        self.db.exec(&format!("DELETE FROM {JOBS}"), &[])?;
+        self.db.exec(&format!("DELETE FROM {STATE}"), &[])?;
+        self.db.exec(&format!("DELETE FROM {LOCKS}"), &[])?;
         Ok(())
     }
 

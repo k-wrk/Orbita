@@ -88,3 +88,59 @@ pub(crate) fn open_access(
         db: open_orb_db(target, perms)?,
     })
 }
+
+type Hook = Box<dyn FnOnce(&Lua) -> LuaResult<()> + Send>;
+
+/// Work to run when the transaction in progress ends.
+#[derive(Default)]
+struct TxHooks {
+    on_commit: Vec<Hook>,
+    on_rollback: Vec<Hook>,
+}
+
+/// Whether the application's default connection is inside `db:transaction(...)`.
+pub(crate) fn in_default_transaction(lua: &Lua) -> bool {
+    lua.app_data_ref::<DefaultSlot>()
+        .and_then(|slot| {
+            slot.0
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(|db| db.in_tx.load(Ordering::Relaxed)))
+        })
+        .unwrap_or(false)
+}
+
+/// Runs `commit` after the current transaction commits, or `rollback` if it does not.
+/// Used for work that cannot be part of the transaction (a job pushed to Redis).
+pub(crate) fn after_transaction(lua: &Lua, commit: Hook, rollback: Hook) {
+    if lua.app_data_ref::<Mutex<TxHooks>>().is_none() {
+        lua.set_app_data(Mutex::new(TxHooks::default()));
+    }
+    if let Some(h) = lua.app_data_ref::<Mutex<TxHooks>>()
+        && let Ok(mut h) = h.lock()
+    {
+        h.on_commit.push(commit);
+        h.on_rollback.push(rollback);
+    }
+}
+
+/// Called by `db:transaction` when the outermost transaction ends.
+pub(super) fn finish_transaction(lua: &Lua, committed: bool) -> LuaResult<()> {
+    let hooks = match lua.app_data_ref::<Mutex<TxHooks>>() {
+        Some(h) => h
+            .lock()
+            .map(|mut h| std::mem::take(&mut *h))
+            .unwrap_or_default(),
+        None => return Ok(()),
+    };
+    if committed {
+        for hook in hooks.on_commit {
+            hook(lua)?;
+        }
+    } else {
+        for hook in hooks.on_rollback {
+            let _ = hook(lua);
+        }
+    }
+    Ok(())
+}

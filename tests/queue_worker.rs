@@ -9,6 +9,22 @@ struct Project {
 }
 
 impl Project {
+    /// The same project on Redis, when `ORBITA_TEST_REDIS_URL` names a server.
+    fn redis(name: &str) -> Option<Self> {
+        let url = std::env::var("ORBITA_TEST_REDIS_URL").ok()?;
+        let p = Self::new(&format!("{name}-redis"));
+        let config = std::fs::read_to_string(p.dir.join("config.toml")).unwrap();
+        std::fs::write(
+            p.dir.join("config.toml"),
+            format!(
+                "{config}\n[queue]\ndriver = \"redis\"\nredis_url = \"{url}\"\nprefix = \"orbita_w_{}_{name}\"\n",
+                std::process::id()
+            ),
+        )
+        .unwrap();
+        Some(p)
+    }
+
     fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("ob-queue-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -86,7 +102,13 @@ queue.define("slow", { tries = 1 }, function() cron.sleep(2); return "finished" 
 
 #[test]
 fn the_worker_runs_every_job_once_and_records_failures() {
-    let p = Project::new("basic");
+    basic(&Project::new("basic"));
+    if let Some(p) = Project::redis("basic") {
+        basic(&p);
+    }
+}
+
+fn basic(p: &Project) {
     p.write("jobs.lua", JOBS);
     p.write("src_worker.lua", WORKER);
     p.write(
@@ -192,7 +214,14 @@ fn a_job_that_runs_too_long_is_stopped_whether_it_spins_or_waits() {
 #[cfg(unix)]
 #[test]
 fn sigterm_lets_the_running_job_finish_before_the_worker_exits() {
-    let p = Project::new("drain");
+    drain(&Project::new("drain"));
+    if let Some(p) = Project::redis("drain") {
+        drain(&p);
+    }
+}
+
+#[cfg(unix)]
+fn drain(p: &Project) {
     p.write("jobs.lua", JOBS);
     p.write("src_worker.lua", WORKER);
     p.write(

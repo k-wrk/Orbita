@@ -597,7 +597,8 @@ impl UserData for OrbDb {
         methods.add_method("driver", |_, this, ()| Ok(this.dialect.as_str()));
 
         // db:transaction(function() ... end)
-        methods.add_method("transaction", |_, this, func: Function| {
+        methods.add_method("transaction", |lua, this, func: Function| {
+            let outermost = !this.in_tx.load(Ordering::Relaxed);
             this.in_tx.store(true, Ordering::Relaxed);
             let res = (|| {
                 this.begin_tx()?;
@@ -613,6 +614,10 @@ impl UserData for OrbDb {
                 }
             })();
             this.in_tx.store(false, Ordering::Relaxed);
+            // Work queued with `after_transaction` (jobs for a broker) runs now, or is dropped.
+            if outermost {
+                super::access::finish_transaction(lua, res.is_ok())?;
+            }
             res
         });
 

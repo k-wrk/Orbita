@@ -44,7 +44,9 @@ use table::*;
 use update::*;
 use validate::*;
 
-pub(crate) use access::{SqlAccess, default_access, open_access};
+pub(crate) use access::{
+    SqlAccess, after_transaction, default_access, in_default_transaction, open_access,
+};
 
 // ============================================================================
 // Module entrypoint: `require("ob:db")`

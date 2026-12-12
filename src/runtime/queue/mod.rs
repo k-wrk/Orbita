@@ -13,6 +13,8 @@ mod driver;
 mod flow;
 mod job;
 mod metrics;
+mod redis_driver;
+mod redis_scripts;
 mod testing;
 pub mod worker;
 
@@ -66,6 +68,27 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
     let cfg = crate::config::AppConfig::load(&ctx.project_dir).queue;
     let driver: Arc<dyn Driver> = match cfg.driver.as_str() {
         "sync" => Arc::new(SyncDriver),
+        "redis" => {
+            let all = crate::config::AppConfig::load(&ctx.project_dir);
+            let url = [
+                cfg.redis_url.as_str(),
+                all.cache.url.as_str(),
+                "redis://127.0.0.1/",
+            ]
+            .into_iter()
+            .find(|u| !u.is_empty())
+            .unwrap_or_default()
+            .to_string();
+            let secs = |raw: &str, default: u64| {
+                crate::runtime::context::parse_duration_secs(raw).unwrap_or(default)
+            };
+            Arc::new(redis_driver::RedisDriver::open(
+                &url,
+                &cfg.prefix,
+                secs(&cfg.keep_done, 86_400),
+                secs(&cfg.keep_failed, 1_209_600),
+            )?)
+        }
         "database" => {
             let access = if cfg.connection.is_empty() {
                 crate::runtime::db::default_access(lua, ctx)?
@@ -76,7 +99,7 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
         }
         other => {
             return Err(rt_err(format!(
-                "unknown queue driver \"{other}\" ([queue] driver); available: database, sync"
+                "unknown queue driver \"{other}\" ([queue] driver); available: database, redis, sync"
             )));
         }
     };
@@ -135,6 +158,10 @@ impl Driver for SyncDriver {
     }
     fn stats(&self, _: &Lua, _: Option<&str>) -> LuaResult<QueueStats> {
         Ok(QueueStats::default())
+    }
+    #[cfg(test)]
+    fn reset_for_tests(&self, _: &Lua) -> LuaResult<()> {
+        Ok(())
     }
 }
 
@@ -301,6 +328,29 @@ impl QueueRuntime {
             if !store.acquire(lua, &flow::unique_lock(&job.name, key), ttl)? {
                 return Ok(None);
             }
+        }
+        // A broker cannot join the application's transaction: the job is sent once the
+        // transaction commits, and dropped if it rolls back.
+        if !self.driver.transactional() && crate::runtime::db::in_default_transaction(lua) {
+            let mut job = job;
+            let id = JobId::Str(crate::runtime::request_id::generate());
+            job.id = Some(id.clone());
+            let (driver, sent) = (self.driver.clone(), job.clone());
+            let (store, key) = (
+                self.driver.store(),
+                job.unique_key
+                    .clone()
+                    .map(|k| flow::unique_lock(&job.name, &k)),
+            );
+            crate::runtime::db::after_transaction(
+                lua,
+                Box::new(move |lua| driver.push(lua, &sent).map(|_| ())),
+                Box::new(move |lua| match (store, key) {
+                    (Some(s), Some(k)) => s.release(lua, &k),
+                    _ => Ok(()),
+                }),
+            );
+            return Ok(Some(id));
         }
         match self.driver.push(lua, &job) {
             Ok(PushOutcome::Pushed(id)) => Ok(Some(id)),

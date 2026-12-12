@@ -97,6 +97,10 @@ pub trait Driver: Send + Sync {
         false
     }
 
+    /// Empties everything this driver stored (tests share a server between runs).
+    #[cfg(test)]
+    fn reset_for_tests(&self, _lua: &Lua) -> LuaResult<()>;
+
     fn stats(&self, _lua: &Lua, _queue: Option<&str>) -> LuaResult<QueueStats> {
         Err(unsupported(self.name(), "stats"))
     }

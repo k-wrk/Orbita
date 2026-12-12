@@ -4,7 +4,8 @@ use mlua::{Lua, Result as LuaResult, Table, Value};
 
 /// How a driver names a job. The database driver uses its row number, the brokers use the id they
 /// assign; callers treat it as opaque and hand it back as they got it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
 pub enum JobId {
     Int(i64),
     Str(String),
@@ -39,7 +40,7 @@ impl JobId {
 }
 
 /// A job as it travels between the application, the driver and the worker.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job {
     pub id: Option<JobId>,
     pub name: String,
@@ -64,6 +65,7 @@ pub struct Job {
     pub context: Option<String>,
     pub created_at: i64,
     /// Set by the driver when it hands the job out: proves this worker still owns it.
+    #[serde(skip)]
     pub reservation: Option<String>,
 }
 

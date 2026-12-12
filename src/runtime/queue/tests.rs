@@ -26,6 +26,25 @@ fn project(tag: &str) -> PathBuf {
     dir
 }
 
+/// Runs `src` against every backend that can be reached: the SQLite database, and Redis when
+/// `ORBITA_TEST_REDIS_URL` is set.
+async fn run_each(tag: &str, src: &str) {
+    run_in(&project(tag), src).await;
+    if let Ok(url) = std::env::var("ORBITA_TEST_REDIS_URL") {
+        let dir = project(&format!("{tag}-redis"));
+        let config = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+        std::fs::write(
+            dir.join("config.toml"),
+            format!(
+                "{config}\n[queue]\ndriver = \"redis\"\nredis_url = \"{url}\"\nprefix = \"orbita_t_{}\"\n",
+                crate::runtime::request_id::generate()
+            ),
+        )
+        .unwrap();
+        run_in(&dir, src).await;
+    }
+}
+
 async fn run_in(dir: &Path, src: &str) {
     let rt = OrbRuntime::new(dir.to_path_buf(), Permissions::allow_all(), None, vec![]).unwrap();
     rt.eval_source(src, "@queue_test").await.unwrap();
@@ -52,12 +71,12 @@ fn job(name: &str, payload: &str) -> Job {
     }
 }
 
-fn driver_at(dir: &Path) -> DatabaseDriver {
+fn driver_at(dir: &Path) -> Arc<dyn Driver> {
     driver_for(dir.join("app.db").to_str().unwrap())
 }
 
-fn driver_for(target: &str) -> DatabaseDriver {
-    DatabaseDriver::open(open_access(target, &Permissions::allow_all()).unwrap()).unwrap()
+fn driver_for(target: &str) -> Arc<dyn Driver> {
+    Arc::new(DatabaseDriver::open(open_access(target, &Permissions::allow_all()).unwrap()).unwrap())
 }
 
 #[tokio::test]
@@ -86,9 +105,8 @@ async fn the_0_9_5_api_still_works() {
 
 #[tokio::test]
 async fn define_dispatch_drain_and_status_with_a_result() {
-    let dir = project("define");
-    run_in(
-        &dir,
+    run_each(
+        "define",
         r#"
         local queue = require("ob:queue")
         local seen = {}
@@ -110,9 +128,8 @@ async fn define_dispatch_drain_and_status_with_a_result() {
 
 #[tokio::test]
 async fn a_failing_job_is_retried_after_its_backoff_then_failed_with_the_error() {
-    let dir = project("retry");
-    run_in(
-        &dir,
+    run_each(
+        "retry",
         r#"
         local queue = require("ob:queue")
         local calls = 0
@@ -137,9 +154,8 @@ async fn a_failing_job_is_retried_after_its_backoff_then_failed_with_the_error()
 
 #[tokio::test]
 async fn delay_and_payload_rules() {
-    let dir = project("delay");
-    run_in(
-        &dir,
+    run_each(
+        "delay",
         r#"
         local queue = require("ob:queue")
         queue.define("later", function() end)
@@ -154,9 +170,8 @@ async fn delay_and_payload_rules() {
 
 #[tokio::test]
 async fn a_job_dispatched_in_a_rolled_back_transaction_never_exists() {
-    let dir = project("tx");
-    run_in(
-        &dir,
+    run_each(
+        "tx",
         r#"
         local queue = require("ob:queue")
         local db = require("ob:db").default()
@@ -210,7 +225,7 @@ async fn fake_records_dispatches_and_the_helpers_check_them() {
 }
 
 /// The rules every `database` backend must obey, run against a fresh driver from `make`.
-fn conformance(make: impl Fn() -> DatabaseDriver + Send + Sync + 'static) {
+fn conformance(make: impl Fn() -> Arc<dyn Driver> + Send + Sync + 'static) {
     let make = Arc::new(make);
     let first = make();
     let lua = mlua::Lua::new();
@@ -225,7 +240,7 @@ fn conformance(make: impl Fn() -> DatabaseDriver + Send + Sync + 'static) {
     }
 
     // 1. A job is never handed to two workers.
-    let claimed: Arc<std::sync::Mutex<Vec<i64>>> = Arc::default();
+    let claimed: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
     let mut threads = Vec::new();
     for _ in 0..4 {
         let make = make.clone();
@@ -242,8 +257,8 @@ fn conformance(make: impl Fn() -> DatabaseDriver + Send + Sync + 'static) {
                 }
                 for j in jobs {
                     d.ack(&lua, &j, None).expect("ack");
-                    if let Some(super::job::JobId::Int(n)) = j.id {
-                        claimed.lock().unwrap().push(n);
+                    if let Some(id) = &j.id {
+                        claimed.lock().unwrap().push(id.text());
                     }
                 }
             }
@@ -305,6 +320,17 @@ fn conformance(make: impl Fn() -> DatabaseDriver + Send + Sync + 'static) {
     first.reset_for_tests(&lua).unwrap();
 }
 
+/// `ORBITA_TEST_REDIS_URL=redis://127.0.0.1:6379/ cargo test`
+#[test]
+fn redis_obeys_the_driver_rules() {
+    let Ok(url) = std::env::var("ORBITA_TEST_REDIS_URL") else {
+        return;
+    };
+    conformance(move || {
+        Arc::new(super::redis_driver::RedisDriver::open(&url, "orbita_test", 3600, 3600).unwrap())
+    });
+}
+
 #[test]
 fn sqlite_obeys_the_database_driver_rules() {
     let dir = project("conformance");
@@ -351,9 +377,8 @@ async fn the_sync_driver_runs_the_job_inside_dispatch() {
 
 #[tokio::test]
 async fn a_unique_job_is_queued_once_until_it_finishes() {
-    let dir = project("unique");
-    run_in(
-        &dir,
+    run_each(
+        "unique",
         r#"
         local queue = require("ob:queue")
         local db = require("ob:db").default()
@@ -382,9 +407,8 @@ async fn a_unique_job_is_queued_once_until_it_finishes() {
 
 #[tokio::test]
 async fn a_chain_runs_in_order_and_stops_at_the_first_failure() {
-    let dir = project("chain");
-    run_in(
-        &dir,
+    run_each(
+        "chain",
         r#"
         local queue = require("ob:queue")
         local seen = {}
@@ -411,9 +435,8 @@ async fn a_chain_runs_in_order_and_stops_at_the_first_failure() {
 
 #[tokio::test]
 async fn rate_limit_and_overlap_middleware_put_jobs_back_without_a_failure() {
-    let dir = project("middleware");
-    run_in(
-        &dir,
+    run_each(
+        "middleware",
         r#"
         local queue = require("ob:queue")
         local ran = 0
@@ -448,9 +471,8 @@ async fn rate_limit_and_overlap_middleware_put_jobs_back_without_a_failure() {
 
 #[tokio::test]
 async fn a_schedule_dispatches_once_per_tick_even_with_two_workers() {
-    let dir = project("schedule");
-    run_in(
-        &dir,
+    run_each(
+        "schedule",
         r#"
         local queue = require("ob:queue")
         local runs = 0
