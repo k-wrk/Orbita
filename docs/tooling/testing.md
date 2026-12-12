@@ -1,5 +1,7 @@
 # Test Runner (`ob test`)
 
+> New to testing in Orbita? Start with the task guide: [Testing](../guides/testing.md).
+
 ## Introduction
 
 Testing shouldn't require installing Jest, Vitest, or a test runner plugin. Orbita includes a **fast, zero-config test runner (`ob test`)** built right into the CLI — complete with `test()`, `expect()` matchers, in-memory HTTP testing (`app:test_request()`), and in-memory SQLite (`:memory:`).

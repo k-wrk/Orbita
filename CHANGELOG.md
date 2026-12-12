@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and [Deploying](docs/guides/deploying.md) answer "what do I do next" for each task. They are
   bundled into the binary (`ob docs first-api`).
 
+### Changed
+
+- **Documentation is now checked by tests** (`tests/docs.rs`, part of `cargo test`): every relative
+  link and `#anchor` resolves, every page is in the site menu and every menu entry has a page,
+  `llms.txt` points only at real pages and lists every guide, stdlib and tooling page, and every
+  `ob <command>` shown in a code block is a command `ob --help` knows. Fixes found by them:
+  `docs/runtime/dx.md` taught `ob db make`, which does not exist (it is `ob g migration`);
+  `llms.txt` was missing eighteen pages. Reference pages now point at the matching task guide.
+
 ### Fixed
 
 - **The `--api` scaffold dropped `price`.** `ctx:validate` returns only the fields that have a rule,

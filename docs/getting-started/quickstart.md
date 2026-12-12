@@ -1,5 +1,7 @@
 # Quickstart
 
+> **Want the whole path?** [Your First API](../guides/first-api.md) goes from `ob init` to a running production binary on one page.
+
 Create and run your first Orbita project in under a minute.
 
 ## 1. Initialize a new project

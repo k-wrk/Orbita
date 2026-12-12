@@ -1,5 +1,7 @@
 # Deploy with Docker & Compose
 
+> Not sure which target fits? See [Deploying](../guides/deploying.md).
+
 ## Introduction
 
 Because **Orbita** compiles your entire TypeLua application — routes, `.html` templates, CSS, and Islands — into a **single standalone native binary** (`ob build --compile`), your production Docker image needs **no Rust toolchain, no Node.js, and no Lua runtime**. The resulting container image is tiny (~25–35 MB), starts in milliseconds, and behaves identically on your laptop, in CI, and in production.

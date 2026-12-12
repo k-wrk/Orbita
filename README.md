@@ -18,6 +18,7 @@
 
   <p>
     <a href="https://k-wrk.github.io/Orbita/">Documentation</a> •
+    <a href="https://k-wrk.github.io/Orbita/guides/first-api/">Your First API</a> •
     <a href="https://k-wrk.github.io/Orbita/typelua/">Learn TypeLua</a> •
     <a href="https://k-wrk.github.io/Orbita/fullstack/">Fullstack Guide</a> •
     <a href="https://k-wrk.github.io/Orbita/stdlib/overview/"><code>ob:*</code> Stdlib</a> •

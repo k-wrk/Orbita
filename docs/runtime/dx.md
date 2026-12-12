@@ -93,7 +93,7 @@ ob g route billing invoices       # creates paired invoices.tyl + invoices.html
 ob g component billing badge      # creates badge.{tyl,html,css}
 ob g auth                         # full session/JWT auth + login/register + policies
 ob g command sync_invoices        # creates src/commands/sync_invoices.tyl (`ob cmd sync_invoices`)
-ob db make create_invoices        # creates timestamped SQL Up/Down migration
+ob g migration create_invoices     # creates migrations/NNN_create_invoices.sql (Up/Down)
 ```
 
 ---

@@ -1,5 +1,7 @@
 # Production Operations, Docker & Backups
 
+> Shipping for the first time? Start with [Deploying](deploying.md), then come back here for operating it.
+
 Running Orbita in production is refreshingly simple because your entire app ships as a single self-contained binary (or a ~150 MB slim container) with no external runtime dependencies.
 
 ---

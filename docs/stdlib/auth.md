@@ -1,5 +1,7 @@
 # Authentication & Policies (`ob:auth`)
 
+> Looking for the shortest path to a working login? See [Authentication](../guides/authentication.md).
+
 ## Introduction
 
 Authentication ("who is this user?") and Authorization ("is this user allowed to perform this action?") are the foundation of almost every web application and API. **Orbita's `ob:auth` module** gives you both out of the box in a single cohesive API:
