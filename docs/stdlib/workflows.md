@@ -6,7 +6,7 @@
 
 In most ecosystems, durable execution requires deploying and operating a separate distributed orchestrator such as **Temporal**, **Inngest**, or a custom Redis + state-machine cluster.
 
-In Orbita, `ob:workflow` builds directly on top of the **SQLite WAL engine and `ob:queue` foundation introduced in `v0.3.0`**:
+In Orbita, `ob:workflow` builds directly on top of the **SQLite WAL engine and `ob:queue` foundation**:
 
 * **Zero external infrastructure:** No Temporal cluster, no Redis broker, no third-party SaaS lock-in — everything runs inside your single `ob` binary.
 * **Automatic step memoization:** Every `run:step(key, fn)` persists its JSON result in `_orbita_workflow_steps`. If the process restarts at step 3, steps 1 and 2 are replayed from SQLite without charging a credit card or sending an email twice.

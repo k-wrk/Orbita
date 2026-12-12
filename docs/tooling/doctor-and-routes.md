@@ -34,6 +34,7 @@ Exit status is `1` when any check fails (and, with `--strict`, when any check wa
 | `production secret`, `url`, `mail`, `database` | Only when `APP_ENV=production` | `APP_SECRET` shorter than 32 characters, when a source loads `ob:auth` (otherwise "not applicable"); warns for `http://` URL, `log` mailer, SQLite |
 | `database` | SQLite path, or a TCP connection to PostgreSQL / MySQL | the server is unreachable |
 | `cache`, `mongodb` | Redis / MongoDB reachability, only when configured | the server is unreachable |
+| `queue` | `[queue]`: Redis or RabbitMQ reachability, AWS credentials for SQS, a registered custom driver (the `database` driver is covered by `database`) | the broker is unreachable or a setting is missing (warns when SQS/RabbitMQ have no `store`) |
 | `migrations` | Pending migrations (needs a reachable database) | (warns) |
 | `dependencies` | `ob.toml` vs `ob.lock` vs `.ob/packages/` | (warns: run `ob sync`) |
 | `port` | `server.host:server.port` can be bound | (warns: already in use) |

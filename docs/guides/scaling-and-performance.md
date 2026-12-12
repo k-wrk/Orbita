@@ -1,6 +1,6 @@
 # Multi-Core Scaling, SQLite WAL & Performance Tuning
 
-Out of the box on a single **1 vCPU / 2 GB RAM** server (like a \$12 DigitalOcean Droplet), **Orbita v0.3.0** sustains **19,200+ RPS** on baseline JSON, **5,700+ RPS** on dynamic SSR HTML, and **7,000 RPS** on mixed realistic traffic at **`p95 = 18.7 ms`** with `0.0%` errors.
+Out of the box on a single **1 vCPU / 2 GB RAM** server (like a \$12 DigitalOcean Droplet), **Orbita** sustains **19,200+ RPS** on baseline JSON, **5,700+ RPS** on dynamic SSR HTML, and **7,000 RPS** on mixed realistic traffic at **`p95 = 18.7 ms`** with `0.0%` errors.
 
 This guide explains how to scale cleanly to multi-core machines and avoid common bottlenecks in large systems.
 

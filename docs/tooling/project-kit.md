@@ -4,7 +4,9 @@
 tasks, local services, documentation and agent guidance a team would otherwise write on day one.
 
 ```text
-justfile                   tasks: dev, up, doctor, test, check, migrate, build, services, down
+justfile                   tasks: dev, up, doctor, test, check, migrate, worker, build, services, down
+src/jobs.tyl               job definitions, required by the web server and the worker
+src/worker.tyl             the queue worker: `ob worker` (or `just worker`)
 docker-compose.yml         PostgreSQL, plus optional Redis and MongoDB (development only)
 infra/dev.sh               starts PostgreSQL, migrates, runs the app with the dev profile
 config.dev.toml            the `dev` profile (APP_ENV=dev)
@@ -28,6 +30,7 @@ Install [`just`](https://github.com/casey/just) and run `just` to list the recip
 | `just test` | `ob test`. |
 | `just check` | `ob fmt --check` and `ob lint`. |
 | `just migrate` | `ob db migrate`. |
+| `just worker` | `ob worker`: runs the jobs of `src/jobs.tyl` (see [Background jobs](../guides/background-jobs.md)). |
 | `just build` | Single-file executable in `dist/`. |
 | `just services` | Also start Redis and MongoDB. |
 | `just down` | Stop the development services (volumes are kept). |

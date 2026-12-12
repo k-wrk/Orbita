@@ -66,9 +66,9 @@ still running after that is released and runs again elsewhere, so handlers must 
   for "once for the whole fleet".
 * **SQS** delays at most 15 minutes; **RabbitMQ** has no lease, so a hung job is ended by its `timeout`.
 
-## 7. Upgrading from the 0.9.5 queue
+## 7. Moving from the polling API
 
-The `queue.open()` API still works. To move waiting jobs of the old `_orbita_jobs` table into the new queue run
+The `queue.open()` API (`q:push`, `q:process_once`) still works. To move waiting jobs of the old `_orbita_jobs` table into the new queue run
 
 ```bash
 ob queue import-legacy

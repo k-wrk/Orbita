@@ -1,6 +1,6 @@
 # Admin UI (experimental spike)
 
-> **Experimental.** `ob:admin` is the 0.9.0 spike for a generated CRUD interface (roadmap DX-14). It
+> **Experimental.** `ob:admin` is a spike for a generated CRUD interface (roadmap DX-14). It
 > works and is tested, but it is **not** part of the stable `ob:*` surface and may change or be removed
 > before 1.0. This page records what the spike found so the decision can be made on evidence.
 
@@ -43,7 +43,7 @@ admin.mount(app, { Items }, {
 
 ## What the schema gives it
 
-`Table:columns()` (new in 0.9.0, useful on its own) returns each column's `name`, SQL `type`,
+`Table:columns()` (useful on its own) returns each column's `name`, SQL `type`,
 `primary_key`, `auto_increment`, `not_null`, `unique`, `default` and `references`. The admin derives
 the form from it: `INTEGER` is a number input, `REAL` accepts decimals, a text column named `body`,
 `description` or `content` is a textarea, `NOT NULL` without a default is required.
@@ -66,7 +66,7 @@ What the spike showed, to decide what a real version would cost:
 
 ## Recommendation
 
-Ship the spike as **experimental in 0.9.0** (as it is now) and **decide after 1.0**, as the roadmap
+Ship the spike as **experimental** (as it is now) and **decide after 1.0**, as the roadmap
 already deferred. Reasons:
 
 1. What it does today is useful for internal tools and prototypes, with the safety properties above.

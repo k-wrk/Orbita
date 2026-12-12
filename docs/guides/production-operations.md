@@ -14,7 +14,8 @@ FROM rust:1-slim-bookworm AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential pkg-config git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-RUN cargo install --git https://github.com/k-wrk/Orbita.git --tag v0.3.0 --root /out
+# Pin the Orbita release you run: replace vX.Y.Z with its tag (for example the one `ob --version` prints).
+RUN cargo install --git https://github.com/k-wrk/Orbita.git --tag vX.Y.Z --root /out
 
 WORKDIR /app
 COPY . .

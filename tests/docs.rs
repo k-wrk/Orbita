@@ -386,3 +386,59 @@ fn commands_in_code_blocks_exist() {
     }
     assert!(errors.is_empty(), "\n{}", errors.join("\n"));
 }
+
+/// The documentation always describes the current version. Release history belongs to the blog,
+/// `CHANGELOG.md` and `UPGRADE.md`; the deprecation table is the one place that names versions.
+#[test]
+fn the_pages_describe_the_current_version_only() {
+    let mut problems = Vec::new();
+    for file in markdown_files() {
+        let rel = file
+            .strip_prefix(root().join("docs"))
+            .unwrap()
+            .to_path_buf();
+        let rel = rel.to_string_lossy().to_string();
+        if rel.starts_with("blog/") || rel == "guides/deprecations.md" || rel == "index.md" {
+            continue;
+        }
+        let text = fs::read_to_string(&file).unwrap();
+        for (n, line) in prose_lines(&text).iter().enumerate() {
+            let lower = line.to_lowercase();
+            for marker in [
+                "since ",
+                "new in ",
+                "introduced in ",
+                "starting in ",
+                "upgrading from ",
+                "experimental in ",
+                "the ",
+                "orbita v",
+                " in v",
+                " in 0.",
+                "of 0.",
+            ] {
+                let mut rest = lower.as_str();
+                while let Some(i) = rest.find(marker) {
+                    let after = &rest[i + marker.len()..];
+                    let after = after.strip_prefix('v').unwrap_or(after);
+                    let bytes = after.as_bytes();
+                    if bytes.len() > 3
+                        && bytes[0] == b'0'
+                        && bytes[1] == b'.'
+                        && bytes[2].is_ascii_digit()
+                    {
+                        problems.push(format!("docs/{rel}:{}: {}", n + 1, line.trim()));
+                        break;
+                    }
+                    rest = after;
+                }
+            }
+        }
+    }
+    problems.dedup();
+    assert!(
+        problems.is_empty(),
+        "documentation pages must not single out a version (the blog, CHANGELOG and UPGRADE do):\n{}",
+        problems.join("\n")
+    );
+}
