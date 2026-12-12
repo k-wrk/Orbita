@@ -235,7 +235,7 @@ fn conformance(make: impl Fn() -> DatabaseDriver + Send + Sync + 'static) {
             let lua = mlua::Lua::new();
             loop {
                 let jobs = d
-                    .reserve(&lua, &["default".to_string()], 5, 60)
+                    .reserve(&lua, &["default".to_string()], 5, Some(60))
                     .expect("reserve");
                 if jobs.is_empty() {
                     break;
@@ -262,10 +262,10 @@ fn conformance(make: impl Fn() -> DatabaseDriver + Send + Sync + 'static) {
     first.reset_for_tests(&lua).unwrap();
     first.push(&lua, &job("x", "1")).unwrap();
     let q = ["default".to_string()];
-    let one = first.reserve(&lua, &q, 1, 0).unwrap(); // a lease that is over at once
+    let one = first.reserve(&lua, &q, 1, Some(0)).unwrap(); // a lease that is over at once
     assert_eq!(one.len(), 1);
     std::thread::sleep(std::time::Duration::from_millis(5));
-    let two = first.reserve(&lua, &q, 1, 60).unwrap();
+    let two = first.reserve(&lua, &q, 1, Some(60)).unwrap();
     assert_eq!(two.len(), 1, "redelivered");
     assert_eq!(two[0].attempts, 2);
     assert!(first.ack(&lua, &one[0], None).is_err(), "late ack refused");
@@ -276,18 +276,18 @@ fn conformance(make: impl Fn() -> DatabaseDriver + Send + Sync + 'static) {
     let mut last = job("x", "1");
     last.tries = 1;
     first.push(&lua, &last).unwrap();
-    assert_eq!(first.reserve(&lua, &q, 1, 0).unwrap().len(), 1);
+    assert_eq!(first.reserve(&lua, &q, 1, Some(0)).unwrap().len(), 1);
     std::thread::sleep(std::time::Duration::from_millis(5));
-    assert!(first.reserve(&lua, &q, 1, 60).unwrap().is_empty());
+    assert!(first.reserve(&lua, &q, 1, Some(60)).unwrap().is_empty());
     let st = first.stats(&lua, None).unwrap();
     assert_eq!((st.failed, st.running), (1, 0));
 
     // 4. A released job waits for its delay.
     first.reset_for_tests(&lua).unwrap();
     first.push(&lua, &job("x", "1")).unwrap();
-    let j = first.reserve(&lua, &q, 1, 60).unwrap().remove(0);
+    let j = first.reserve(&lua, &q, 1, Some(60)).unwrap().remove(0);
     first.release(&lua, &j, 3600, "later").unwrap();
-    assert!(first.reserve(&lua, &q, 1, 60).unwrap().is_empty());
+    assert!(first.reserve(&lua, &q, 1, Some(60)).unwrap().is_empty());
     assert_eq!(first.stats(&lua, None).unwrap().pending, 1);
 
     // 5. Queues are served in the order the caller names them.
@@ -299,7 +299,7 @@ fn conformance(make: impl Fn() -> DatabaseDriver + Send + Sync + 'static) {
     high.queue = "high".into();
     first.push(&lua, &high).unwrap();
     let got = first
-        .reserve(&lua, &["high".to_string(), "low".to_string()], 1, 60)
+        .reserve(&lua, &["high".to_string(), "low".to_string()], 1, Some(60))
         .unwrap();
     assert_eq!(got[0].name, "high");
     first.reset_for_tests(&lua).unwrap();

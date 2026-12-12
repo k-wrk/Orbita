@@ -7,4 +7,5 @@ pub mod doctor;
 pub mod exec;
 pub mod generate;
 pub mod init;
+pub mod queue;
 pub mod routes;

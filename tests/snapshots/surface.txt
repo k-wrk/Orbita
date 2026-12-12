@@ -184,12 +184,21 @@ ob:queue.assert_pushed function
 ob:queue.define function
 ob:queue.dispatch function
 ob:queue.drain function
+ob:queue.failed function
 ob:queue.fake function
+ob:queue.flush function
+ob:queue.forget function
 ob:queue.open function
+ob:queue.pause function
+ob:queue.paused function
+ob:queue.prune function
 ob:queue.pushed function
 ob:queue.restore function
+ob:queue.resume function
+ob:queue.retry function
 ob:queue.stats function
 ob:queue.status function
+ob:queue.work function
 ob:router
 ob:router.cors function
 ob:router.csrf function
@@ -345,6 +354,13 @@ ob init --cli
 ob init --web
 ob lint
 ob lsp
+ob queue
+ob queue --allow-all
+ob queue --allow-env
+ob queue --allow-net
+ob queue --allow-read
+ob queue --allow-run
+ob queue --allow-write
 ob remove
 ob repl
 ob repl --allow-all
@@ -383,6 +399,20 @@ ob test --database
 ob test --filter
 ob test --reset
 ob tree
+ob worker
+ob worker --allow-all
+ob worker --allow-env
+ob worker --allow-net
+ob worker --allow-read
+ob worker --allow-run
+ob worker --allow-write
+ob worker --concurrency
+ob worker --grace
+ob worker --max-jobs
+ob worker --max-time
+ob worker --queue
+ob worker --sleep
+ob worker --stop-when-empty
 
 [userdata]
 conn:close

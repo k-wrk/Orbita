@@ -7,10 +7,13 @@
 //! Delivery is **at least once**: a worker can die after the work and before the acknowledgement,
 //! so a handler must be safe to run twice.
 
+mod admin;
 mod database;
 mod driver;
 mod job;
+mod metrics;
 mod testing;
+pub mod worker;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -18,6 +21,16 @@ use std::sync::{Arc, Mutex};
 use mlua::{
     Function, Lua, LuaSerdeExt, Result as LuaResult, Table, UserData, UserDataMethods, Value,
 };
+
+/// `ob queue <command>` (see `admin`).
+pub fn admin_command(lua: &Lua, args: &[String]) -> anyhow::Result<()> {
+    admin::command(lua, args)
+}
+
+/// Prometheus text for the queue (empty until this process touches one).
+pub fn render_metrics() -> String {
+    metrics::render()
+}
 
 pub use driver::{Capabilities, Driver, PushOutcome, QueueStats};
 pub use job::{Job, JobId, JobOptions};
@@ -103,7 +116,7 @@ impl Driver for SyncDriver {
     fn push(&self, _: &Lua, _: &Job) -> LuaResult<PushOutcome> {
         Ok(PushOutcome::Pushed(JobId::Int(0)))
     }
-    fn reserve(&self, _: &Lua, _: &[String], _: usize, _: u64) -> LuaResult<Vec<Job>> {
+    fn reserve(&self, _: &Lua, _: &[String], _: usize, _: Option<u64>) -> LuaResult<Vec<Job>> {
         Ok(Vec::new())
     }
     fn ack(&self, _: &Lua, _: &Job, _: Option<&str>) -> LuaResult<()> {
@@ -172,40 +185,42 @@ impl QueueRuntime {
     /// Runs one reserved job with `handler` and records the outcome with the driver.
     /// Returns whether the handler succeeded.
     fn run(&self, lua: &Lua, job: &Job, handler: Option<Function>) -> LuaResult<bool> {
+        let started = std::time::Instant::now();
         let outcome = match handler {
             Some(f) => {
-                let payload: serde_json::Value =
-                    serde_json::from_str(&job.payload).unwrap_or(serde_json::Value::Null);
-                let info = lua.create_table()?;
-                if let Some(id) = &job.id {
-                    info.set("id", id.to_lua(lua)?)?;
-                }
-                info.set("name", job.name.as_str())?;
-                info.set("queue", job.queue.as_str())?;
-                info.set("attempt", job.attempts)?;
-                info.set("tries", job.tries)?;
-                f.call::<Value>((lua.to_value(&payload)?, info))
+                let (payload, info) = job_arguments(lua, job)?;
+                f.call::<Value>((payload, info)).map_err(|e| e.to_string())
             }
-            None => Err(mlua::Error::RuntimeError(format!(
-                "no handler registered for job '{}'",
-                job.name
-            ))),
+            None => Err(format!("no handler registered for job '{}'", job.name)),
         };
+        self.settle(lua, job, outcome, started.elapsed())
+    }
+
+    /// Records the outcome of a job with the driver: acknowledge it, schedule its retry, or fail it.
+    fn settle(
+        &self,
+        lua: &Lua,
+        job: &Job,
+        outcome: Result<Value, String>,
+        took: std::time::Duration,
+    ) -> LuaResult<bool> {
         match outcome {
             Ok(value) => {
                 let result = serde_json::to_string(&value)
                     .ok()
                     .filter(|s| s != "null" && s.len() <= MAX_RESULT_BYTES);
                 self.driver.ack(lua, job, result.as_deref())?;
+                metrics::finished(&job.queue, "done", took);
                 Ok(true)
             }
-            Err(e) => {
-                let msg = e.to_string();
+            Err(msg) => {
                 if job.attempts >= job.tries {
                     self.driver.fail(lua, job, &msg)?;
+                    metrics::finished(&job.queue, "failed", took);
                 } else {
                     let delay = retry_delay(&job.backoff, job.attempts);
                     self.driver.release(lua, job, delay, &msg)?;
+                    metrics::finished(&job.queue, "retried", took);
                 }
                 Ok(false)
             }
@@ -220,9 +235,7 @@ impl QueueRuntime {
         limit: usize,
         handlers: Option<&Table>,
     ) -> LuaResult<(usize, usize)> {
-        let jobs = self
-            .driver
-            .reserve(lua, queues, limit, DEFAULT_TIMEOUT + 30)?;
+        let jobs = self.driver.reserve(lua, queues, limit, None)?;
         let total = jobs.len();
         let mut ok = 0;
         for job in &jobs {
@@ -253,6 +266,21 @@ impl QueueRuntime {
             PushOutcome::Duplicate => Ok(None),
         }
     }
+}
+
+/// The payload and the `job` table a handler receives.
+fn job_arguments(lua: &Lua, job: &Job) -> LuaResult<(Value, Table)> {
+    let payload: serde_json::Value =
+        serde_json::from_str(&job.payload).unwrap_or(serde_json::Value::Null);
+    let info = lua.create_table()?;
+    if let Some(id) = &job.id {
+        info.set("id", id.to_lua(lua)?)?;
+    }
+    info.set("name", job.name.as_str())?;
+    info.set("queue", job.queue.as_str())?;
+    info.set("attempt", job.attempts)?;
+    info.set("tries", job.tries)?;
+    Ok((lua.to_value(&payload)?, info))
 }
 
 fn stats_table(lua: &Lua, st: &QueueStats) -> LuaResult<Table> {
@@ -437,6 +465,31 @@ pub fn build_queue_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
         })?,
     )?;
 
+    // queue.work(opts?): the worker loop, for scripts that want to run it themselves.
+    // `ob worker` calls this after loading the project's job definitions.
+    let c = ctx.clone();
+    t.set(
+        "work",
+        lua.create_async_function(move |lua, opts: Option<Table>| {
+            let c = c.clone();
+            async move {
+                let rt = runtime(&lua, &c)?;
+                let options = worker::WorkerOptions::from_lua(opts.as_ref())?;
+                let cfg = crate::config::AppConfig::load(&c.project_dir).queue;
+                let keep = |raw: &str, default: u64| {
+                    crate::runtime::context::parse_duration_secs(raw).unwrap_or(default)
+                };
+                let retention = (
+                    keep(&cfg.keep_done, 86_400),
+                    keep(&cfg.keep_failed, 1_209_600),
+                );
+                let report = worker::run(&lua, rt, options, retention).await?;
+                Ok(report.started)
+            }
+        })?,
+    )?;
+
+    admin::install(lua, &t, &ctx)?;
     testing::install(lua, &t, &ctx.project_dir)?;
     Ok(t)
 }

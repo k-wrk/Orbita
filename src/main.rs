@@ -7,7 +7,9 @@ use anyhow::{Context, Result};
 use clap::Parser;
 
 use orbita::cli::{CacheCommands, Cli, Commands};
-use orbita::commands::{build, cache, config, db, deps, doctor, exec, generate, init, routes};
+use orbita::commands::{
+    build, cache, config, db, deps, doctor, exec, generate, init, queue, routes,
+};
 use orbita::runtime::OrbRuntime;
 use orbita::{bundler, docs_cli, error_fmt, fmt_lint, lsp, repl, tailwind};
 
@@ -51,6 +53,8 @@ async fn run() -> Result<ExitCode> {
             | Commands::Test { .. }
             | Commands::Db { .. }
             | Commands::Routes { .. }
+            | Commands::Worker { .. }
+            | Commands::Queue { .. }
             | Commands::Console { .. }
             | Commands::Cmd { .. }
     ) {
@@ -82,6 +86,34 @@ async fn run() -> Result<ExitCode> {
         Commands::Config { command } => config::config(&cwd, command)?,
         Commands::Doctor { json, strict } => return doctor::doctor(&cwd, json, strict).await,
         Commands::Routes { file, json, perms } => routes::routes(&cwd, file, json, perms).await?,
+        Commands::Worker {
+            file,
+            queue: queues,
+            concurrency,
+            max_jobs,
+            max_time,
+            sleep,
+            stop_when_empty,
+            grace,
+            perms,
+        } => {
+            queue::worker(
+                &cwd,
+                file,
+                queue::WorkerArgs {
+                    queues,
+                    concurrency,
+                    max_jobs,
+                    max_time,
+                    sleep,
+                    stop_when_empty,
+                    grace,
+                },
+                perms,
+            )
+            .await?
+        }
+        Commands::Queue { args, perms } => queue::command(&cwd, args, perms)?,
         Commands::Eval { code, perms } => exec::eval(&cwd, code, perms).await?,
         Commands::Test {
             path,

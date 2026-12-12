@@ -56,12 +56,15 @@ pub trait Driver: Send + Sync {
 
     fn push(&self, lua: &Lua, job: &Job) -> LuaResult<PushOutcome>;
     /// Claims up to `limit` ready jobs from `queues` (in priority order) for `lease_secs`.
+    ///
+    /// `lease_secs` is how long a worker may hold a job before it is delivered again. `None` means
+    /// the job's own `timeout` plus a margin, which is what the worker uses.
     fn reserve(
         &self,
         lua: &Lua,
         queues: &[String],
         limit: usize,
-        lease_secs: u64,
+        lease_secs: Option<u64>,
     ) -> LuaResult<Vec<Job>>;
     fn ack(&self, lua: &Lua, job: &Job, result: Option<&str>) -> LuaResult<()>;
     fn release(&self, lua: &Lua, job: &Job, delay_secs: u64, error: &str) -> LuaResult<()>;
@@ -77,6 +80,31 @@ pub trait Driver: Send + Sync {
     }
     fn status(&self, _lua: &Lua, _id: &JobId) -> LuaResult<Option<JobStatus>> {
         Err(unsupported(self.name(), "status"))
+    }
+    /// The most recent failed jobs.
+    fn failed(&self, _lua: &Lua, _limit: usize) -> LuaResult<Vec<JobStatus>> {
+        Err(unsupported(self.name(), "listing failed jobs"))
+    }
+    /// Puts failed jobs back in the queue: one by id, or all of them. Returns how many.
+    fn retry(&self, _lua: &Lua, _id: Option<&JobId>) -> LuaResult<usize> {
+        Err(unsupported(self.name(), "retrying failed jobs"))
+    }
+    fn forget(&self, _lua: &Lua, _id: &JobId) -> LuaResult<bool> {
+        Err(unsupported(self.name(), "forgetting failed jobs"))
+    }
+    fn flush(&self, _lua: &Lua) -> LuaResult<usize> {
+        Err(unsupported(self.name(), "flushing failed jobs"))
+    }
+    /// Removes finished jobs older than `done_before` and failed ones older than `failed_before`
+    /// (milliseconds since the epoch). Returns how many.
+    fn prune(&self, _lua: &Lua, _done_before: i64, _failed_before: i64) -> LuaResult<usize> {
+        Err(unsupported(self.name(), "pruning"))
+    }
+    fn set_paused(&self, _lua: &Lua, _queue: &str, _paused: bool) -> LuaResult<()> {
+        Err(unsupported(self.name(), "pause"))
+    }
+    fn paused(&self, _lua: &Lua) -> LuaResult<Vec<String>> {
+        Err(unsupported(self.name(), "pause"))
     }
 }
 

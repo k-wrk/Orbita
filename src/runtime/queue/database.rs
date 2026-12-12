@@ -154,6 +154,36 @@ impl DatabaseDriver {
         })
     }
 
+    fn row_status(r: &Table) -> LuaResult<JobStatus> {
+        let job = Self::row_to_job(r)?;
+        let opt_i = |k: &str| -> LuaResult<Option<i64>> {
+            Ok(match r.get::<Value>(k)? {
+                Value::Integer(i) => Some(i64::from(i)),
+                Value::Number(f) => Some(f as i64),
+                _ => None,
+            })
+        };
+        let opt_s = |k: &str| -> LuaResult<Option<String>> {
+            Ok(match r.get::<Value>(k)? {
+                Value::String(s) => Some(s.to_str()?.to_string()),
+                _ => None,
+            })
+        };
+        Ok(JobStatus {
+            id: job.id.unwrap_or(JobId::Int(0)),
+            name: job.name,
+            queue: job.queue,
+            status: opt_s("status")?.unwrap_or_default(),
+            attempts: job.attempts,
+            tries: job.tries,
+            created_at: job.created_at,
+            started_at: opt_i("started_at")?,
+            finished_at: opt_i("finished_at")?,
+            last_error: opt_s("last_error")?,
+            result: opt_s("result")?,
+        })
+    }
+
     fn id_of(job: &Job) -> LuaResult<i64> {
         match &job.id {
             Some(JobId::Int(n)) => Ok(*n),
@@ -238,7 +268,7 @@ impl Driver for DatabaseDriver {
         lua: &Lua,
         queues: &[String],
         limit: usize,
-        lease_secs: u64,
+        lease_secs: Option<u64>,
     ) -> LuaResult<Vec<Job>> {
         if queues.is_empty() || limit == 0 {
             return Ok(Vec::new());
@@ -255,6 +285,11 @@ impl Driver for DatabaseDriver {
         )?;
 
         let ready = "((status = 'pending' AND available_at <= ?) OR (status = 'running' AND reserved_until < ?))";
+        // Milliseconds added to "now": the caller's lease, or the job's own timeout + 30 s.
+        let lease = match lease_secs {
+            Some(s) => (s * 1000).to_string(),
+            None => "(timeout + 30) * 1000".to_string(),
+        };
         let mut out = Vec::new();
         // Highest-priority queue first: ask queue by queue so the order is the caller's.
         for q in queues {
@@ -267,8 +302,7 @@ impl Driver for DatabaseDriver {
                 &[text(q)],
             );
             if let Ok(rows) = paused
-                && let Ok(Value::Table(r)) = rows.raw_get::<Value>(1)
-                && matches!(r.get::<Value>("paused")?, Value::Integer(1))
+                && rows.raw_len() > 0
             {
                 continue;
             }
@@ -293,12 +327,12 @@ impl Driver for DatabaseDriver {
                 let claimed = self.db.exec(
                     &format!(
                         "UPDATE {JOBS} SET status = 'running', attempts = attempts + 1,
-                            reservation = ?, reserved_until = ?, started_at = ?
+                            reservation = ?, reserved_until = ? + {lease}, started_at = ?
                          WHERE id = ? AND {ready} AND attempts < tries"
                     ),
                     &[
                         text(&token),
-                        int(now + (lease_secs as i64) * 1000),
+                        int(now),
                         int(now),
                         int(id),
                         int(now),
@@ -417,36 +451,101 @@ impl Driver for DatabaseDriver {
             &format!("SELECT * FROM {JOBS} WHERE id = ?"),
             &[int(*n)],
         )?;
-        let Value::Table(r) = rows.raw_get::<Value>(1)? else {
-            return Ok(None);
+        match rows.raw_get::<Value>(1)? {
+            Value::Table(r) => Ok(Some(Self::row_status(&r)?)),
+            _ => Ok(None),
+        }
+    }
+
+    fn failed(&self, lua: &Lua, limit: usize) -> LuaResult<Vec<JobStatus>> {
+        let rows = self.db.query(
+            lua,
+            &format!(
+                "SELECT * FROM {JOBS} WHERE status = 'failed' ORDER BY finished_at DESC, id DESC LIMIT {}",
+                limit.clamp(1, 1000)
+            ),
+            &[],
+        )?;
+        let mut out = Vec::new();
+        for i in 1..=rows.raw_len() {
+            if let Value::Table(r) = rows.raw_get::<Value>(i)? {
+                out.push(Self::row_status(&r)?);
+            }
+        }
+        Ok(out)
+    }
+
+    fn retry(&self, _lua: &Lua, id: Option<&JobId>) -> LuaResult<usize> {
+        let mut sql = format!(
+            "UPDATE {JOBS} SET status = 'pending', attempts = 0, available_at = ?, finished_at = NULL,
+                reservation = NULL, reserved_until = NULL
+             WHERE status = 'failed'"
+        );
+        let mut params = vec![int(now_ms())];
+        if let Some(JobId::Int(n)) = id {
+            sql.push_str(" AND id = ?");
+            params.push(int(*n));
+        }
+        self.db.exec(&sql, &params)
+    }
+
+    fn forget(&self, _lua: &Lua, id: &JobId) -> LuaResult<bool> {
+        let JobId::Int(n) = id else {
+            return Ok(false);
         };
-        let job = Self::row_to_job(&r)?;
-        let opt_i = |k: &str| -> LuaResult<Option<i64>> {
-            Ok(match r.get::<Value>(k)? {
-                Value::Integer(i) => Some(i64::from(i)),
-                Value::Number(f) => Some(f as i64),
-                _ => None,
-            })
-        };
-        let opt_s = |k: &str| -> LuaResult<Option<String>> {
-            Ok(match r.get::<Value>(k)? {
-                Value::String(s) => Some(s.to_str()?.to_string()),
-                _ => None,
-            })
-        };
-        Ok(Some(JobStatus {
-            id: id.clone(),
-            name: job.name,
-            queue: job.queue,
-            status: opt_s("status")?.unwrap_or_default(),
-            attempts: job.attempts,
-            tries: job.tries,
-            created_at: job.created_at,
-            started_at: opt_i("started_at")?,
-            finished_at: opt_i("finished_at")?,
-            last_error: opt_s("last_error")?,
-            result: opt_s("result")?,
-        }))
+        Ok(self.db.exec(
+            &format!("DELETE FROM {JOBS} WHERE id = ? AND status = 'failed'"),
+            &[int(*n)],
+        )? > 0)
+    }
+
+    fn flush(&self, _lua: &Lua) -> LuaResult<usize> {
+        self.db
+            .exec(&format!("DELETE FROM {JOBS} WHERE status = 'failed'"), &[])
+    }
+
+    fn prune(&self, _lua: &Lua, done_before: i64, failed_before: i64) -> LuaResult<usize> {
+        let done = self.db.exec(
+            &format!("DELETE FROM {JOBS} WHERE status = 'done' AND finished_at < ?"),
+            &[int(done_before)],
+        )?;
+        let failed = self.db.exec(
+            &format!("DELETE FROM {JOBS} WHERE status = 'failed' AND finished_at < ?"),
+            &[int(failed_before)],
+        )?;
+        Ok(done + failed)
+    }
+
+    // A paused queue is a row in the state table; resuming deletes it.
+    fn set_paused(&self, _lua: &Lua, queue: &str, paused: bool) -> LuaResult<()> {
+        self.db.exec(
+            &format!("DELETE FROM {STATE} WHERE queue = ?"),
+            &[text(queue)],
+        )?;
+        if paused {
+            self.db.exec(
+                &format!("INSERT INTO {STATE} (queue, paused) VALUES (?, 1)"),
+                &[text(queue)],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn paused(&self, lua: &Lua) -> LuaResult<Vec<String>> {
+        let rows = self.db.query(
+            lua,
+            &format!("SELECT queue FROM {STATE} ORDER BY queue"),
+            &[],
+        )?;
+        let mut out = Vec::new();
+        for i in 1..=rows.raw_len() {
+            if let Value::Table(r) = rows.raw_get::<Value>(i)?
+                && let Value::String(q) = r.get::<Value>("queue")?
+            {
+                out.push(q.to_str()?.to_string());
+            }
+        }
+        Ok(out)
     }
 }
 

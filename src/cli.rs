@@ -193,6 +193,53 @@ pub enum Commands {
         perms: PermissionFlags,
     },
 
+    /// Run the queue worker: load the job definitions, then run jobs until stopped (SIGTERM drains)
+    Worker {
+        /// File that defines the jobs (default: src/worker.tyl, src/worker.lua, worker.tyl, worker.lua)
+        file: Option<PathBuf>,
+
+        /// Queues to serve, in priority order, separated by commas
+        #[arg(long, default_value = "default")]
+        queue: String,
+
+        /// Jobs to run at the same time (they overlap while they wait on I/O)
+        #[arg(long, default_value_t = 1)]
+        concurrency: usize,
+
+        /// Stop after this many jobs
+        #[arg(long)]
+        max_jobs: Option<usize>,
+
+        /// Stop after this many seconds
+        #[arg(long)]
+        max_time: Option<u64>,
+
+        /// Seconds to wait between polls when nothing is ready
+        #[arg(long, default_value_t = 1)]
+        sleep: u64,
+
+        /// Exit when no job is ready instead of waiting for more
+        #[arg(long)]
+        stop_when_empty: bool,
+
+        /// Seconds the running jobs get after SIGTERM before the worker gives up on them
+        #[arg(long, default_value_t = 30)]
+        grace: u64,
+
+        #[command(flatten)]
+        perms: PermissionFlags,
+    },
+
+    /// Inspect and operate the queue: stats, failed, retry, forget, flush, prune, pause, resume
+    Queue {
+        /// stats [queue] | failed | retry <id|all> | forget <id> | flush | prune | pause [queue] | resume [queue]
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+
+        #[command(flatten)]
+        perms: PermissionFlags,
+    },
+
     /// Run a file (.lua, .tyl, .luax) in the Luau runtime or a script from [scripts] in ob.toml
     Run {
         /// Lua/TypeLua/Luax file path or script name defined in [scripts]

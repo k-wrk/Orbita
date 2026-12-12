@@ -307,6 +307,7 @@ pub fn render_prometheus_metrics() -> String {
     out.push_str("# HELP orbita_cache_assets_cached Cached static asset ETags in memory\n");
     out.push_str("# TYPE orbita_cache_assets_cached gauge\n");
     out.push_str(&format!("orbita_cache_assets_cached {assets}\n"));
+    out.push_str(&crate::runtime::queue::render_metrics());
     out
 }
 
