@@ -14,6 +14,17 @@ pub(super) fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
 
     let methods = lua.create_table_with_capacity(0, 16)?;
 
+    add_flash_and_cookie_methods(lua, &methods)?;
+    add_body_methods(lua, &methods)?;
+    add_response_methods(lua, &methods)?;
+
+    let mt = lua.create_table_with_capacity(0, 1)?;
+    mt.raw_set("__index", methods)?;
+    lua.set_named_registry_value(REG_KEY, mt.clone())?;
+    Ok(mt)
+}
+
+fn add_flash_and_cookie_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
     // ctx:flash(kind, message)
     methods.raw_set(
         "flash",
@@ -119,7 +130,10 @@ pub(super) fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
             Ok(())
         })?,
     )?;
+    Ok(())
+}
 
+fn add_body_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
     // ctx:form() — lazy body parse
     methods.raw_set(
         "form",
@@ -242,7 +256,10 @@ pub(super) fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
             validate_input(lua, &input_tbl, &rules)
         })?,
     )?;
+    Ok(())
+}
 
+fn add_response_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
     // Fluent response helpers on ctx
     methods.raw_set(
         "html",
@@ -319,11 +336,7 @@ pub(super) fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
             )
         })?,
     )?;
-
-    let mt = lua.create_table_with_capacity(0, 1)?;
-    mt.raw_set("__index", methods)?;
-    lua.set_named_registry_value(REG_KEY, mt.clone())?;
-    Ok(mt)
+    Ok(())
 }
 
 pub(super) fn build_request_ctx(

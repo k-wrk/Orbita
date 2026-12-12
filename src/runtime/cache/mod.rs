@@ -21,7 +21,13 @@ pub use templates::*;
 
 pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
     let t = lua.create_table()?;
+    add_driver_functions(lua, &t)?;
+    add_entry_functions(lua, &t)?;
+    add_admin_functions(lua, &t)?;
+    Ok(t)
+}
 
+fn add_driver_functions(lua: &Lua, t: &Table) -> LuaResult<()> {
     // cache.driver() -> "memory" | "sqlite" | "redis"
     t.set(
         "driver",
@@ -74,7 +80,10 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
             Ok(true)
         })?,
     )?;
+    Ok(())
+}
 
+fn add_entry_functions(lua: &Lua, t: &Table) -> LuaResult<()> {
     // cache.get(key) -> value | nil
     t.set(
         "get",
@@ -137,7 +146,10 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
             },
         )?,
     )?;
+    Ok(())
+}
 
+fn add_admin_functions(lua: &Lua, t: &Table) -> LuaResult<()> {
     // cache.configure({ max_entries = 10000 })
     t.set(
         "configure",
@@ -190,6 +202,5 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
             Ok(stats)
         })?,
     )?;
-
-    Ok(t)
+    Ok(())
 }
