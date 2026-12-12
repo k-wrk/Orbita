@@ -241,15 +241,16 @@ async fn fake_records_dispatches_and_the_helpers_check_them() {
     .await;
 }
 
-/// The rules every `database` backend must obey, run against a fresh driver from `make`.
+/// The rules every driver must obey, run against a fresh driver from `make`.
 ///
 /// `strict` drivers refuse the acknowledgement of a worker that lost its lease; SQS and RabbitMQ
 /// leave that to the broker, which does not. `exact_stats` drivers can tell a delayed job from a
-/// running one.
+/// running one. `leases` drivers redeliver a job on a timer.
 fn conformance(
     make: impl Fn() -> Arc<dyn Driver> + Send + Sync + 'static,
     strict: bool,
     exact_stats: bool,
+    leases: bool,
 ) {
     let make = Arc::new(make);
     let first = make();
@@ -298,31 +299,34 @@ fn conformance(
     ids.dedup();
     assert_eq!(ids.len(), 120, "no job ran twice");
 
-    // 2. A job whose worker died is delivered again after the lease; the late ack is refused.
-    first.reset_for_tests(&lua).unwrap();
-    first.push(&lua, &job("x", "1")).unwrap();
     let q = ["default".to_string()];
-    let one = first.reserve(&lua, &q, 1, Some(0)).unwrap(); // a lease that is over at once
-    assert_eq!(one.len(), 1);
-    std::thread::sleep(std::time::Duration::from_millis(5));
-    let two = first.reserve(&lua, &q, 1, Some(60)).unwrap();
-    assert_eq!(two.len(), 1, "redelivered");
-    assert_eq!(two[0].attempts, 2);
-    if strict {
-        assert!(first.ack(&lua, &one[0], None).is_err(), "late ack refused");
-    }
-    first.ack(&lua, &two[0], None).unwrap();
+    // Brokers without a lease (RabbitMQ) redeliver when the channel closes, not on a timer.
+    if leases {
+        // 2. A job whose worker died is delivered again after the lease; the late ack is refused.
+        first.reset_for_tests(&lua).unwrap();
+        first.push(&lua, &job("x", "1")).unwrap();
+        let one = first.reserve(&lua, &q, 1, Some(0)).unwrap(); // a lease that is over at once
+        assert_eq!(one.len(), 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let two = first.reserve(&lua, &q, 1, Some(60)).unwrap();
+        assert_eq!(two.len(), 1, "redelivered");
+        assert_eq!(two[0].attempts, 2);
+        if strict {
+            assert!(first.ack(&lua, &one[0], None).is_err(), "late ack refused");
+        }
+        first.ack(&lua, &two[0], None).unwrap();
 
-    // 3. A job that dies on its last attempt is failed, never delivered again.
-    first.reset_for_tests(&lua).unwrap();
-    let mut last = job("x", "1");
-    last.tries = 1;
-    first.push(&lua, &last).unwrap();
-    assert_eq!(first.reserve(&lua, &q, 1, Some(0)).unwrap().len(), 1);
-    std::thread::sleep(std::time::Duration::from_millis(5));
-    assert!(first.reserve(&lua, &q, 1, Some(60)).unwrap().is_empty());
-    let st = first.stats(&lua, None).unwrap();
-    assert_eq!((st.failed, st.running), (1, 0));
+        // 3. A job that dies on its last attempt is failed, never delivered again.
+        first.reset_for_tests(&lua).unwrap();
+        let mut last = job("x", "1");
+        last.tries = 1;
+        first.push(&lua, &last).unwrap();
+        assert_eq!(first.reserve(&lua, &q, 1, Some(0)).unwrap().len(), 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert!(first.reserve(&lua, &q, 1, Some(60)).unwrap().is_empty());
+        let st = first.stats(&lua, None).unwrap();
+        assert_eq!((st.failed, st.running), (1, 0));
+    }
 
     // 4. A released job waits for its delay.
     first.reset_for_tests(&lua).unwrap();
@@ -363,6 +367,7 @@ fn redis_obeys_the_driver_rules() {
         },
         true,
         true,
+        true,
     );
 }
 
@@ -382,7 +387,7 @@ fn sqs_at(endpoint: &str) -> Arc<dyn Driver> {
 fn sqs_obeys_the_driver_rules_against_the_stand_in() {
     let mock = super::sqs_mock::MockSqs::start();
     let endpoint = mock.endpoint.clone();
-    conformance(move || sqs_at(&endpoint), false, false);
+    conformance(move || sqs_at(&endpoint), false, false, true);
 }
 
 /// `ORBITA_TEST_SQS_ENDPOINT=http://127.0.0.1:9324 cargo test` runs the same rules against a
@@ -392,13 +397,27 @@ fn sqs_obeys_the_driver_rules_against_a_real_service() {
     let Ok(endpoint) = std::env::var("ORBITA_TEST_SQS_ENDPOINT") else {
         return;
     };
-    conformance(move || sqs_at(&endpoint), false, false);
+    conformance(move || sqs_at(&endpoint), false, false, true);
+}
+
+/// `ORBITA_TEST_AMQP_URL=amqp://guest:guest@127.0.0.1:5672/%2f cargo test`
+#[test]
+fn rabbitmq_obeys_the_driver_rules() {
+    let Ok(url) = std::env::var("ORBITA_TEST_AMQP_URL") else {
+        return;
+    };
+    conformance(
+        move || Arc::new(super::rabbitmq::RabbitDriver::open(&url, "orbita-test.").unwrap()),
+        false,
+        false,
+        false,
+    );
 }
 
 #[test]
 fn sqlite_obeys_the_database_driver_rules() {
     let dir = project("conformance");
-    conformance(move || driver_at(&dir), true, true);
+    conformance(move || driver_at(&dir), true, true, true);
 }
 
 /// `ORBITA_TEST_PG_URL=postgres://user@127.0.0.1:5432/orbita_test cargo test`
@@ -407,7 +426,7 @@ fn postgres_obeys_the_database_driver_rules() {
     let Ok(url) = std::env::var("ORBITA_TEST_PG_URL") else {
         return;
     };
-    conformance(move || driver_for(&url), true, true);
+    conformance(move || driver_for(&url), true, true, true);
 }
 
 /// `ORBITA_TEST_MYSQL_URL=mysql://root@127.0.0.1:3306/orbita_test cargo test`
@@ -416,7 +435,7 @@ fn mysql_obeys_the_database_driver_rules() {
     let Ok(url) = std::env::var("ORBITA_TEST_MYSQL_URL") else {
         return;
     };
-    conformance(move || driver_for(&url), true, true);
+    conformance(move || driver_for(&url), true, true, true);
 }
 
 #[tokio::test]

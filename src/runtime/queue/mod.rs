@@ -14,6 +14,7 @@ mod flow;
 mod http_bridge;
 mod job;
 mod metrics;
+mod rabbitmq;
 mod redis_driver;
 mod redis_scripts;
 mod sqs;
@@ -74,6 +75,14 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
     let cfg = crate::config::AppConfig::load(&ctx.project_dir).queue;
     let driver: Arc<dyn Driver> = match cfg.driver.as_str() {
         "sync" => Arc::new(SyncDriver),
+        "rabbitmq" => Arc::new(rabbitmq::RabbitDriver::open(
+            &cfg.amqp_url,
+            &if cfg.prefix.is_empty() {
+                String::new()
+            } else {
+                format!("{}.", cfg.prefix)
+            },
+        )?),
         "sqs" => Arc::new(sqs::SqsDriver::open(sqs::SqsConfig {
             region: cfg.sqs_region.clone(),
             endpoint: cfg.sqs_endpoint.clone(),
@@ -114,7 +123,7 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
         }
         other => {
             return Err(rt_err(format!(
-                "unknown queue driver \"{other}\" ([queue] driver); available: database, redis, sqs, sync"
+                "unknown queue driver \"{other}\" ([queue] driver); available: database, redis, sqs, rabbitmq, sync"
             )));
         }
     };
