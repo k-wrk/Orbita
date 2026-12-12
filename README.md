@@ -149,8 +149,7 @@ app:run()
 
 ## Roadmap
 
-Orbita is heading to **v1.0.0**. The plan is public and tracked in
-[`ROADMAP.md`](ROADMAP.md), with every release summarised in
+Orbita is heading to **v1.0.0**. Every release is summarised in
 [`CHANGELOG.md`](CHANGELOG.md):
 
 | Milestone | Theme |
@@ -162,7 +161,7 @@ Orbita is heading to **v1.0.0**. The plan is public and tracked in
 | **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |
 
 Until 1.0, a minor version may change public APIs; a patch release never does. Breaking
-changes are always documented in [`UPGRADE.md`](UPGRADE.md).
+changes are always called out in the release notes.
 
 ---
 

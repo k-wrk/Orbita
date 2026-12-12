@@ -7,8 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > **Before 1.0** — a minor version (e.g. `0.6.0`) may change public APIs. A patch
 > release (e.g. `0.6.1`) never requires changes to your application. Every breaking
-> change is documented in [`UPGRADE.md`](UPGRADE.md) with a rating of how likely it is
-> to affect you.
+> change is called out in these notes.
 >
 > **From 1.0** — semantic versioning is guaranteed: `1.1.0` adds, `1.0.1` fixes,
 > `2.0.0` breaks.
@@ -66,7 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tests: 139 unit tests, 18 end-to-end CLI tests (`tests/cli.rs`), regression tests for the
   audit findings, contract tests that fail the build when a documented option or API is not
   implemented, and a CI coverage floor. Dependabot and a weekly `cargo audit` run.
-- Documentation: `SECURITY.md`, `CONTRIBUTING.md`, `ARCHITECTURE.md`, a deploy checklist
+- Documentation: `CONTRIBUTING.md`, a deploy checklist
   (`DEPLOY.md` in every scaffold), `cache.configure` and `Table:find_by`.
 
 ### Changed
@@ -74,10 +73,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Internal reorganisation, no behaviour change: `router`, `stdlib`, `db`, `mongo` and
   `cache` are directory modules; `main.rs` dispatches to `src/commands/`; scaffold
   templates live in `templates/`; `js_compiler`, `storage` and `generator` are directory
-  modules too, so no source file exceeds 800 lines. See `ARCHITECTURE.md`. CI now enforces `cargo fmt`,
+  modules too, so no source file exceeds 800 lines. CI now enforces `cargo fmt`,
   `clippy -D warnings` and a 1000-line file budget.
 - `ob:sqlite` and the SQLite backend of `ob:db` share one query implementation; `ob:sqlite`
-  error messages now start with `ob:sqlite prepare|query|row` (see `UPGRADE.md`).
+  error messages now start with `ob:sqlite prepare|query|row`.
 
 ### Fixed
 

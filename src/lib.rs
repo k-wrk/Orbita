@@ -1,7 +1,6 @@
 //! Orbita runtime, package manager and tooling as a library (the `ob` binary is a thin CLI).
 //!
-//! Everything lives in the library so it can be unit-tested, fuzzed and benchmarked; see
-//! `ARCHITECTURE.md`.
+//! Everything lives in the library so it can be unit-tested, fuzzed and benchmarked.
 
 // Style lints that the codebase accepts on purpose (large Lua-binding signatures).
 #![allow(

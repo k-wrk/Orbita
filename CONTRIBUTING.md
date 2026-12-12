@@ -5,7 +5,7 @@
 1. Open an issue (or comment on one) before large changes.
 2. Branch from `main`; keep each pull request about **one topic**.
 3. Run before pushing: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and `cargo audit`.
-4. Keep files under 1000 lines (enforced by `tests/layout.rs`) and read [ARCHITECTURE.md](ARCHITECTURE.md) to see where new code belongs.
+4. Keep files under 1000 lines (enforced by `tests/layout.rs`).
 
 ## Commits
 
@@ -19,6 +19,5 @@ with a title like `security` and 20+ files is a red flag.
 - Every fix needs a regression test that fails without it.
 - Documented options must be implemented: `src/doc_contract.rs` fails the build otherwise.
   Unknown options must raise an error, never fall back to a permissive default.
-- Record the change in `CHANGELOG.md` (*Security*) and, if it breaks compatibility,
-  in `UPGRADE.md`.
-- Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
+- Record the change in `CHANGELOG.md` (*Security*), and call it out if it breaks compatibility.
+- Report vulnerabilities privately to the maintainers, never in a public issue.

@@ -1,4 +1,4 @@
-//! Regression tests for audit findings that had no dedicated test (SECURITY_AUDIT.md §11.4).
+//! Regression tests for audit findings that had no dedicated test.
 
 use std::path::PathBuf;
 
