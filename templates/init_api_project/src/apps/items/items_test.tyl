@@ -1,3 +1,4 @@
+local json = require("ob:json")
 local create_app = require("@src/app")
 
 describe("API /api/v1/items", function()
@@ -19,5 +20,38 @@ describe("API /api/v1/items", function()
 
         local list = app:handle({ method = "GET", path = "/api/v1/items", headers = {} })
         expect(list.status).to_be(200)
+    end)
+
+    test("the price is stored", function()
+        local app = create_app()
+        local created = app:handle({
+            method = "POST",
+            path = "/api/v1/items",
+            headers = { ["content-type"] = "application/json" },
+            body = '{"name":"Priced","price":9.5}',
+        })
+        expect(created.status).to_be(201)
+        expect(json.decode(created.body).item.price).to_be(9.5)
+    end)
+
+    test("an invalid body is a 422 problem document", function()
+        local app = create_app()
+        local res = app:handle({
+            method = "POST",
+            path = "/api/v1/items",
+            headers = { ["content-type"] = "application/json" },
+            body = '{"name":"x"}',
+        })
+        expect(res.status).to_be(422)
+        local problem = json.decode(res.body)
+        expect(problem.code).to_be("validation_failed")
+        expect(problem.errors.name ~= nil).to_be(true)
+    end)
+
+    test("an unknown item is a 404 problem document", function()
+        local app = create_app()
+        local res = app:handle({ method = "GET", path = "/api/v1/items/999999", headers = {} })
+        expect(res.status).to_be(404)
+        expect(json.decode(res.body).title).to_be("Not Found")
     end)
 end)

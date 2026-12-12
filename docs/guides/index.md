@@ -1,0 +1,32 @@
+# Guides
+
+Reference pages tell you what a function does. These tell you **what to do next**, in order.
+
+## Start here
+
+1. **[Your First API](first-api.md)**: `ob init` to a running production binary, one page.
+
+## By task
+
+| I want to | Read |
+| :--- | :--- |
+| Sign users in and protect routes | [Authentication](authentication.md) |
+| Test what I wrote | [Testing](testing.md) |
+| Put it on a server or a platform | [Deploying](deploying.md) |
+| Run it well after launch | [Production Operations](production-operations.md) |
+| Return consistent errors | [Error Responses](error-responses.md) |
+| Handle a deprecation warning | [Deprecations](deprecations.md) |
+
+## Going deeper
+
+| Topic | Guide |
+| :--- | :--- |
+| A JSON API with JWT, caching and transactions | [REST API Tutorial](rest-api-tutorial.md) |
+| A terminal application | [CLI Tutorial](cli-tutorial.md) |
+| Sessions, API keys and RBAC | [Auth, Sessions, API Keys & RBAC](auth-and-rbac.md) |
+| Structure for a large codebase | [Modular Monolith & Layers](modular-architecture.md) |
+| Tests in depth | [Testing Deep Dive](testing-guide.md) |
+| Throughput and tuning | [Multi-Core Scaling & Tuning](scaling-and-performance.md) |
+| A web app with pages | [Fullstack Web](../fullstack/index.md) |
+
+Offline, the same pages are in the binary: `ob docs <topic>` and `ob search <words>`.

@@ -16,8 +16,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 *Milestone 0.9.0, "stabilisation".*
 
+### Added
+
+- **Task-oriented guides** under [Guides](docs/guides/index.md): [Your First API](docs/guides/first-api.md)
+  takes you from `ob init` to a running production binary on one page, with every command run as
+  written, and [Authentication](docs/guides/authentication.md), [Testing](docs/guides/testing.md)
+  and [Deploying](docs/guides/deploying.md) answer "what do I do next" for each task. They are
+  bundled into the binary (`ob docs first-api`).
+
 ### Fixed
 
+- **The `--api` scaffold dropped `price`.** `ctx:validate` returns only the fields that have a rule,
+  and `price` had none, so `POST /api/v1/items` stored `0`. The scaffold now validates `price`,
+  answers validation and not-found errors with `ctx:problem`, and its tests cover both. Existing
+  projects are unaffected; add `price = "number|min:0"` to your own rules if you copied the old route.
+- The `ob:auth` reference showed `ctx:header("authorization")`, which does not exist; it now uses
+  `ctx.headers["authorization"]`.
 - **`auth.jwt_sign(payload, secret, { ttl = "24h" })` issued a token that never expires.** The
   option was read as a number only, so the documented duration string was dropped and the token
   had no `exp`. `ttl` now takes seconds or a duration string (`"15m"`, `"24h"`, `"7d"`), and a value

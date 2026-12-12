@@ -8,7 +8,7 @@ return function(app)
     app:get("/api/v1/items/:id", function(ctx)
         local item = Items:find(ctx.params.id)
         if not item then
-            return ctx:json({ error = "Item not found" }, 404)
+            return ctx:problem(404, "Item " .. ctx.params.id .. " not found")
         end
         return ctx:json({ item = item })
     end)
@@ -16,13 +16,19 @@ return function(app)
     app:post("/api/v1/items", function(ctx)
         local data, errs = ctx:validate({
             name = "required|min:2|max:120",
+            price = "number|min:0",
         })
         if errs then
-            return ctx:json({ errors = errs }, 422)
+            return ctx:problem(422, "The request body is invalid", {
+                code = "validation_failed",
+                errors = errs,
+            })
         end
+        -- `ctx:validate` returns only the fields that have a rule, so every field you store
+        -- needs one (a field without a rule is dropped).
         local item = Items:create({
             name = data.name,
-            price = tonumber(data.price) or 0,
+            price = data.price or 0,
         })
         return ctx:json({ item = item }, 201)
     end)

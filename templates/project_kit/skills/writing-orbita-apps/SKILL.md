@@ -30,7 +30,7 @@ local app = router.new()
 
 app:get("/api/v1/items/:id", function(ctx)
     local item = Items:find(ctx.params.id)
-    if not item then return ctx:json({ error = "not found" }, 404) end
+    if not item then return ctx:problem(404, "item not found") end
     return ctx:json(item)
 end)
 ```
@@ -40,7 +40,7 @@ end)
 
   ```lua
   local data, errs = ctx:validate({ name = "required|string|min:2|max:120" })
-  if errs then return ctx:json({ errors = errs }, 422) end
+  if errs then return ctx:problem(422, "invalid body", { code = "validation_failed", errors = errs }) end
   ```
 
   Never trust `ctx.body` or `ctx.query` directly.

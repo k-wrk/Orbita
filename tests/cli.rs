@@ -129,7 +129,7 @@ fn api_scaffold_passes_its_own_tests_lint_and_format() {
         ],
     );
     let tests = p.ok(&["test"]);
-    assert!(tests.contains("2 passed, 0 failed"), "{tests}");
+    assert!(tests.contains("5 passed, 0 failed"), "{tests}");
     assert_self_consistent(&p);
 }
 

@@ -157,15 +157,16 @@ end)
 
 ```lua
 local function require_jwt(ctx, next)
-    local header = ctx:header("authorization") or ""
+    -- Header names are lower-case keys of `ctx.headers`.
+    local header = ctx.headers["authorization"] or ""
     local token = header:match("^Bearer%s+(.+)$")
     if not token then
-        return ctx:json({ error = "Missing Authorization: Bearer token" }, 401)
+        return ctx:problem(401, "Send Authorization: Bearer <token>", { code = "missing_token" })
     end
 
     local claims, err = auth.jwt_verify(token)
     if not claims then
-        return ctx:json({ error = "Invalid or expired token", detail = err }, 401)
+        return ctx:problem(401, "Invalid or expired token", { code = "invalid_token" })
     end
 
     ctx.user = claims

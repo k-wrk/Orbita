@@ -69,6 +69,13 @@ nav = [
         ]},
     ]},
     { "Guides" = [
+        { "Start Here" = [
+            { "Guides Overview" = "guides/index.md" },
+            { "Your First API (init to production)" = "guides/first-api.md" },
+            { "Authentication" = "guides/authentication.md" },
+            { "Testing" = "guides/testing.md" },
+            { "Deploying" = "guides/deploying.md" },
+        ]},
         { "Core Concepts" = [
             { "Overview & Project Structure" = "fullstack/index.md" },
             { "Request Lifecycle" = "fullstack/lifecycle.md" },
