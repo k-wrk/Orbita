@@ -13,7 +13,6 @@ local crypto = require("ob:crypto")
 local queue  = require("ob:queue")
 local env    = require("ob:env")
 
-local q = queue.open()
 local WEBHOOK_SECRET = env.get("WEBHOOK_SECRET") or "dev-secret"
 
 app:post("/webhooks/payments", function(ctx)
@@ -32,10 +31,7 @@ app:post("/webhooks/payments", function(ctx)
     end
 
     -- Enqueue for async processing and respond immediately
-    local job_id = q:push("process_payment_event", payload, {
-        queue       = "webhooks",
-        max_retries = 5,
-    })
+    local job_id = queue.dispatch("process_payment_event", payload, { queue = "webhooks" })
 
     return ctx:json({ received = true, job_id = job_id }, 200)
 end)
@@ -45,52 +41,55 @@ end)
 
 ## 2. Delivering Outbound Webhooks with Retries
 
+Define the job once in a module that both the web server and `ob worker` require (see
+[Background jobs in production](../guides/background-jobs.md)):
+
 ```lua
+-- src/jobs.tyl
 local http   = require("ob:http")
 local json   = require("ob:json")
 local crypto = require("ob:crypto")
 local queue  = require("ob:queue")
-local cron   = require("ob:cron")
 local log    = require("ob:log")
 
-local q = queue.open()
-
--- Enqueue from any service after committing a DB transaction:
-local function emit_webhook(url: string, secret: string, event_name: string, data: any)
-    q:push("deliver_outbound_webhook", {
-        url    = url,
-        secret = secret,
-        event  = event_name,
-        data   = data,
-    }, {
-        queue       = "outbound_webhooks",
-        max_retries = 5, -- retries at +2s, +4s, +8s, +16s, +32s
+-- Six attempts, waiting 2 s, 10 s, 1 min, 10 min and 1 h between them.
+queue.define("deliver_outbound_webhook", {
+    queue   = "outbound_webhooks",
+    tries   = 6,
+    backoff = { "2s", "10s", "1m", "10m", "1h" },
+    timeout = "20s",
+}, function(job)
+    local body = json.encode({ event = job.event, data = job.data })
+    local sig = crypto.sha256(job.secret .. "." .. body)
+    local resp = http.fetch(job.url, {
+        method = "POST",
+        headers = {
+            ["Content-Type"]        = "application/json",
+            ["X-Webhook-Signature"] = sig,
+        },
+        body = body,
     })
-end
-
--- Background worker loop:
-cron.every(1, function()
-    q:process_once({
-        deliver_outbound_webhook = function(job)
-            local body = json.encode({
-                event = job.event,
-                data  = job.data,
-            })
-            local sig = crypto.sha256(job.secret .. "." .. body)
-            local resp = http.fetch(job.url, {
-                method = "POST",
-                headers = {
-                    ["Content-Type"]        = "application/json",
-                    ["X-Webhook-Signature"] = sig,
-                },
-                body = body,
-            })
-            if not resp.ok then
-                log.warn("outbound webhook failed", { url = job.url, status = resp.status })
-                error("partner returned HTTP " .. tostring(resp.status))
-            end
-            log.info("outbound webhook delivered", { url = job.url, event = job.event })
-        end,
-    }, { queue = "outbound_webhooks", limit = 20 })
+    if not resp.ok then
+        log.warn("outbound webhook failed", { url = job.url, status = resp.status })
+        error("partner returned HTTP " .. tostring(resp.status))
+    end
+    log.info("outbound webhook delivered", { url = job.url, event = job.event })
 end)
 ```
+
+```lua
+-- From any service. Inside db:transaction the job is sent only if the transaction commits.
+local function emit_webhook(url: string, secret: string, event_name: string, data: any)
+    queue.dispatch("deliver_outbound_webhook", {
+        url = url, secret = secret, event = event_name, data = data,
+    })
+end
+```
+
+```bash
+ob worker --queue outbound_webhooks,webhooks
+```
+
+Delivery is at least once, so the partner may see an event twice: send a stable event id they can
+de-duplicate on. `ob queue failed` lists the webhooks that ran out of attempts and `ob queue retry all`
+sends them again.

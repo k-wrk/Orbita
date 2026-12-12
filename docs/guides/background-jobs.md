@@ -50,7 +50,13 @@ still running after that is released and runs again elsewhere, so handlers must 
 * `GET /_orbita/ready` includes the queue.
 * Every job carries the `request_id` of the request that dispatched it; it appears in the worker's logs.
 
-## 5. Things that surprise people
+## 5. Many jobs, one outcome
+
+`queue.chain` runs jobs in order; `queue.batch` runs a group and calls you back once when it succeeded
+(`on_success`), at the first failure (`on_failure`) and at the end (`on_finish`). `queue.batch_status(id)` gives
+`{ total, done, failed, pending }` for a progress bar. See [`ob:queue`](../stdlib/jobs.md#batches).
+
+## 6. Things that surprise people
 
 * **At least once.** A job can run twice (worker killed after the work, before the acknowledgement).
   Make the effect idempotent or use `unique_key`.
@@ -60,7 +66,7 @@ still running after that is released and runs again elsewhere, so handlers must 
   for "once for the whole fleet".
 * **SQS** delays at most 15 minutes; **RabbitMQ** has no lease, so a hung job is ended by its `timeout`.
 
-## 6. Upgrading from the 0.9.5 queue
+## 7. Upgrading from the 0.9.5 queue
 
 The `queue.open()` API still works. To move waiting jobs of the old `_orbita_jobs` table into the new queue run
 

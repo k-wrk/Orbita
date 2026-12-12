@@ -19,7 +19,7 @@ my-platform/
 ├── public/
 │   └── styles.css
 └── src/
-    ├── main.tyl                  # Composition root: middlewares, mounts, cron, server
+    ├── main.tyl                  # Composition root: middlewares, mounts, server
     ├── shared/
     │   ├── errors.tyl            # Domain errors + RFC 7807 Problem+JSON helper
     │   ├── auth_middleware.tyl   # Session / API key / RBAC guards
@@ -69,7 +69,6 @@ local log    = require("ob:log")
 
 local Invoices = require("apps/billing/model")
 local conn     = db_mod.default()
-local q        = queue.open()
 
 local BillingService = {}
 
@@ -85,11 +84,11 @@ function BillingService.create_invoice(org_id: number, amount_cents: number, cus
             amount_cents = amount_cents,
             status       = "pending",
         })
-        -- Enqueue email delivery inside the same workflow
-        q:push("send_invoice_email", {
+        -- Dispatched inside the transaction: the job exists only if it commits
+        queue.dispatch("send_invoice_email", {
             invoice_id = invoice.id,
             email      = customer_email,
-        }, { max_retries = 5 })
+        }, { tries = 6 })
     end)
 
     -- Invalidate cached summaries for this organization
@@ -136,9 +135,7 @@ Wire all apps, middlewares, background jobs, and observability in one clean entr
 local http   = require("ob:http")
 local router = require("ob:router")
 local env    = require("ob:env")
-local cron   = require("ob:cron")
 
-local billing_jobs = require("apps/billing/jobs")
 local api_v1       = require("apps/api_v1/routes")
 
 local app = router.new()
@@ -151,11 +148,9 @@ local app = router.new()
 
 api_v1.register(app)
 
--- Run queue worker only on worker #1 (or single-process mode)
-local wid = env.get("ORBITA_WORKER_ID")
-if not wid or wid == "1" then
-    cron.every(1, billing_jobs.process_batch)
-end
+-- Jobs run in `ob worker` (src/worker.tyl requires the same job definitions); the web process
+-- only dispatches them.
+require("apps/billing/jobs")
 
 http.serve(app:handler())
 ```

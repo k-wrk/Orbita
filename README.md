@@ -165,7 +165,7 @@ Orbita is heading to **v1.0.0**. Every release is summarised in
 | **0.9.3** | Distribution & tooling — `ob test --filter`, Linux ARM64 and checksums, MSRV in CI |
 | **0.9.4** | Column types — dates, decimals, JSON and UUIDs read and write on PostgreSQL and MySQL |
 | **0.9.5** | Trust — access log, guides checked by running them, tests on macOS and Windows, the 1.0 promise |
-| **0.9.6** | Queues — `ob worker`, retries and backoff, unique jobs, chains, middleware, schedules; database, Redis, SQS and RabbitMQ drivers, or your own in Lua |
+| **0.9.6** | Queues — `ob worker`, retries and backoff, unique jobs, chains, batches, middleware, schedules; database, Redis, SQS and RabbitMQ drivers, or your own in Lua |
 | **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |
 
 Until 1.0, a minor version may change public APIs; a patch release never does. Breaking
