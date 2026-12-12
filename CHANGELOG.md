@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `$in`, `$or`, …) and SQL-style aliases (`>`, `>=`, `<`, `<=`, `=`, `!=`).
   Configured through `[mongo]` in `config.toml` or `MONGODB_URL` / `MONGODB_POOL_SIZE`.
 
+### Changed
+
+- Internal reorganisation, no behaviour change: `router`, `stdlib`, `db`, `mongo` and
+  `cache` are directory modules; `main.rs` dispatches to `src/commands/`; scaffold
+  templates live in `templates/`. See `ARCHITECTURE.md`. CI now enforces `cargo fmt`,
+  `clippy -D warnings` and a 1000-line file budget.
+
 ### Security
 
 - **Dependency advisories cleared (`cargo audit`: 26 vulnerabilities → 0).** `lettre`

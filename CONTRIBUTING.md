@@ -4,7 +4,8 @@
 
 1. Open an issue (or comment on one) before large changes.
 2. Branch from `main`; keep each pull request about **one topic**.
-3. Run before pushing: `cargo fmt`, `cargo test`, and `cargo audit`.
+3. Run before pushing: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and `cargo audit`.
+4. Keep files under 1000 lines (enforced by `tests/layout.rs`) and read [ARCHITECTURE.md](ARCHITECTURE.md) to see where new code belongs.
 
 ## Commits
 
