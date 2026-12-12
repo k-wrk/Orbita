@@ -148,10 +148,6 @@ pub fn command(lua: &Lua, args: &[String]) -> anyhow::Result<()> {
     let queue_arg = arg(1);
 
     match arg(0).unwrap_or("stats") {
-        "import-legacy" => println!(
-            "moved {} job(s) from the 0.9.5 _orbita_jobs table",
-            import_legacy(lua, &ctx, &rt)?
-        ),
         "check-driver" => super::check::run(lua, rt.driver.clone())?,
         "stats" => {
             let queues: Vec<String> = match queue_arg {
@@ -239,7 +235,7 @@ pub fn command(lua: &Lua, args: &[String]) -> anyhow::Result<()> {
             println!("queue {q} {}", if paused { "paused" } else { "resumed" });
         }
         other => anyhow::bail!(
-            "unknown queue command '{other}'. Try: stats, failed, retry, forget, flush, prune, pause, resume, check-driver, import-legacy"
+            "unknown queue command '{other}'. Try: stats, failed, retry, forget, flush, prune, pause, resume, check-driver"
         ),
     }
     Ok(())
@@ -250,50 +246,4 @@ fn job_id(text: &str) -> JobId {
     text.parse()
         .map(JobId::Int)
         .unwrap_or_else(|_| JobId::Str(text.to_string()))
-}
-
-/// `ob queue import-legacy`: moves the waiting jobs of the old `_orbita_jobs` table (SQLite) into
-/// the configured queue and marks the old rows `imported`. Run it once.
-pub(super) fn import_legacy(
-    lua: &Lua,
-    ctx: &RuntimeContext,
-    rt: &QueueRuntime,
-) -> anyhow::Result<usize> {
-    use rusqlite::types::Value as SqlValue;
-    let map = |e: mlua::Error| anyhow::anyhow!("{e}");
-    let access = crate::runtime::db::default_access(lua, ctx).map_err(map)?;
-    let rows = match access.query(
-        lua,
-        "SELECT id, queue, job_type, payload, attempts, max_retries, run_at FROM _orbita_jobs \
-         WHERE status IN ('pending', 'running') ORDER BY id",
-        &[],
-    ) {
-        Ok(rows) => rows,
-        Err(_) => return Ok(0), // no legacy table: nothing to move
-    };
-    let mut moved = 0;
-    for row in rows.sequence_values::<Table>() {
-        let row = row.map_err(map)?;
-        let text = |k: &str| row.get::<String>(k).unwrap_or_default();
-        let num = |k: &str| row.get::<i64>(k).unwrap_or(0);
-        let opts = super::JobOptions {
-            queue: Some(text("queue")),
-            tries: Some((num("max_retries").max(0) as u32) + 1),
-            ..Default::default()
-        };
-        let mut job = rt
-            .build_job(&text("job_type"), text("payload"), &opts)
-            .map_err(map)?;
-        job.available_at = num("run_at") * 1000; // the 0.9.5 table counted seconds
-        job.attempts = u32::try_from(num("attempts")).unwrap_or(0);
-        rt.driver.push(lua, &job).map_err(map)?;
-        access
-            .exec(
-                "UPDATE _orbita_jobs SET status = 'imported' WHERE id = ?",
-                &[SqlValue::Integer(num("id"))],
-            )
-            .map_err(map)?;
-        moved += 1;
-    }
-    Ok(moved)
 }

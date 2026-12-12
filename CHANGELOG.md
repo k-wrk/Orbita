@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The queue lives in new tables**, `_orbita_queue_jobs`, `_orbita_queue_state` and
   `_orbita_queue_locks`, in the application's database (SQLite, PostgreSQL or MySQL) instead of the
   SQLite-only `_orbita_jobs`. The 0.9.5 API (`queue.open`, `q:push`, `q:process_once`, `q:stats`) is
-  unchanged and now runs on them. **Jobs waiting in `_orbita_jobs` are not seen until you run
-  `ob queue import-legacy`** (once; it marks the old rows `imported`).
+  unchanged and now runs on them. **Jobs still waiting in `_orbita_jobs` are not seen**: run them
+  before you upgrade.
 - A dispatch inside `db:transaction` waits for the commit: with the `database` driver the job is part
   of the transaction, with the others it is sent after the commit and dropped on rollback.
 - `/_orbita/ready` checks the queue backend again, and `ob db migrate --generate` ignores every
@@ -51,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dependency `lapin`), `sync`; and **custom drivers in Lua** with `queue.register_driver` and
   `[queue] driver_module`. `ob queue check-driver` runs the contract against any of them.
 - **Testing**: `queue.fake()`, `assert_pushed`, `assert_not_pushed`, `assert_nothing_pushed`, `pushed`.
-- **`ob queue import-legacy`**, an `ob doctor` queue check, `ob init` scaffolds (`src/jobs.tyl`,
+- An `ob doctor` queue check, `ob init` scaffolds (`src/jobs.tyl`,
   `src/worker.tyl`, `just worker`), and two guides: *Background jobs in production* and *Writing a
   queue driver*.
 

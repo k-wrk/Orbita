@@ -232,7 +232,7 @@ pub enum Commands {
 
     /// Inspect and operate the queue: stats, failed, retry, forget, flush, prune, pause, resume
     Queue {
-        /// stats [queue] | check-driver | import-legacy | failed | retry <id|all> | forget <id> | flush | prune | pause [queue] | resume [queue]
+        /// stats [queue] | check-driver | failed | retry <id|all> | forget <id> | flush | prune | pause [queue] | resume [queue]
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
 

@@ -41,14 +41,9 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 `ob:queue` stores its jobs in `_orbita_queue_jobs` (and `_orbita_queue_state`, `_orbita_queue_locks`),
 in the application's database, instead of the SQLite-only `_orbita_jobs`. The 0.9.5 API
 (`queue.open()`, `q:push`, `q:process_once`, `q:stats`) still works, but it reads and writes the new
-tables, so jobs that were waiting in `_orbita_jobs` are not seen until you move them:
-
-```bash
-ob queue import-legacy
-```
-
-Run it once per database (it marks the old rows `imported`, so running it twice moves nothing). Then,
-at your pace, replace `q:push` with `queue.dispatch`, the polling `cron.every` loop with `ob worker`,
+tables, so jobs still waiting in `_orbita_jobs` are not seen. Let them run (or clear them) **before you
+upgrade**, for example with the old version's `q:process_once` until `q:stats()` shows nothing pending.
+Then, at your pace, replace `q:push` with `queue.dispatch`, the polling `cron.every` loop with `ob worker`,
 and read [Background jobs in production](https://k-wrk.github.io/Orbita/guides/background-jobs/).
 
 A queue on PostgreSQL or MySQL is now shared by every instance (it followed SQLite before). Dispatching
