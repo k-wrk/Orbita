@@ -697,3 +697,59 @@ fn db_prepare_without_a_seed_script_or_with_no_seed_skips_seeding() {
     );
     assert_eq!(seed_count(&flagged), None);
 }
+
+fn run_with_env(p: &Project, args: &[&str], env: &[(&str, &str)]) -> Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ob"));
+    cmd.args(args).current_dir(&p.dir).env("NO_COLOR", "1");
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    cmd.output().expect("failed to run ob")
+}
+
+#[test]
+fn deprecation_warnings_print_once_and_can_be_silenced() {
+    let p = Project::new("deprecation");
+    p.write(
+        "dep.tyl",
+        "ob.deprecate('old_fn', 'new_fn')\nob.deprecate('old_fn', 'new_fn')\nob.deprecate('old_opt', 'new_opt', '3.0')\nprint('done')\n",
+    );
+    let out = p.ob(&["run", "dep.tyl", "--allow-read=."]);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{err}");
+    assert_eq!(
+        err.matches("deprecated: old_fn will be removed in 2.0, use new_fn")
+            .count(),
+        1,
+        "{err}"
+    );
+    assert!(
+        err.contains("deprecated: old_opt will be removed in 3.0, use new_opt"),
+        "{err}"
+    );
+
+    let quiet = run_with_env(
+        &p,
+        &["run", "dep.tyl", "--allow-read=."],
+        &[("ORBITA_NO_DEPRECATIONS", "1")],
+    );
+    assert!(quiet.status.success());
+    assert!(!String::from_utf8_lossy(&quiet.stderr).contains("deprecated:"));
+}
+
+#[test]
+fn the_rate_limit_window_secs_option_is_reported_as_deprecated() {
+    let p = Project::new("deprecation-ratelimit");
+    p.write(
+        "rl.tyl",
+        "local router = require('ob:router')\nrouter.rate_limit({ max = 1, window_secs = 60 })\nrouter.rate_limit({ max = 1, window = '1m' })\n",
+    );
+    let out = p.ob(&["run", "rl.tyl", "--allow-read=."]);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{err}");
+    assert_eq!(err.matches("deprecated:").count(), 1, "{err}");
+    assert!(
+        err.contains("window_secs") && err.contains("will be removed in 2.0"),
+        "{err}"
+    );
+}

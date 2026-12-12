@@ -18,8 +18,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Deprecation warnings.** One mechanism prints `deprecated: X will be removed in 2.0, use Y` to
+  stderr, once per item per process. TypeLua libraries can call `ob.deprecate(what, instead,
+  removed_in?)`; `ORBITA_NO_DEPRECATIONS=1` silences them. First use: the `window_secs` option of
+  `router.rate_limit` (use `window`).
 - **`ob db prepare [--no-seed]`** opens the database, applies pending migrations and runs the seed
   script only when this run initialised the database. Safe to run repeatedly.
+
+### Fixed
+
+- **`router.rate_limit({ window_secs = N })` ignored `N`.** The alias was read through an `or_else`
+  that never ran (a missing key is `nil`, not an error), so the default window applied. It now sets
+  the window and `Retry-After`.
 
 ## [0.7.0] - 2026-12-12
 

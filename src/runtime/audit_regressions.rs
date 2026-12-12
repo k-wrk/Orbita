@@ -29,6 +29,30 @@ async fn m01_rate_limit_window_option_is_read() {
     .unwrap();
 }
 
+/// The legacy `window_secs` alias really sets the window (it used to be ignored, so the default
+/// window applied whatever the value).
+#[tokio::test]
+async fn rate_limit_window_secs_alias_sets_the_window() {
+    rt().eval_source(
+        r#"
+        local router = require("ob:router")
+        for _, case in ipairs({ { { max = 1, window_secs = 7 }, "7" }, { { max = 1, window = "9s" }, "9" } }) do
+            local app = router.new()
+                :use(router.rate_limit(case[1]))
+                :get("/x", function(ctx) return ctx:text("ok") end)
+            local req = { method = "GET", path = "/x", remote_addr = "10.9.9.8", query = {} }
+            assert(app:handle(req).status == 200)
+            local res = app:handle(req)
+            assert(res.status == 429)
+            assert(res.headers["Retry-After"] == case[2], "Retry-After was " .. tostring(res.headers["Retry-After"]))
+        end
+    "#,
+        "@window_alias",
+    )
+    .await
+    .unwrap();
+}
+
 /// M-11: CORS sends `Vary: Origin` and can be scoped to a path prefix.
 #[tokio::test]
 async fn m11_cors_vary_and_path_prefix() {

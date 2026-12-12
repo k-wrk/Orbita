@@ -14,10 +14,18 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
             // used by the scaffold and the guides was silently ignored.
             let window_secs = opts
                 .as_ref()
-                .and_then(|o| {
-                    o.get::<Value>("window")
-                        .or_else(|_| o.get::<Value>("window_secs"))
-                        .ok()
+                .and_then(|o| match o.get::<Value>("window") {
+                    Ok(Value::Nil) | Err(_) => {
+                        let legacy = o.get::<Value>("window_secs").ok()?;
+                        if !matches!(legacy, Value::Nil) {
+                            crate::deprecation::warn(
+                                "router.rate_limit option `window_secs`",
+                                "`window` (for example `window = \"1m\"`)",
+                            );
+                        }
+                        Some(legacy)
+                    }
+                    Ok(v) => Some(v),
                 })
                 .and_then(|v| match v {
                     Value::Integer(n) if n > 0 => Some(n as u64),

@@ -138,6 +138,18 @@ fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
     let ob_tbl = lua.create_table()?;
     ob_tbl.set("version", env!("CARGO_PKG_VERSION"))?;
     ob_tbl.set("jsx", jsx_fn)?;
+    // ob.deprecate(what, instead [, removed_in]): warn once that `what` is going away.
+    ob_tbl.set(
+        "deprecate",
+        lua.create_function(
+            |_, (what, instead, removed_in): (String, String, Option<String>)| {
+                let removed_in = removed_in
+                    .unwrap_or_else(|| crate::deprecation::DEFAULT_REMOVED_IN.to_string());
+                crate::deprecation::warn_in(&what, &removed_in, &instead);
+                Ok(())
+            },
+        )?,
+    )?;
     ob_tbl.set("class", create_class_fn(lua)?)?;
     let args_tbl = lua.create_table()?;
     for (i, a) in ctx.script_args.iter().enumerate() {

@@ -65,4 +65,5 @@ Every TypeLua script also has access to the read-only global `ob` table without 
 - `ob.version` — Current Orbita runtime version string (e.g. `"0.7.0"`).
 - `ob.args` — 1-indexed array of extra CLI arguments passed after `--`.
 - `ob.class(base?)` — Ergonomic OOP class factory with `init` constructors and single inheritance.
+- `ob.deprecate(what, instead, removed_in?)` — Print `deprecated: <what> will be removed in <removed_in>, use <instead>` to stderr, once per `what` (`removed_in` defaults to `"2.0"`). Use it in your own libraries; set `ORBITA_NO_DEPRECATIONS=1` to silence every deprecation warning.
 - `ob.jsx` / `ob_jsx` — VNode helper used internally by `.luax` files.
