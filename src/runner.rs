@@ -32,7 +32,7 @@ pub async fn run_script(
 ) -> Result<i32, RunnerError> {
     let Some(script_cmd) = manifest.scripts.get(script_name) else {
         let available = if manifest.scripts.is_empty() {
-            String::from(" (nenhum script definido)")
+            String::from(" (no scripts defined)")
         } else {
             let names: Vec<&str> = manifest.scripts.keys().map(String::as_str).collect();
             format!("\n  available scripts: {}", names.join(", "))

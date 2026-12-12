@@ -17,6 +17,7 @@ mod convert;
 mod delete;
 mod dialect;
 mod pg;
+mod pg_coerce;
 pub mod pg_tls;
 mod query;
 mod schema;

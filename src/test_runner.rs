@@ -48,7 +48,7 @@ function expect(actual)
     return {
         to_be = function(expected)
             if actual ~= expected then
-                error("esperava " .. tostring(expected) .. ", recebeu " .. tostring(actual), 2)
+                error("expected " .. tostring(expected) .. ", got " .. tostring(actual), 2)
             end
         end,
         to_equal = function(expected)
@@ -59,25 +59,25 @@ function expect(actual)
         to_contain = function(needle)
             if type(actual) == "string" then
                 if not string.find(actual, tostring(needle), 1, true) then
-                    error("esperava que '" .. actual .. "' contivesse '" .. tostring(needle) .. "'", 2)
+                    error("expected '" .. actual .. "' to contain '" .. tostring(needle) .. "'", 2)
                 end
             elseif type(actual) == "table" then
                 for _, v in ipairs(actual) do
                     if v == needle then return end
                 end
-                error("esperava que a tabela contivesse " .. tostring(needle), 2)
+                error("expected the table to contain " .. tostring(needle), 2)
             else
-                error("to_contain espera string ou tabela", 2)
+                error("to_contain expects a string or a table", 2)
             end
         end,
         to_be_truthy = function()
             if not actual then
-                error("esperava valor truthy, recebeu " .. tostring(actual), 2)
+                error("expected a truthy value, got " .. tostring(actual), 2)
             end
         end,
         to_be_falsy = function()
             if actual then
-                error("esperava valor falsy, recebeu " .. tostring(actual), 2)
+                error("expected a falsy value, got " .. tostring(actual), 2)
             end
         end,
         to_throw = function(expected_substr)

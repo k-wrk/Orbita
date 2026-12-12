@@ -120,6 +120,37 @@ fn is_comment(line: &str) -> bool {
     t.starts_with("//") || t.starts_with("--") || t.starts_with('#') || t.starts_with("<!--")
 }
 
+/// Portuguese without accents, which only shows in code (a message, an error), not just comments.
+const PORTUGUESE_IN_CODE: &[&str] = &[
+    "esperava",
+    "recebeu",
+    "contivesse",
+    "nenhum",
+    "nenhuma",
+    "falhou",
+    "invalido",
+    "invalida",
+    "encontrado",
+    "encontrada",
+    "requisicao",
+    "conexao",
+    "funcao",
+    "diretorio",
+    "tabela",
+];
+
+fn has_portuguese_in_code(line: &str) -> Option<&'static str> {
+    let lower = line.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| !w.is_empty())
+        .collect();
+    PORTUGUESE_IN_CODE
+        .iter()
+        .copied()
+        .find(|p| words.contains(p))
+}
+
 fn has_portuguese_word(line: &str) -> Option<&'static str> {
     let lower = line.to_lowercase();
     let words: Vec<&str> = lower
@@ -146,6 +177,14 @@ fn the_source_is_written_in_english() {
             let rel = path.strip_prefix(root).unwrap_or(&path).display();
             if line.chars().any(|c| ACCENTS.contains(c)) {
                 problems.push(format!("{rel}:{}: accented text: {}", i + 1, line.trim()));
+            } else if !is_comment(line)
+                && let Some(word) = has_portuguese_in_code(line)
+            {
+                problems.push(format!(
+                    "{rel}:{}: Portuguese word '{word}' in code: {}",
+                    i + 1,
+                    line.trim()
+                ));
             } else if is_comment(line)
                 && let Some(word) = has_portuguese_word(line)
             {

@@ -179,7 +179,7 @@ impl<'a> LuaxParser<'a> {
                         return Err(LuaxError::Syntax {
                             pos: self.pos,
                             message: format!(
-                                "esperava string ou '{{expr}}' para atributo '{attr_name}'"
+                                "expected a string or '{{expr}}' for attribute '{attr_name}'"
                             ),
                         });
                     }
@@ -253,7 +253,7 @@ impl<'a> LuaxParser<'a> {
 
         Err(LuaxError::Syntax {
             pos: self.pos,
-            message: format!("esperava tag de fechamento '</{closing_tag}>'"),
+            message: format!("expected closing tag '</{closing_tag}>'"),
         })
     }
 
@@ -429,7 +429,7 @@ impl<'a> LuaxParser<'a> {
         } else {
             Err(LuaxError::Syntax {
                 pos: self.pos,
-                message: format!("esperava '{}'", expected as char),
+                message: format!("expected '{}'", expected as char),
             })
         }
     }

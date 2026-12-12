@@ -374,7 +374,10 @@ impl MigrationDb {
                     }
                     Err(e) => {
                         let _ = client.batch_execute("ROLLBACK;");
-                        anyhow::bail!("migration '{name}' failed: {e}");
+                        anyhow::bail!(
+                            "migration '{name}' failed: {}",
+                            crate::runtime::db::pg_error_text(&e)
+                        );
                     }
                 }
             }
@@ -428,7 +431,10 @@ impl MigrationDb {
                     }
                     Err(e) => {
                         let _ = client.batch_execute("ROLLBACK;");
-                        anyhow::bail!("rollback '{name}' failed: {e}");
+                        anyhow::bail!(
+                            "rollback '{name}' failed: {}",
+                            crate::runtime::db::pg_error_text(&e)
+                        );
                     }
                 }
             }

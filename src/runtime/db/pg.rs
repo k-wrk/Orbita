@@ -402,28 +402,29 @@ pub(super) fn pg_driver_loop(
     while let Ok(cmd) = rx.recv() {
         match cmd {
             PgCmd::Execute { sql, params, reply } => {
-                let boxed = pg_params_box(&params);
-                let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
-                    boxed.iter().map(|b| b.as_ref()).collect();
-                let r = client
-                    .execute(sql.as_str(), &refs)
-                    .map_err(|e| e.to_string());
+                let r = prepare_and_bind(&mut client, &sql, &params).and_then(|(stmt, boxed)| {
+                    let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
+                        boxed.iter().map(|b| b.as_ref()).collect();
+                    client.execute(&stmt, &refs).map_err(|e| pg_error_text(&e))
+                });
                 let _ = reply.send(r);
             }
             PgCmd::Query { sql, params, reply } => {
-                let boxed = pg_params_box(&params);
-                let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
-                    boxed.iter().map(|b| b.as_ref()).collect();
-                let r = client.query(sql.as_str(), &refs).map_err(|e| e.to_string());
+                let r = prepare_and_bind(&mut client, &sql, &params).and_then(|(stmt, boxed)| {
+                    let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
+                        boxed.iter().map(|b| b.as_ref()).collect();
+                    client.query(&stmt, &refs).map_err(|e| pg_error_text(&e))
+                });
                 let _ = reply.send(r);
             }
             PgCmd::QueryOne { sql, params, reply } => {
-                let boxed = pg_params_box(&params);
-                let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
-                    boxed.iter().map(|b| b.as_ref()).collect();
-                let r = client
-                    .query_opt(sql.as_str(), &refs)
-                    .map_err(|e| e.to_string());
+                let r = prepare_and_bind(&mut client, &sql, &params).and_then(|(stmt, boxed)| {
+                    let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
+                        boxed.iter().map(|b| b.as_ref()).collect();
+                    client
+                        .query_opt(&stmt, &refs)
+                        .map_err(|e| pg_error_text(&e))
+                });
                 let _ = reply.send(r);
             }
             PgCmd::Ping { reply } => {
@@ -434,19 +435,41 @@ pub(super) fn pg_driver_loop(
     }
 }
 
-pub(super) fn pg_params_box(params: &[SqlValue]) -> Vec<Box<dyn postgres::types::ToSql + Sync>> {
-    params
-        .iter()
-        .map(|v| -> Box<dyn postgres::types::ToSql + Sync> {
-            match v {
-                SqlValue::Null => Box::new(Option::<String>::None),
-                SqlValue::Integer(n) => Box::new(*n),
-                SqlValue::Real(f) => Box::new(*f),
-                SqlValue::Text(s) => Box::new(s.clone()),
-                SqlValue::Blob(b) => Box::new(b.clone()),
-            }
-        })
-        .collect()
+/// The message of a PostgreSQL error. The driver's `Display` for a server error is just "db error";
+/// the reason (`relation "x" does not exist`, `duplicate key value ...`) is in the details.
+pub(crate) fn pg_error_text(e: &postgres::Error) -> String {
+    match e.as_db_error() {
+        Some(db) => format!("{} (SQLSTATE {})", db.message(), db.code().code()),
+        None => e.to_string(),
+    }
+}
+
+/// The plain mapping of one value, for parameter types `pg_coerce` does not convert.
+fn pg_param_box(v: &SqlValue) -> Box<dyn postgres::types::ToSql + Sync> {
+    match v {
+        SqlValue::Null => Box::new(Option::<String>::None),
+        SqlValue::Integer(n) => Box::new(*n),
+        SqlValue::Real(f) => Box::new(*f),
+        SqlValue::Text(s) => Box::new(s.clone()),
+        SqlValue::Blob(b) => Box::new(b.clone()),
+    }
+}
+
+/// Prepares `sql` and converts `params` to the types the server reports for it.
+fn prepare_and_bind(
+    client: &mut postgres::Client,
+    sql: &str,
+    params: &[SqlValue],
+) -> Result<
+    (
+        postgres::Statement,
+        Vec<Box<dyn postgres::types::ToSql + Sync>>,
+    ),
+    String,
+> {
+    let stmt = client.prepare(sql).map_err(|e| pg_error_text(&e))?;
+    let boxed = super::pg_coerce::bind(stmt.params(), params, pg_param_box)?;
+    Ok((stmt, boxed))
 }
 
 pub(super) fn pg_row_value_to_lua(lua: &Lua, row: &postgres::Row, idx: usize) -> LuaResult<Value> {

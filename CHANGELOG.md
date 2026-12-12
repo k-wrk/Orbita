@@ -18,6 +18,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **PostgreSQL: values are converted to the column's type.** The same app that ran on SQLite
+  answered `500` on PostgreSQL as soon as a form or `ctx:validate` value (always text) reached a
+  numeric column: the `--api` scaffold's `POST /api/v1/items` failed with "error serializing
+  parameter". The statement is now prepared, the type of each parameter is read from the server, and
+  the value is converted to it (text to number, integer to float, `true`/`false`/`0`/`1` to boolean,
+  a typed `NULL`). A value that cannot be converted fails with a message naming the parameter
+  (`parameter $2 is a float8 column, and the text 'abc' cannot be used as one`). Found by running the
+  scaffold's tests on a real PostgreSQL 16.
+- **PostgreSQL errors say why.** The driver reported every server error as "db error"; the message
+  and SQLSTATE are now shown (`syntax error at or near "AUTOINCREMENT" (SQLSTATE 42601)`), in queries
+  and in `ob db migrate` / `rollback`.
+- Leftover Portuguese found by a wider check in `tests/language.rs`: the failure messages of the
+  built-in `expect` matchers (`esperava ... recebeu`), some LuaX parse errors, `ob run`'s empty
+  script list and the "no items" text of the `ob g app` template.
 - **`SIGTERM` now drains in-flight requests.** The server only listened for `SIGINT` (Ctrl+C), so
   the stop signal that systemd, Docker and Kubernetes send killed the process at once and cut off
   the requests being served, although the deployment guides promised a graceful shutdown. It now
