@@ -63,6 +63,7 @@ nav = [
             { "Test Runner (ob test)" = "tooling/testing.md" },
             { "Formatting, Linting & LSP" = "tooling/editor-and-quality.md" },
             { "Doctor & Routes" = "tooling/doctor-and-routes.md" },
+            { "Project Kit & Agent Skills" = "tooling/project-kit.md" },
             { "Single-File Binary & Embed" = "tooling/build-compile.md" },
             { "AI Agents (llms.txt & ob docs)" = "tooling/agents.md" },
         ]},

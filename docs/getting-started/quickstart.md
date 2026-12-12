@@ -58,6 +58,9 @@ ob g route tasks/index
 ob g component tasks/task_card
 ob g migration create_tasks
 
+# Or generate a model, its migration and a test in one go
+ob g model Task title:string:required done:boolean
+
 # Run migrations and start the dev server with Live Reload
 ob db migrate
 ob run --watch --allow-net --allow-read=. --allow-write=storage src/main.tyl

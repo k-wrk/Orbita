@@ -36,7 +36,7 @@ AI agents and developers can query Orbita's built-in documentation **offline**, 
 # List all available documentation topics
 ob docs
 
-# Read a specific topic directly in the terminal
+# Read a specific topic directly in the terminal (prints the full guide)
 ob docs db
 ob docs auth
 ob docs cache
@@ -44,11 +44,23 @@ ob docs router
 ob docs cli
 ob docs templates
 
-# Full-text search across built-in docs
+# Every guide is bundled: open one by path or by unique file name
+ob docs stdlib/storage
+ob docs testing-guide
+
+# Full-text search across every bundled guide
 ob search "transaction"
 ob search "jwt_sign"
 ob search "reactive"
 ```
+
+---
+
+## 2b. Skills in your project
+
+`ob init --web` and `--api` also write four domain skills to `.agents/skills/`
+(`writing-orbita-apps`, `writing-orbita-db`, `testing-orbita`, `deploying-orbita`) that point the
+agent at the right commands and guides. See [Project Kit & Agent Skills](project-kit.md).
 
 ---
 
