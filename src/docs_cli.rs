@@ -208,7 +208,7 @@ local msg = i18n.t("errors.required", { field = "email" })
 - `ob g app|route|component|migration|model|auth|command <target>` (`ob g model Post title:string:required`)
 - `ob run [--watch] [--allow-net --allow-read=. --allow-write=storage] <file|script>`
 - `ob test [path]`
-- `ob db migrate [--generate [--name N]] | rollback [--steps N] | seed [path] | status`
+- `ob db migrate [--generate [--name N]] | rollback [--steps N] | seed [path] | status | prepare [--no-seed]`
 - `ob cmd [name] [args...]` (custom commands in src/commands/)
 - `ob console` / `ob tinker` (project-aware REPL)
 - `ob build <entry> --compile [-o dist/app]` (single-file binary)

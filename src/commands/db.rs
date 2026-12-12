@@ -41,28 +41,17 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
             }
         }
         DbCommands::Seed { path } => {
-            let seed_file = if let Some(p) = path {
-                if p.is_absolute() { p } else { cwd.join(p) }
-            } else {
-                let c1 = cwd.join("seeds/seed.tyl");
-                let c2 = cwd.join("database/seed.tyl");
-                if c1.is_file() { c1 } else { c2 }
-            };
+            let seed_file = seed_path(cwd, path);
             if !seed_file.is_file() {
                 anyhow::bail!(
                     "seed script not found (expected '{}' or pass a path to `ob db seed <path>`)",
                     seed_file.display()
                 );
             }
-            let rt = OrbRuntime::new(
-                cwd.to_path_buf(),
-                permissions::Permissions::allow_all(),
-                None,
-                Vec::new(),
-            )?;
-            rt.run_file(&seed_file).await?;
+            run_seed(cwd, &seed_file).await?;
             println!("Database seeded via {}", seed_file.display());
         }
+        DbCommands::Prepare { no_seed } => prepare(cwd, no_seed).await?,
         DbCommands::Status => {
             let list = migrations::migration_status(cwd)?;
             if list.is_empty() {
@@ -185,5 +174,61 @@ async fn load_models(cwd: &Path) -> Result<()> {
             .await
             .map_err(|e| anyhow::anyhow!("while loading {}: {e:#}", file.display()))?;
     }
+    Ok(())
+}
+
+/// The seed script: the one given, or `seeds/seed.tyl`, or `database/seed.tyl`.
+fn seed_path(cwd: &Path, given: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    if let Some(p) = given {
+        return if p.is_absolute() { p } else { cwd.join(p) };
+    }
+    let c1 = cwd.join("seeds/seed.tyl");
+    if c1.is_file() {
+        c1
+    } else {
+        cwd.join("database/seed.tyl")
+    }
+}
+
+async fn run_seed(cwd: &Path, seed_file: &Path) -> Result<()> {
+    let rt = OrbRuntime::new(
+        cwd.to_path_buf(),
+        permissions::Permissions::allow_all(),
+        None,
+        Vec::new(),
+    )?;
+    rt.run_file(seed_file).await?;
+    Ok(())
+}
+
+/// `ob db prepare`: apply pending migrations and, when the database had none applied before
+/// (a fresh one), run the seed script. Running it again changes nothing.
+async fn prepare(cwd: &Path, no_seed: bool) -> Result<()> {
+    let was_fresh = !migrations::migration_status(cwd)?.iter().any(|m| m.applied);
+    let applied = migrations::run_migrations(cwd)?;
+    if applied.is_empty() {
+        println!("Migrations: up to date.");
+    } else {
+        println!("Migrations: applied {}.", applied.len());
+        for name in &applied {
+            println!("  [OK] {name}");
+        }
+    }
+
+    let seed_file = seed_path(cwd, None);
+    // Seed only a database this run just initialised; never reseed one that already has data.
+    if was_fresh && !applied.is_empty() {
+        if no_seed {
+            println!("Seed: skipped (--no-seed).");
+        } else if seed_file.is_file() {
+            run_seed(cwd, &seed_file).await?;
+            println!("Seed: ran {}.", seed_file.display());
+        } else {
+            println!("Seed: no seed script (seeds/seed.tyl or database/seed.tyl).");
+        }
+    } else {
+        println!("Seed: skipped (database already initialised).");
+    }
+    println!("Database is ready.");
     Ok(())
 }

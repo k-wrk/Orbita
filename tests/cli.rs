@@ -608,3 +608,92 @@ fn migrate_generate_picks_up_models_from_ob_g_model() {
     assert!(sql.contains("CREATE TABLE IF NOT EXISTS items"), "{sql}");
     assert!(!sql.contains("posts"), "{sql}");
 }
+
+const COUNTING_SEED: &str = r#"local fs = require("ob:fs")
+local n = 0
+if fs.exists("seed_count.txt") then n = tonumber(fs.read_file("seed_count.txt")) end
+fs.write_file("seed_count.txt", tostring(n + 1))
+"#;
+
+fn add_notes_migration(p: &Project, name: &str, table: &str) {
+    let out = p.ok(&["g", "migration", name]);
+    let file = out
+        .split_whitespace()
+        .find(|w| w.ends_with(&format!("{name}.sql")))
+        .unwrap_or_else(|| panic!("no migration path in: {out}"))
+        .to_string();
+    let path = if std::path::Path::new(&file).is_absolute() {
+        PathBuf::from(&file)
+    } else {
+        p.dir.join(&file)
+    };
+    std::fs::write(
+        path,
+        format!(
+            "-- +migrate Up\nCREATE TABLE {table} (id INTEGER PRIMARY KEY, title TEXT);\n\n-- +migrate Down\nDROP TABLE {table};\n"
+        ),
+    )
+    .unwrap();
+}
+
+fn seed_count(p: &Project) -> Option<u32> {
+    std::fs::read_to_string(p.dir.join("seed_count.txt"))
+        .ok()
+        .map(|s| s.trim().parse().unwrap())
+}
+
+#[test]
+fn db_prepare_migrates_seeds_a_fresh_database_once_and_is_idempotent() {
+    let p = Project::new("prepare");
+    p.ok(&["init", "--api"]);
+    p.write("seeds/seed.tyl", COUNTING_SEED);
+    add_notes_migration(&p, "create_notes", "notes");
+
+    let first = p.ok(&["db", "prepare"]);
+    assert!(
+        first.contains("applied 1") && first.contains("Seed: ran"),
+        "{first}"
+    );
+    assert!(first.contains("Database is ready."), "{first}");
+    assert_eq!(seed_count(&p), Some(1));
+    assert!(
+        p.ok(&["db", "status"])
+            .contains("[applied] 001_create_notes.sql")
+    );
+
+    let again = p.ok(&["db", "prepare"]);
+    assert!(
+        again.contains("up to date") && again.contains("already initialised"),
+        "{again}"
+    );
+    assert_eq!(
+        seed_count(&p),
+        Some(1),
+        "an initialised database must not be reseeded"
+    );
+
+    // A later migration is applied, but the data is not reseeded.
+    add_notes_migration(&p, "create_tags", "tags");
+    let third = p.ok(&["db", "prepare"]);
+    assert!(third.contains("applied 1"), "{third}");
+    assert_eq!(seed_count(&p), Some(1));
+}
+
+#[test]
+fn db_prepare_without_a_seed_script_or_with_no_seed_skips_seeding() {
+    let none = Project::new("prepare-noseed-file");
+    none.ok(&["init", "--api"]);
+    add_notes_migration(&none, "create_notes", "notes");
+    assert!(none.ok(&["db", "prepare"]).contains("no seed script"));
+
+    let flagged = Project::new("prepare-flag");
+    flagged.ok(&["init", "--api"]);
+    flagged.write("seeds/seed.tyl", COUNTING_SEED);
+    add_notes_migration(&flagged, "create_notes", "notes");
+    assert!(
+        flagged
+            .ok(&["db", "prepare", "--no-seed"])
+            .contains("--no-seed")
+    );
+    assert_eq!(seed_count(&flagged), None);
+}

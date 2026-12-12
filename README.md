@@ -133,7 +133,7 @@ app:run()
 | `ob init [name] [--web \| --api \| --cli \| --agent-init]` | Scaffold a project or generate `AGENTS.md` |
 | `ob g app\|route\|component\|migration\|model\|auth\|command` | Rails/Laravel-style code generators (`ob g model Post title:string` writes model, migration and test) |
 | `ob run [--watch] <file\|script>` | Run TypeLua/Lua with optional Live Reload |
-| `ob db migrate [--generate] \| rollback \| seed \| status` | SQL migrations & seeds (SQLite, Postgres, MySQL); `--generate` writes a migration from your models |
+| `ob db migrate [--generate] \| rollback \| seed \| status \| prepare` | SQL migrations & seeds (SQLite, Postgres, MySQL); `--generate` writes a migration from your models |
 | `ob docs ob:mongo` | MongoDB document store & ORM reference |
 | `ob cmd [name] [args...]` | Run custom project commands from `src/commands/` |
 | `ob console` (`ob tinker`) | Project-aware interactive REPL |

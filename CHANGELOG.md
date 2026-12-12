@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+*Milestone 0.8.0, "operating it".*
+
+### Added
+
+- **`ob db prepare [--no-seed]`** opens the database, applies pending migrations and runs the seed
+  script only when this run initialised the database. Safe to run repeatedly.
+
 ## [0.7.0] - 2026-12-12
 
 *Milestone 0.7.0, "the developer kit".*

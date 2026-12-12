@@ -391,6 +391,13 @@ pub enum DbCommands {
     },
     /// Show applied and pending migrations
     Status,
+    /// One command to get a database ready: open it (creating a SQLite file), apply pending
+    /// migrations, and seed it the first time. Safe to run again.
+    Prepare {
+        /// Do not run the seed script even on a fresh database
+        #[arg(long)]
+        no_seed: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

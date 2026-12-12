@@ -295,6 +295,9 @@ ob db rollback --steps 1
 
 # Populate development data from db/seed.tyl
 ob db seed
+
+# Get a database ready in one command (see below)
+ob db prepare
 ```
 
 ```sql
@@ -312,6 +315,19 @@ CREATE INDEX IF NOT EXISTS idx_issues_status ON issues (status);
 DROP TABLE IF EXISTS issues;
 ```
 
+
+### One command to get ready (`ob db prepare`)
+
+```bash
+ob db prepare            # open the database, apply pending migrations, seed it the first time
+ob db prepare --no-seed  # same, without seeding
+```
+
+It opens the configured database (a SQLite file and its directory are created if missing;
+PostgreSQL and MySQL must already exist and be reachable), applies pending migrations, and runs
+`seeds/seed.tyl` (or `database/seed.tyl`) **only when this run initialised the database**, meaning no
+migration had been applied before. Running it again, or after adding a migration, never reseeds, so it
+is safe in a deploy script or a container entrypoint.
 
 ### Schema-derived migrations (`ob db migrate --generate`)
 
