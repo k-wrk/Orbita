@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ob g model Post title:string age:integer` — generates the model (typed schema DSL), a
+  migration for the configured dialect and a passing test. Fields take `:required` / `:unique`.
+
 ## [0.6.0] - 2026-12-12
 
 ### Added

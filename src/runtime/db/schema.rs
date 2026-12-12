@@ -188,3 +188,37 @@ impl UserData for ColumnBuilder {
         );
     }
 }
+
+/// A column of a generated table (used by `ob g model` to write the migration).
+#[derive(Debug, Clone)]
+pub struct ModelColumn {
+    pub name: String,
+    /// `INTEGER`, `TEXT`, `REAL` or `BLOB`, as the `db.*()` constructors produce.
+    pub sql_type: &'static str,
+    pub primary_key: bool,
+    pub auto_increment: bool,
+    pub not_null: bool,
+    pub unique: bool,
+    pub default_sql: Option<String>,
+}
+
+/// `CREATE TABLE IF NOT EXISTS` for `table`, exactly as `conn:create_tables()` would emit it for
+/// `dialect`, so a migration and the model never disagree.
+pub fn create_table_sql(table: &str, cols: &[ModelColumn], dialect: DbDialect) -> String {
+    let defs: Vec<String> = cols
+        .iter()
+        .map(|c| {
+            let mut spec = ColumnSpec::new(c.sql_type);
+            spec.primary_key = c.primary_key;
+            spec.auto_increment = c.auto_increment;
+            spec.not_null = c.not_null;
+            spec.unique = c.unique;
+            spec.default_sql = c.default_sql.clone();
+            spec.to_ddl_for(&c.name, dialect)
+        })
+        .collect();
+    format!(
+        "CREATE TABLE IF NOT EXISTS {table} (\n  {}\n)",
+        defs.join(",\n  ")
+    )
+}

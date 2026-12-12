@@ -34,6 +34,15 @@ pub fn generate(cwd: &Path, kind: GenerateKind) -> Result<()> {
                 println!("  + {}", rel.display());
             }
         }
+        GenerateKind::Model { name, fields } => {
+            let files = generator::generate_model(cwd, &name, &fields)?;
+            println!("Generated model '{name}' ({} file(s)):", files.len());
+            for f in files {
+                let rel = f.strip_prefix(cwd).unwrap_or(&f);
+                println!("  + {}", rel.display());
+            }
+            println!("\nApply the migration with `ob db migrate`; run the test with `ob test`.");
+        }
         GenerateKind::Migration { name } => {
             let path = migrations::generate_migration(cwd, &name)?;
             let rel = path.strip_prefix(cwd).unwrap_or(&path);

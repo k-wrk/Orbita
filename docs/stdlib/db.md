@@ -247,6 +247,32 @@ end
 
 ---
 
+## Generating a Model (`ob g model`)
+
+One command writes the model, its migration and a passing test:
+
+```bash
+ob g model Post title:string:required body:string views:integer published:boolean
+```
+
+```text
+  + src/models/post.tyl
+  + src/models/post_test.tyl
+  + migrations/001_create_posts.sql
+```
+
+Fields are `name:type` with optional `:required` and `:unique` modifiers. Types are `string`
+(or `text`), `integer`, `real`, `boolean`, `datetime` and `blob`. `id` and `created_at` are added
+for you. The model name may be `Post`, `BlogPost` or `blog_post`; the table is the plural in
+snake case (`blog_posts`, `categories`).
+
+The migration is written for the dialect configured in `[database]` (SQLite, PostgreSQL or MySQL),
+using the same DDL that `conn:create_tables()` emits, so the two never disagree. Apply it with
+`ob db migrate`; the generated test creates, reads and deletes one record. The command refuses to
+overwrite an existing model or test, and a rejected field list writes nothing.
+
+---
+
 ## Migrations & Seeding (`ob db`)
 
 Orbita ships with a built-in SQL migration runner that works across SQLite, PostgreSQL, and MySQL. Each migration file lives in `migrations/` and contains both `Up` and `Down` sections:

@@ -83,6 +83,28 @@ pub fn generate_migration(project_dir: &Path, raw_name: &str) -> Result<PathBuf>
     Ok(path)
 }
 
+/// Like [`generate_migration`], with the Up and Down SQL already filled in.
+pub fn generate_migration_with_sql(
+    project_dir: &Path,
+    raw_name: &str,
+    up_sql: &str,
+    down_sql: &str,
+) -> Result<PathBuf> {
+    let path = generate_migration(project_dir, raw_name)?;
+    let filename = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    let body = format!(
+        "-- Migration: {filename}\n-- +migrate Up\n{}\n\n-- +migrate Down\n{}\n",
+        up_sql.trim_end_matches('\n'),
+        down_sql.trim_end_matches('\n')
+    );
+    fs::write(&path, body)
+        .with_context(|| format!("failed to write migration '{}'", path.display()))?;
+    Ok(path)
+}
+
 enum MigrationDb {
     Sqlite(Connection),
     Postgres(postgres::Client),

@@ -371,3 +371,64 @@ fn doctor_requires_a_secret_in_production_and_strict_fails_on_warnings() {
     assert!(run(false).status.success());
     assert!(!run(true).status.success());
 }
+
+#[test]
+fn generate_model_writes_model_migration_and_a_passing_test() {
+    let p = Project::new("model");
+    p.ok(&["init", "--api"]);
+    let out = p.ok(&[
+        "g",
+        "model",
+        "BlogPost",
+        "title:string:required",
+        "views:integer",
+        "price:real",
+    ]);
+    assert!(
+        out.contains("src/models/blog_post.tyl") && out.contains("001_create_blog_posts.sql"),
+        "{out}"
+    );
+    let sql = std::fs::read_to_string(p.dir.join("migrations/001_create_blog_posts.sql")).unwrap();
+    assert!(
+        sql.contains("title TEXT NOT NULL") && sql.contains("DROP TABLE IF EXISTS blog_posts"),
+        "{sql}"
+    );
+
+    assert!(
+        p.ok(&["db", "migrate"])
+            .contains("001_create_blog_posts.sql")
+    );
+    assert!(p.ok(&["test"]).contains("0 failed"));
+    assert_self_consistent(&p);
+    assert!(p.ok(&["db", "rollback"]).contains("DOWN"));
+}
+
+#[test]
+fn generate_model_rejects_bad_input_and_never_overwrites() {
+    let p = Project::new("model-bad");
+    p.ok(&["init", "--api"]);
+    for args in [
+        vec!["g", "model", "Post", "title"],
+        vec!["g", "model", "Post", "title:nope"],
+        vec!["g", "model", "Post", "id:integer"],
+        vec!["g", "model", "Post", "a:string", "a:integer"],
+        vec!["g", "model", "9bad"],
+    ] {
+        assert!(!p.ob(&args).status.success(), "{args:?} should fail");
+    }
+    assert!(
+        !p.exists("src/models"),
+        "a rejected model left files behind"
+    );
+    p.ok(&["g", "model", "Post", "title:string"]);
+    p.write("src/models/post.tyl", "-- mine\n");
+    assert!(
+        !p.ob(&["g", "model", "Post", "title:string"])
+            .status
+            .success()
+    );
+    assert_eq!(
+        std::fs::read_to_string(p.dir.join("src/models/post.tyl")).unwrap(),
+        "-- mine\n"
+    );
+}

@@ -34,6 +34,7 @@ pub use dialect::*;
 pub use pg::*;
 use query::*;
 use schema::*;
+pub use schema::{ModelColumn, create_table_sql};
 use table::*;
 use update::*;
 use validate::*;

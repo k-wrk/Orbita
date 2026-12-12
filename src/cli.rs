@@ -345,6 +345,13 @@ pub enum GenerateKind {
         /// Target in `<app>/<name>` format (e.g. tasks/badge)
         spec: String,
     },
+    /// Generate a model, its migration and a test: `ob g model Post title:string age:integer`
+    Model {
+        /// Model name (e.g. Post, BlogPost)
+        name: String,
+        /// Fields as `name:type[:required][:unique]`; types: string, integer, real, boolean, datetime, blob
+        fields: Vec<String>,
+    },
     /// Generate a sequential SQL migration in migrations/
     Migration {
         /// Migration name (e.g. add_due_date_to_tasks)
