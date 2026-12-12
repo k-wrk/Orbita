@@ -44,7 +44,7 @@ fn closest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Option<
 }
 
 /// The built-in sections and the keys each one accepts.
-fn schema() -> Vec<(String, Vec<String>)> {
+pub fn schema() -> Vec<(String, Vec<String>)> {
     let Ok(toml::Value::Table(root)) = toml::Value::try_from(AppConfig::default()) else {
         return Vec::new();
     };

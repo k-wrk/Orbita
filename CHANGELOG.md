@@ -14,6 +14,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+*Milestone 0.9.1, "English & safe defaults".*
+
+### Added
+
+- **The frozen public surface is recorded and tested** (`tests/surface.rs`, snapshot in
+  `tests/snapshots/surface.txt`): the exports of every `ob:*` module, the `ctx` methods, the
+  configuration keys per section and the CLI commands and flags. A removal or a rename fails
+  `cargo test`; an intentional change is `UPDATE_SURFACE=1 cargo test --test surface` plus a
+  reviewed diff and a CHANGELOG line. The methods of `ob:db` objects (connection, table, query,
+  column builders) and of the router are checked by name, so they cannot disappear unnoticed.
+
 ## [0.9.0] - 2026-12-12
 
 *Milestone 0.9.0, "stabilisation".*

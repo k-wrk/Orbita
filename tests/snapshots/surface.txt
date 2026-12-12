@@ -1,0 +1,429 @@
+# Frozen surface. Regenerate with: UPDATE_SURFACE=1 cargo test --test surface
+# Sections [modules] [ctx] [config] [cli] are generated; [userdata] is maintained by hand.
+
+[modules]
+ob:admin
+ob:admin.mount function
+ob:auth
+ob:auth.authorize function
+ob:auth.can function
+ob:auth.define function
+ob:auth.jwt_sign function
+ob:auth.jwt_verify function
+ob:auth.sign_value function
+ob:auth.verify_value function
+ob:broadcast
+ob:broadcast.assert_sent function
+ob:broadcast.authorize function
+ob:broadcast.check_auth function
+ob:broadcast.fake function
+ob:broadcast.join_presence function
+ob:broadcast.leave_presence function
+ob:broadcast.members function
+ob:broadcast.restore function
+ob:broadcast.sent function
+ob:broadcast.subscribe_once function
+ob:broadcast.to function
+ob:broadcast.ws_handler function
+ob:cache
+ob:cache.clear function
+ob:cache.configure function
+ob:cache.delete function
+ob:cache.delete_prefix function
+ob:cache.driver function
+ob:cache.get function
+ob:cache.has function
+ob:cache.remember function
+ob:cache.set function
+ob:cache.stats function
+ob:cache.use function
+ob:cli
+ob:cli.ask function
+ob:cli.box function
+ob:cli.choose function
+ob:cli.confirm function
+ob:cli.error function
+ob:cli.info function
+ob:cli.io table
+ob:cli.io.ask function
+ob:cli.io.box function
+ob:cli.io.choose function
+ob:cli.io.confirm function
+ob:cli.io.error function
+ob:cli.io.info function
+ob:cli.io.progress function
+ob:cli.io.success function
+ob:cli.io.table function
+ob:cli.io.title function
+ob:cli.io.warn function
+ob:cli.new function
+ob:cli.progress function
+ob:cli.success function
+ob:cli.table function
+ob:cli.title function
+ob:cli.warn function
+ob:config
+ob:config.all function
+ob:config.app function
+ob:config.cache function
+ob:config.database function
+ob:config.env function
+ob:config.get function
+ob:config.is_prod function
+ob:config.log function
+ob:config.mail function
+ob:config.server function
+ob:config.storage function
+ob:context
+ob:context.add function
+ob:context.all function
+ob:context.clear function
+ob:context.forget function
+ob:context.get function
+ob:context.has function
+ob:context.scope function
+ob:cron
+ob:cron.every function
+ob:cron.sleep function
+ob:crypto
+ob:crypto.hash_password function
+ob:crypto.hex_encode function
+ob:crypto.needs_rehash function
+ob:crypto.random_hex function
+ob:crypto.sha256 function
+ob:crypto.verify_password function
+ob:db
+ob:db.blob function
+ob:db.boolean function
+ob:db.connect function
+ob:db.datetime function
+ob:db.default function
+ob:db.integer function
+ob:db.real function
+ob:db.text function
+ob:embed
+ob:embed.exists function
+ob:embed.list function
+ob:embed.read function
+ob:env
+ob:env.all function
+ob:env.cwd function
+ob:env.get function
+ob:feature
+ob:feature.activate function
+ob:feature.active function
+ob:feature.all function
+ob:feature.configure function
+ob:feature.deactivate function
+ob:feature.define function
+ob:feature.forget function
+ob:feature.rollout function
+ob:fs
+ob:fs.exists function
+ob:fs.mkdir function
+ob:fs.read_dir function
+ob:fs.read_file function
+ob:fs.remove function
+ob:fs.stat function
+ob:fs.write_file function
+ob:html
+ob:html.asset function
+ob:html.escape function
+ob:html.escape_js function
+ob:html.escape_url function
+ob:html.island function
+ob:html.jsx function
+ob:html.raw function
+ob:html.render function
+ob:html.render_template function
+ob:html.template function
+ob:http
+ob:http.fetch function
+ob:http.serve function
+ob:i18n
+ob:i18n.load function
+ob:i18n.locale function
+ob:i18n.set_locale function
+ob:i18n.t function
+ob:json
+ob:json.decode function
+ob:json.encode function
+ob:json.encode_pretty function
+ob:log
+ob:log.debug function
+ob:log.error function
+ob:log.info function
+ob:log.metrics function
+ob:log.set_level function
+ob:log.warn function
+ob:mail
+ob:mail.assert_sent function
+ob:mail.configure function
+ob:mail.fake function
+ob:mail.render function
+ob:mail.restore function
+ob:mail.send function
+ob:mail.sent function
+ob:mongo
+ob:mongo.connect function
+ob:mongo.default function
+ob:mongo.driver function
+ob:path
+ob:path.basename function
+ob:path.dirname function
+ob:path.ext function
+ob:path.join function
+ob:process
+ob:process.args table
+ob:process.exec function
+ob:process.exit function
+ob:queue
+ob:queue.assert_pushed function
+ob:queue.fake function
+ob:queue.open function
+ob:queue.pushed function
+ob:queue.restore function
+ob:router
+ob:router.cors function
+ob:router.csrf function
+ob:router.html function
+ob:router.json function
+ob:router.metrics function
+ob:router.new function
+ob:router.not_found function
+ob:router.parse_form function
+ob:router.rate_limit function
+ob:router.redirect function
+ob:router.require_signed function
+ob:router.security_headers function
+ob:router.signed_url function
+ob:router.text function
+ob:router.url_decode function
+ob:router.verify_signed function
+ob:sqlite
+ob:sqlite.open function
+ob:storage
+ob:storage.configure function
+ob:storage.disk function
+ob:storage.fake function
+ob:storage.restore function
+ob:workflow
+ob:workflow.configure function
+ob:workflow.define function
+ob:workflow.resume function
+ob:workflow.signal function
+ob:workflow.start function
+ob:workflow.status function
+ob:workflow.tick function
+
+[ctx]
+ctx:clear_cookie
+ctx:files
+ctx:flash
+ctx:form
+ctx:html
+ctx:json
+ctx:json_body
+ctx:json_raw
+ctx:not_found
+ctx:problem
+ctx:redirect
+ctx:set_cookie
+ctx:sse
+ctx:status
+ctx:text
+ctx:validate
+
+[config]
+app.env
+app.locale
+app.secret
+app.timezone
+app.url
+cache.driver
+cache.max_entries
+cache.path
+cache.url
+database.path
+database.url
+log.format
+log.level
+mail.driver
+mail.from
+mail.host
+mail.pass
+mail.port
+mail.user
+mongo.path
+mongo.pool_size
+mongo.url
+server.host
+server.port
+storage.bucket
+storage.driver
+storage.region
+storage.root
+
+[cli]
+ob add
+ob build
+ob build --compile
+ob cache
+ob cache clean
+ob cache clean --dry-run
+ob cmd
+ob cmd --allow-all
+ob cmd --allow-env
+ob cmd --allow-net
+ob cmd --allow-read
+ob cmd --allow-run
+ob cmd --allow-write
+ob config
+ob config show
+ob config show --json
+ob console
+ob console --allow-all
+ob console --allow-env
+ob console --allow-net
+ob console --allow-read
+ob console --allow-run
+ob console --allow-write
+ob db
+ob db migrate
+ob db migrate --generate
+ob db migrate --name
+ob db prepare
+ob db prepare --no-seed
+ob db rollback
+ob db rollback --steps
+ob db seed
+ob db status
+ob docs
+ob doctor
+ob doctor --json
+ob doctor --strict
+ob eval
+ob eval --allow-all
+ob eval --allow-env
+ob eval --allow-net
+ob eval --allow-read
+ob eval --allow-run
+ob eval --allow-write
+ob fmt
+ob fmt --check
+ob generate
+ob generate app
+ob generate auth
+ob generate command
+ob generate component
+ob generate migration
+ob generate model
+ob generate route
+ob init
+ob init --agent-init
+ob init --api
+ob init --cli
+ob init --web
+ob lint
+ob lsp
+ob remove
+ob repl
+ob repl --allow-all
+ob repl --allow-env
+ob repl --allow-net
+ob repl --allow-read
+ob repl --allow-run
+ob repl --allow-write
+ob routes
+ob routes --allow-all
+ob routes --allow-env
+ob routes --allow-net
+ob routes --allow-read
+ob routes --allow-run
+ob routes --allow-write
+ob routes --json
+ob run
+ob run --allow-all
+ob run --allow-env
+ob run --allow-net
+ob run --allow-read
+ob run --allow-run
+ob run --allow-write
+ob run --watch
+ob search
+ob sync
+ob tailwind
+ob test
+ob test --allow-all
+ob test --allow-env
+ob test --allow-net
+ob test --allow-read
+ob test --allow-run
+ob test --allow-write
+ob test --database
+ob test --reset
+ob tree
+
+[userdata]
+conn:close
+conn:create_tables
+conn:driver
+conn:exec
+conn:query
+conn:query_one
+conn:table
+conn:transaction
+table:all
+table:columns
+table:count
+table:create
+table:create_sql
+table:create_table
+table:delete
+table:destroy
+table:exists
+table:find
+table:find_by
+table:insert
+table:primary_key
+table:select
+table:table_name
+table:toggle
+table:update
+table:where
+query:all
+query:count
+query:first
+query:join
+query:left_join
+query:limit
+query:offset
+query:order_by
+query:where
+query:where_like
+query:where_or_like
+update:exec
+update:where
+delete:exec
+delete:where
+column:auto_increment
+column:default
+column:default_now
+column:not_null
+column:primary_key
+column:references
+column:unique
+router:delete
+router:get
+router:handle
+router:handler
+router:mount
+router:mount_dir
+router:not_found
+router:patch
+router:post
+router:put
+router:routes
+router:static
+router:test_request
+router:use
