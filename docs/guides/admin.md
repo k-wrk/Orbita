@@ -75,3 +75,47 @@ already deferred. Reasons:
 3. Keeping it out of the stable surface costs nothing: it is one Lua file and one `columns()` method.
 
 If you want it in your project now, use it for internal pages behind a strict `guard`.
+
+## Design for a real version (proposal, not implemented)
+
+The findings above reduce to one missing thing: **column metadata that keeps its order**. The
+decision recorded here is the shape of that metadata, so the `ob:db` surface can freeze at 1.0
+without closing the door. Nothing below exists yet.
+
+**1. An array form for the column list.** Today a model is `conn:table(name, { col = type, ... })`.
+The addition is a second form that takes an array, which keeps declaration order:
+
+```lua
+local Posts = conn:table("posts", {
+    { "id",    db.integer():primary_key():auto_increment() },
+    { "title", db.text():not_null():label("Title") },
+    { "state", db.text():choices({ "draft", "published" }):default("draft") },
+    { "body",  db.text():label("Text"):widget("textarea") },
+    { "token", db.text():hidden() },
+    { "created_at", db.datetime():default_now():readonly() },
+})
+```
+
+The map form keeps working and means "alphabetical, as today". Nothing breaks, so the array form
+can arrive in any 1.x release.
+
+**2. Five new column modifiers**, all metadata with no effect on the SQL:
+
+| Modifier | Meaning | Admin behaviour |
+| :--- | :--- | :--- |
+| `:label("Title")` | Human name | Column header and form label |
+| `:choices({ ... })` | Allowed values | A select; also checked by `ctx:validate` as `in:` |
+| `:hidden()` | Never shown | Left out of lists and forms (passwords, tokens) |
+| `:readonly()` | Shown, not editable | Rendered as text on the edit page |
+| `:widget("textarea")` | Input hint | Replaces the guessing by column name |
+
+`Table:columns()` returns them as extra keys (`label`, `choices`, `hidden`, `readonly`, `widget`)
+and as a list in declaration order. Adding keys to the returned rows is not a breaking change.
+
+**3. What is deliberately left out of 1.0:** relation dropdowns from `references`, search and
+filters, per-model permissions and theming. They need no change to the model DSL, only to
+`ob:admin` itself, so they can ship in a minor release.
+
+**Consequence for 1.0.** `ob:db` can freeze as it is: the map form stays valid forever, and the
+array form plus the five modifiers are additive. `ob:admin` stays experimental until it uses them.
+
