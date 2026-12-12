@@ -17,6 +17,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub cache: CacheConfig,
     #[serde(default)]
+    pub queue: crate::queue_config::QueueConfig,
+    #[serde(default)]
     pub mail: MailConfig,
     #[serde(default)]
     pub storage: StorageConfig,

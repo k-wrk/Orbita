@@ -1,0 +1,312 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate::permissions::Permissions;
+use crate::runtime::OrbRuntime;
+use crate::runtime::db::open_access;
+
+use super::database::DatabaseDriver;
+use super::driver::{Driver, PushOutcome};
+use super::job::{Job, now_ms};
+
+/// A fresh project directory whose `[database]` is a SQLite file inside it.
+fn project(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "orbita-queue-{tag}-{}-{}",
+        std::process::id(),
+        crate::runtime::request_id::generate()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("app.db");
+    std::fs::write(
+        dir.join("config.toml"),
+        format!("[database]\npath = \"{}\"\n", db.display()),
+    )
+    .unwrap();
+    dir
+}
+
+async fn run_in(dir: &Path, src: &str) {
+    let rt = OrbRuntime::new(dir.to_path_buf(), Permissions::allow_all(), None, vec![]).unwrap();
+    rt.eval_source(src, "@queue_test").await.unwrap();
+}
+
+fn job(name: &str, payload: &str) -> Job {
+    Job {
+        id: None,
+        name: name.into(),
+        queue: "default".into(),
+        payload: payload.into(),
+        attempts: 0,
+        tries: 3,
+        backoff: vec![],
+        timeout: 60,
+        available_at: now_ms(),
+        unique_key: None,
+        unique_for: None,
+        chain: None,
+        on_failure: None,
+        context: None,
+        created_at: now_ms(),
+        reservation: None,
+    }
+}
+
+fn driver_at(dir: &Path) -> DatabaseDriver {
+    let access = open_access(
+        dir.join("app.db").to_str().unwrap(),
+        &Permissions::allow_all(),
+    )
+    .unwrap();
+    DatabaseDriver::open(access).unwrap()
+}
+
+#[tokio::test]
+async fn the_0_9_5_api_still_works() {
+    let dir = project("legacy");
+    run_in(
+        &dir,
+        r#"
+        local queue = require("ob:queue")
+        local q = queue.open(":memory:")
+        local id1 = q:push("send_email", { to = "ana@orbita.dev" })
+        local id2 = q:push("fail_job", { x = 1 }, { max_retries = 0 })
+        assert(id1 >= 1 and id2 > id1)
+        local sent = 0
+        local processed = q:process_once({
+            send_email = function(payload) assert(payload.to == "ana@orbita.dev"); sent = sent + 1 end,
+            fail_job = function() error("boom") end,
+        })
+        assert(processed == 1 and sent == 1)
+        local st = q:stats()
+        assert(st.done == 1 and st.failed == 1 and st.pending == 0)
+    "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn define_dispatch_drain_and_status_with_a_result() {
+    let dir = project("define");
+    run_in(
+        &dir,
+        r#"
+        local queue = require("ob:queue")
+        local seen = {}
+        queue.define("greet", { queue = "mailers", tries = 2 }, function(payload, job)
+            seen[#seen + 1] = payload.name .. ":" .. job.attempt .. "/" .. job.tries
+            return { greeted = payload.name }
+        end)
+        local id = queue.dispatch("greet", { name = "ana" })
+        assert(queue.stats("mailers").pending == 1)
+        assert(queue.stats("default").pending == 0)
+        assert(queue.drain({ queue = "mailers" }) == 1)
+        assert(seen[1] == "ana:1/2", seen[1])
+        local st = queue.status(id)
+        assert(st.status == "done" and st.attempts == 1 and st.result.greeted == "ana")
+    "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_failing_job_is_retried_after_its_backoff_then_failed_with_the_error() {
+    let dir = project("retry");
+    run_in(
+        &dir,
+        r#"
+        local queue = require("ob:queue")
+        local calls = 0
+        queue.define("flaky", { tries = 2, backoff = { 3600 } }, function() calls = calls + 1; error("nope") end)
+        local id = queue.dispatch("flaky", {})
+        assert(queue.drain() == 1)            -- first attempt fails, retry is an hour away
+        assert(queue.drain() == 0)            -- not ready yet
+        assert(queue.stats().pending == 1)
+        local st = queue.status(id)
+        assert(st.status == "pending" and st.last_error:find("nope"))
+
+        queue.define("once", { tries = 1 }, function() error("final") end)
+        local id2 = queue.dispatch("once", {})
+        assert(queue.drain() == 1)
+        local s2 = queue.status(id2)
+        assert(s2.status == "failed" and s2.last_error:find("final"))
+        assert(queue.stats().failed == 1)
+    "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn delay_and_payload_rules() {
+    let dir = project("delay");
+    run_in(
+        &dir,
+        r#"
+        local queue = require("ob:queue")
+        queue.define("later", function() end)
+        queue.dispatch("later", {}, { delay = "10m" })
+        assert(queue.drain() == 0 and queue.stats().pending == 1)
+        local ok, err = pcall(queue.dispatch, "later", { f = function() end })
+        assert(not ok and tostring(err):find("plain data"), tostring(err))
+    "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_job_dispatched_in_a_rolled_back_transaction_never_exists() {
+    let dir = project("tx");
+    run_in(
+        &dir,
+        r#"
+        local queue = require("ob:queue")
+        local db = require("ob:db").default()
+        db:exec("CREATE TABLE orders (id INTEGER PRIMARY KEY, n INTEGER)")
+        queue.define("receipt", function() end)
+        queue.stats() -- opens the queue tables on the shared connection
+
+        local ok = pcall(function()
+            db:transaction(function()
+                db:exec("INSERT INTO orders (n) VALUES (1)")
+                queue.dispatch("receipt", { order = 1 })
+                error("payment failed")
+            end)
+        end)
+        assert(not ok)
+        assert(queue.stats().pending == 0)
+        assert(#db:query("SELECT * FROM orders") == 0)
+
+        db:transaction(function()
+            db:exec("INSERT INTO orders (n) VALUES (2)")
+            queue.dispatch("receipt", { order = 2 })
+        end)
+        assert(queue.stats().pending == 1)
+        assert(#db:query("SELECT * FROM orders") == 1)
+    "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn fake_records_dispatches_and_the_helpers_check_them() {
+    let dir = project("fake");
+    run_in(
+        &dir,
+        r#"
+        local queue = require("ob:queue")
+        queue.fake()
+        queue.assert_nothing_pushed()
+        queue.dispatch("welcome", { user_id = 42 })
+        queue.dispatch("welcome", { user_id = 43 })
+        queue.assert_pushed("welcome", 2)
+        queue.assert_pushed("welcome", function(p) return p.user_id == 42 end)
+        queue.assert_not_pushed("welcome", function(p) return p.user_id == 99 end)
+        queue.assert_not_pushed("other")
+        assert(#queue.pushed("welcome") == 2)
+        assert(not pcall(queue.assert_nothing_pushed))
+        queue.restore()
+    "#,
+    )
+    .await;
+}
+
+#[test]
+fn a_job_is_never_handed_to_two_workers() {
+    let dir = project("race");
+    let first = driver_at(&dir);
+    let lua = mlua::Lua::new();
+    for i in 0..300 {
+        let PushOutcome::Pushed(_) = first.push(&lua, &job("count", &format!("{i}"))).unwrap()
+        else {
+            panic!("duplicate");
+        };
+    }
+    drop(first);
+
+    let claimed: Arc<std::sync::Mutex<Vec<i64>>> = Arc::default();
+    let mut threads = Vec::new();
+    for _ in 0..4 {
+        let dir = dir.clone();
+        let claimed = claimed.clone();
+        threads.push(std::thread::spawn(move || {
+            let d = driver_at(&dir);
+            let lua = mlua::Lua::new();
+            loop {
+                let jobs = d
+                    .reserve(&lua, &["default".to_string()], 5, 60)
+                    .expect("reserve");
+                if jobs.is_empty() {
+                    break;
+                }
+                for j in jobs {
+                    d.ack(&lua, &j, None).expect("ack");
+                    if let Some(super::job::JobId::Int(n)) = j.id {
+                        claimed.lock().unwrap().push(n);
+                    }
+                }
+            }
+        }));
+    }
+    for t in threads {
+        t.join().unwrap();
+    }
+    let mut ids = claimed.lock().unwrap().clone();
+    assert_eq!(ids.len(), 300, "every job ran");
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 300, "no job ran twice");
+}
+
+#[test]
+fn a_job_whose_worker_died_is_delivered_again_after_the_lease() {
+    let dir = project("lease");
+    let d = driver_at(&dir);
+    let lua = mlua::Lua::new();
+    d.push(&lua, &job("x", "1")).unwrap();
+    let q = ["default".to_string()];
+    let first = d.reserve(&lua, &q, 1, 0).unwrap(); // a lease that is over at once
+    assert_eq!(first.len(), 1);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let second = d.reserve(&lua, &q, 1, 60).unwrap();
+    assert_eq!(second.len(), 1, "redelivered");
+    assert_eq!(second[0].attempts, 2);
+    // The first worker comes back late: its acknowledgement is refused.
+    assert!(d.ack(&lua, &first[0], None).is_err());
+    d.ack(&lua, &second[0], None).unwrap();
+}
+
+#[test]
+fn a_job_that_dies_on_its_last_attempt_is_failed_not_redelivered() {
+    let dir = project("last");
+    let d = driver_at(&dir);
+    let lua = mlua::Lua::new();
+    let mut j = job("x", "1");
+    j.tries = 1;
+    d.push(&lua, &j).unwrap();
+    let q = ["default".to_string()];
+    assert_eq!(d.reserve(&lua, &q, 1, 0).unwrap().len(), 1);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    assert!(d.reserve(&lua, &q, 1, 60).unwrap().is_empty());
+    let st = d.stats(&lua, None).unwrap();
+    assert_eq!((st.failed, st.running), (1, 0));
+}
+
+#[tokio::test]
+async fn the_sync_driver_runs_the_job_inside_dispatch() {
+    let dir = project("sync");
+    std::fs::write(dir.join("config.toml"), "[queue]\ndriver = \"sync\"\n").unwrap();
+    run_in(
+        &dir,
+        r#"
+        local queue = require("ob:queue")
+        local got
+        queue.define("hello", function(p, job) got = p.name .. job.attempt end)
+        queue.dispatch("hello", { name = "x" })
+        assert(got == "x1", tostring(got))
+        queue.define("bad", function() error("sync failure") end)
+        local ok, err = pcall(queue.dispatch, "bad", {})
+        assert(not ok and tostring(err):find("sync failure"))
+    "#,
+    )
+    .await;
+}

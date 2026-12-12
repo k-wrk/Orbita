@@ -11,6 +11,7 @@ use rusqlite::{Connection, types::Value as SqlValue};
 
 use crate::runtime::stdlib::RuntimeContext;
 
+mod access;
 mod collect;
 mod conn;
 mod convert;
@@ -43,6 +44,8 @@ use table::*;
 use update::*;
 use validate::*;
 
+pub(crate) use access::{SqlAccess, default_access, open_access};
+
 // ============================================================================
 // Module entrypoint: `require("ob:db")`
 // ============================================================================
@@ -50,27 +53,15 @@ use validate::*;
 pub fn build_db_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     let t = lua.create_table()?;
     let perms = ctx.permissions.clone();
-    let default_slot: Arc<Mutex<Option<OrbDb>>> = Arc::new(Mutex::new(None));
 
-    // db.default() — singleton compartilhado lido de `config.toml` ([database].path) ou $ORBITA_DB
+    // db.default(): the connection shared by the whole app (and by `ob:queue`), read from
+    // `config.toml` ([database].path) or $ORBITA_DB / $DATABASE_URL.
     let perms_def = ctx.permissions.clone();
     let proj_dir_def = ctx.project_dir.clone();
-    let slot_def = default_slot.clone();
     t.set(
         "default",
         lua.create_function(move |lua, ()| {
-            {
-                let guard = slot_def.lock().unwrap();
-                if let Some(ref existing) = *guard {
-                    return lua.create_userdata(existing.clone());
-                }
-            }
-            let cfg = crate::config::AppConfig::load(&proj_dir_def);
-            let target = cfg.database.path;
-            let db = open_orb_db(&target, &perms_def)?;
-            let probe = db.clone();
-            crate::runtime::health::register("database", move || probe.ping());
-            *slot_def.lock().unwrap() = Some(db.clone());
+            let db = access::default_orb_db_for(lua, &proj_dir_def, &perms_def)?;
             lua.create_userdata(db)
         })?,
     )?;

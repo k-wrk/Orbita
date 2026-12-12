@@ -37,6 +37,7 @@ pub mod migration_lock;
 pub mod migrations;
 pub mod permissions;
 pub mod pkg_cache;
+pub mod queue_config;
 pub mod repl;
 pub mod runner;
 pub mod runtime;

@@ -178,11 +178,18 @@ ob:process.args table
 ob:process.exec function
 ob:process.exit function
 ob:queue
+ob:queue.assert_not_pushed function
+ob:queue.assert_nothing_pushed function
 ob:queue.assert_pushed function
+ob:queue.define function
+ob:queue.dispatch function
+ob:queue.drain function
 ob:queue.fake function
 ob:queue.open function
 ob:queue.pushed function
 ob:queue.restore function
+ob:queue.stats function
+ob:queue.status function
 ob:router
 ob:router.cors function
 ob:router.csrf function
@@ -257,6 +264,17 @@ mail.user
 mongo.path
 mongo.pool_size
 mongo.url
+queue.amqp_url
+queue.connection
+queue.driver
+queue.driver_module
+queue.keep_done
+queue.keep_failed
+queue.prefix
+queue.redis_url
+queue.sqs_endpoint
+queue.sqs_region
+queue.store
 server.host
 server.port
 storage.bucket
