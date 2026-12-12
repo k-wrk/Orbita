@@ -207,16 +207,51 @@ fn path_matches_any(target: &Path, allowed: &[String]) -> bool {
     })
 }
 
+/// An absolute path in one form, whether or not it exists yet.
+///
+/// The deepest ancestor that exists is canonicalized (symlinks, and on Windows the `\\?\` prefix and
+/// the 8.3 short names of a temporary directory) and the rest is appended, so `storage` (which
+/// exists) and `storage/app.db` (which does not, yet) can be compared. `.` and `..` are resolved.
 fn normalize_path(path: &Path) -> PathBuf {
-    if let Ok(canon) = path.canonicalize() {
-        return canon;
-    }
-    if path.is_absolute() {
+    use std::path::Component;
+    let absolute = if path.is_absolute() {
         path.to_path_buf()
     } else if let Ok(cwd) = std::env::current_dir() {
         cwd.join(path)
     } else {
-        path.to_path_buf()
+        return path.to_path_buf();
+    };
+    // A path that exists is resolved by the operating system, symlinks and `..` included.
+    if let Ok(canon) = absolute.canonicalize() {
+        return canon;
+    }
+    // One that does not is resolved lexically (`storage/../x` must not look like it is inside
+    // `storage`), then its deepest existing ancestor is canonicalized.
+    let mut clean = PathBuf::new();
+    for part in absolute.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                clean.pop();
+            }
+            other => clean.push(other.as_os_str()),
+        }
+    }
+    let mut missing = Vec::new();
+    let mut existing = clean.clone();
+    loop {
+        if let Ok(canon) = existing.canonicalize() {
+            let mut out = canon;
+            out.extend(missing.iter().rev());
+            return out;
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name.to_os_string());
+                existing = parent.to_path_buf();
+            }
+            _ => return clean,
+        }
     }
 }
 
@@ -248,6 +283,27 @@ fn extract_host(input: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_that_does_not_exist_yet_is_compared_with_a_folder_that_does() {
+        let dir = std::env::temp_dir().join(format!("ob-perm-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("storage")).unwrap();
+        let allowed = vec![dir.join("storage").to_string_lossy().to_string()];
+        assert!(path_matches_any(
+            &dir.join("storage").join("app.db"),
+            &allowed
+        ));
+        assert!(path_matches_any(
+            &dir.join("storage/new/deeper/file.txt"),
+            &allowed
+        ));
+        assert!(!path_matches_any(
+            &dir.join("storage/../secret.txt"),
+            &allowed
+        ));
+        assert!(!path_matches_any(&dir.join("other/app.db"), &allowed));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn default_denies_everything() {

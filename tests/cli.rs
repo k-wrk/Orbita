@@ -826,7 +826,10 @@ fn validation_messages_are_english_and_follow_the_configured_locale() {
 
     // `ob g locale pt-BR` publishes the Portuguese texts of 0.9.0; `locale` selects them.
     let out = p.ok(&["g", "locale", "pt-BR"]);
-    assert!(out.contains("locales/pt-BR.toml"), "{out}");
+    assert!(
+        out.replace('\\', "/").contains("locales/pt-BR.toml"),
+        "{out}"
+    ); // Windows prints a backslash
     assert!(p.dir.join("locales/pt-BR.toml").is_file());
     // Published but not selected yet: still English.
     assert!(validation_output(&p).contains("The name field is required."));
