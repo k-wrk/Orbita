@@ -186,7 +186,7 @@ impl RouteTrie {
         }
     }
 
-    fn find_handler<'a>(handlers: &'a [(Option<String>, usize)], method: &str) -> Option<usize> {
+    fn find_handler(handlers: &[(Option<String>, usize)], method: &str) -> Option<usize> {
         handlers
             .iter()
             .find(|(m, _)| m.as_deref().map(|x| x == method).unwrap_or(true))
@@ -203,21 +203,19 @@ impl RouteTrie {
             if let Some(idx) = Self::find_handler(&self.handlers, method) {
                 return Some(idx);
             }
-            if let Some((ref name, ref handlers)) = self.catch_all {
-                if let Some(idx) = Self::find_handler(handlers, method) {
+            if let Some((ref name, ref handlers)) = self.catch_all
+                && let Some(idx) = Self::find_handler(handlers, method) {
                     params.insert(name.clone(), String::new());
                     return Some(idx);
                 }
-            }
             return None;
         }
 
         // 1. Static segment match (highest priority)
-        if let Some(child) = self.static_children.get(parts[0]) {
-            if let Some(idx) = child.lookup(&parts[1..], method, params) {
+        if let Some(child) = self.static_children.get(parts[0])
+            && let Some(idx) = child.lookup(&parts[1..], method, params) {
                 return Some(idx);
             }
-        }
 
         // 2. Dynamic :param segment match
         if let Some((ref param_name, ref child)) = self.param_child {
@@ -236,12 +234,11 @@ impl RouteTrie {
         }
 
         // 3. Catch-all segment match (lowest priority)
-        if let Some((ref name, ref handlers)) = self.catch_all {
-            if let Some(idx) = Self::find_handler(handlers, method) {
+        if let Some((ref name, ref handlers)) = self.catch_all
+            && let Some(idx) = Self::find_handler(handlers, method) {
                 params.insert(name.clone(), parts.join("/"));
                 return Some(idx);
             }
-        }
 
         None
     }
@@ -507,13 +504,12 @@ impl OrbRouter {
         }
 
         // 1. Check static mounts first for GET/HEAD
-        if method == "GET" || method == "HEAD" {
-            if let Some(static_resp) =
+        if (method == "GET" || method == "HEAD")
+            && let Some(static_resp) =
                 self.try_serve_static(lua, &req, &method, &raw_path, &decoded_path)?
             {
                 return Ok(static_resp);
             }
-        }
 
         // 2. Build enriched ctx table
         let ctx_tbl = build_request_ctx(lua, &req, &method, &raw_path, &decoded_path)?;
@@ -595,13 +591,12 @@ impl OrbRouter {
         }
 
         // 1. Check static mounts first for GET/HEAD
-        if method == "GET" || method == "HEAD" {
-            if let Some(static_resp) =
+        if (method == "GET" || method == "HEAD")
+            && let Some(static_resp) =
                 self.try_serve_static(lua, &req, &method, &raw_path, &decoded_path)?
             {
                 return Ok(static_resp);
             }
-        }
 
         // 2. Build enriched ctx table
         let ctx_tbl = build_request_ctx(lua, &req, &method, &raw_path, &decoded_path)?;
@@ -1077,11 +1072,10 @@ impl OrbRouter {
             crate::runtime::cache::get_or_compile_template_file(&ctx, tpl_key)?;
         let mut html =
             render_compiled_template(lua, &compiled, Some(data_tbl), &chunk_name, Some(&ctx))?;
-        if let Some(css_key) = style_key {
-            if let Ok(css) = read_module_code(&ctx, css_key) {
+        if let Some(css_key) = style_key
+            && let Ok(css) = read_module_code(&ctx, css_key) {
                 html = format!("<style>{css}</style>{html}");
             }
-        }
         Ok(html)
     }
 
@@ -1120,11 +1114,9 @@ impl OrbRouter {
                             if let Ok(load_fn) = tbl
                                 .get::<Function>("load")
                                 .or_else(|_| tbl.get::<Function>("loader"))
-                            {
-                                if let Value::Table(t) = load_fn.call::<Value>(ctx_tbl.clone())? {
+                                && let Value::Table(t) = load_fn.call::<Value>(ctx_tbl.clone())? {
                                     merge_table(&data_tbl, &t)?;
                                 }
-                            }
                         }
                         _ => {}
                     }
@@ -1190,11 +1182,10 @@ impl OrbRouter {
                     hdrs.set("Set-Cookie", cookies_arr)?;
                 } else {
                     let wrapped = build_text_response(lua, "", 200, "text/plain; charset=utf-8")?;
-                    if let Value::Table(ref resp_tbl) = wrapped {
-                        if let Ok(hdrs) = resp_tbl.get::<Table>("headers") {
+                    if let Value::Table(ref resp_tbl) = wrapped
+                        && let Ok(hdrs) = resp_tbl.get::<Table>("headers") {
                             hdrs.set("Set-Cookie", pending)?;
                         }
-                    }
                     resp = wrapped;
                 }
             }
@@ -1239,15 +1230,14 @@ impl OrbRouter {
                 {
                     return build_html_response(lua, Value::String(lua.create_string(&html)?), 404);
                 }
-            } else if let Some(ref file_key) = nf.script_key {
-                if let Ok(Value::Function(func)) = self.load_module(lua, file_key) {
+            } else if let Some(ref file_key) = nf.script_key
+                && let Ok(Value::Function(func)) = self.load_module(lua, file_key) {
                     let res = func.call::<Value>(ctx_tbl.clone())?;
                     if is_vnode(&res) {
                         return build_html_response(lua, res, 404);
                     }
                     return Ok(res);
                 }
-            }
         }
 
         let path = ctx_tbl
@@ -1317,8 +1307,8 @@ impl OrbRouter {
                 ) {
                     return build_html_response(lua, Value::String(lua.create_string(&html)?), 500);
                 }
-            } else if let Some(ref file_key) = err_route.script_key {
-                if let Ok(Value::Function(func)) = self.load_module(lua, file_key) {
+            } else if let Some(ref file_key) = err_route.script_key
+                && let Ok(Value::Function(func)) = self.load_module(lua, file_key) {
                     let props = lua.create_table()?;
                     props.set("error", public_err)?;
                     props.set("ctx", ctx_tbl.clone())?;
@@ -1329,7 +1319,6 @@ impl OrbRouter {
                         return Ok(res);
                     }
                 }
-            }
         }
 
         if is_prod {
@@ -1553,8 +1542,8 @@ th {{ color:#94a3b8; font-weight:600; }}
                 (Ok(f), Ok(r)) => f.starts_with(r),
                 _ => false,
             };
-            if inside_root && full_path.is_file() {
-                if let Ok(bytes) = std::fs::read(&full_path) {
+            if inside_root && full_path.is_file()
+                && let Ok(bytes) = std::fs::read(&full_path) {
                     let mtime = std::fs::metadata(&full_path)
                         .ok()
                         .and_then(|m| m.modified().ok());
@@ -1572,7 +1561,6 @@ th {{ color:#94a3b8; font-weight:600; }}
                         method == "HEAD",
                     )?));
                 }
-            }
         }
 
         Ok(None)
@@ -1603,7 +1591,7 @@ th {{ color:#94a3b8; font-weight:600; }}
 
         let val: Value = lua
             .load(&prepared)
-            .set_name(&format!("@{module_key}"))
+            .set_name(format!("@{module_key}"))
             .eval()?;
 
         let reg_key = lua.create_registry_value(val.clone())?;
@@ -2583,11 +2571,10 @@ fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
                     .unwrap_or_else(|| "Lax".to_string());
                 parts.push(format!("SameSite={same_site}"));
 
-                if let Some(ref o) = opts {
-                    if let Ok(max_age) = o.get::<i64>("max_age") {
+                if let Some(ref o) = opts
+                    && let Ok(max_age) = o.get::<i64>("max_age") {
                         parts.push(format!("Max-Age={max_age}"));
                     }
-                }
 
                 // `Secure` by default (except on loopback). A session cookie
                 // sent in cleartext is trivially intercepted.
@@ -2697,7 +2684,7 @@ fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
                 Ok(v) => Ok(MultiValue::from_vec(vec![lua.to_value(&v)?, Value::Nil])),
                 Err(e) => Ok(MultiValue::from_vec(vec![
                     Value::Nil,
-                    Value::String(lua.create_string(&e.to_string())?),
+                    Value::String(lua.create_string(e.to_string())?),
                 ])),
             }
         })?,
@@ -3336,8 +3323,8 @@ fn build_cached_static_response(
     if_none_match: Option<&str>,
     is_head: bool,
 ) -> LuaResult<Value> {
-    if let Some(inm) = if_none_match {
-        if crate::runtime::cache::etag_matches(inm, etag) {
+    if let Some(inm) = if_none_match
+        && crate::runtime::cache::etag_matches(inm, etag) {
             let resp = lua.create_table()?;
             resp.set("__orb_response", true)?;
             resp.set("status", 304u16)?;
@@ -3348,7 +3335,6 @@ fn build_cached_static_response(
             resp.set("body", "")?;
             return Ok(Value::Table(resp));
         }
-    }
 
     let resp = lua.create_table()?;
     resp.set("__orb_response", true)?;
@@ -3543,11 +3529,10 @@ fn collect_route_files(ctx: &RuntimeContext, norm_dir: &str) -> LuaResult<Vec<(S
     if let Some(ref embedded) = ctx.embedded_files {
         let dir_prefix = format!("{norm_dir}/");
         for key in embedded.keys() {
-            if let Some(rel) = key.strip_prefix(&dir_prefix) {
-                if is_route_file(rel) {
+            if let Some(rel) = key.strip_prefix(&dir_prefix)
+                && is_route_file(rel) {
                     results.push((rel.to_string(), key.clone()));
                 }
-            }
         }
         if !results.is_empty() {
             results.sort_by(|a, b| a.0.cmp(&b.0));
@@ -3580,25 +3565,23 @@ fn walk_route_dir(
         let path: PathBuf = entry.path();
         if path.is_dir() {
             walk_route_dir(root, &path, norm_dir, out)?;
-        } else if path.is_file() {
-            if let Ok(rel) = path.strip_prefix(root) {
+        } else if path.is_file()
+            && let Ok(rel) = path.strip_prefix(root) {
                 let rel_str = rel.to_string_lossy().replace('\\', "/");
                 if is_route_file(&rel_str) {
                     let module_key = format!("{norm_dir}/{rel_str}");
                     out.push((rel_str, module_key));
                 }
             }
-        }
     }
     Ok(())
 }
 
 fn read_module_code(ctx: &RuntimeContext, module_key: &str) -> LuaResult<String> {
-    if let Some(ref embedded) = ctx.embedded_files {
-        if let Some(bytes) = embedded.get(module_key) {
+    if let Some(ref embedded) = ctx.embedded_files
+        && let Some(bytes) = embedded.get(module_key) {
             return Ok(String::from_utf8_lossy(bytes).to_string());
         }
-    }
     let full = ctx.project_dir.join(module_key);
     std::fs::read_to_string(&full)
         .map_err(|e| mlua::Error::RuntimeError(format!("failed to read route '{module_key}': {e}")))

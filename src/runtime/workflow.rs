@@ -29,13 +29,11 @@ struct WorkflowStore {
 
 impl WorkflowStore {
     fn open(path: &str) -> Result<Self, String> {
-        if path != ":memory:" {
-            if let Some(parent) = Path::new(path).parent() {
-                if !parent.as_os_str().is_empty() {
+        if path != ":memory:"
+            && let Some(parent) = Path::new(path).parent()
+                && !parent.as_os_str().is_empty() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-            }
-        }
         let conn =
             Connection::open(path).map_err(|e| format!("ob:workflow open('{path}'): {e}"))?;
         conn.execute_batch(
@@ -233,8 +231,8 @@ impl UserData for WorkflowRunHandle {
                 if saved == "\"done\"" {
                     return Ok(true);
                 }
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&saved) {
-                    if let Some(wake_at) = v.get("wake_at").and_then(|x| x.as_i64()) {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&saved)
+                    && let Some(wake_at) = v.get("wake_at").and_then(|x| x.as_i64()) {
                         if now >= wake_at {
                             this.store
                                 .save_step(&this.run_id, &step_key, "\"done\"")
@@ -255,7 +253,6 @@ impl UserData for WorkflowRunHandle {
                             "{SUSPEND_MARKER}:sleeping"
                         )));
                     }
-                }
             }
 
             if secs == 0 {
@@ -325,8 +322,8 @@ impl UserData for WorkflowRunHandle {
                     None
                 };
 
-                if let Some(dl) = deadline {
-                    if now >= dl {
+                if let Some(dl) = deadline
+                    && now >= dl {
                         let default_nil = opts
                             .as_ref()
                             .and_then(|o| o.get::<bool>("default_nil").ok())
@@ -338,7 +335,6 @@ impl UserData for WorkflowRunHandle {
                             "workflow wait('{event}') timed out"
                         )));
                     }
-                }
 
                 this.store
                     .set_workflow_state(&this.run_id, "waiting", deadline, Some(&event), None, None)
@@ -411,11 +407,10 @@ fn execute_run(lua: &Lua, store: &Arc<WorkflowStore>, run_id: &str) -> LuaResult
 }
 
 fn default_workflow_db(ctx: &RuntimeContext) -> String {
-    if let Ok(p) = std::env::var("ORBITA_DB") {
-        if !p.is_empty() {
+    if let Ok(p) = std::env::var("ORBITA_DB")
+        && !p.is_empty() {
             return p;
         }
-    }
     let candidate = ctx.project_dir.join("storage/app.db");
     if ctx.permissions.check_write(&candidate).is_ok() {
         candidate.to_string_lossy().to_string()
@@ -649,11 +644,10 @@ pub fn build_workflow_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table>
                 if let Some(ev) = row.3 {
                     out.set("waiting_event", ev)?;
                 }
-                if let Some(o) = row.4 {
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&o) {
+                if let Some(o) = row.4
+                    && let Ok(v) = serde_json::from_str::<serde_json::Value>(&o) {
                         out.set("output", lua.to_value(&v)?)?;
                     }
-                }
                 if let Some(err) = row.5 {
                     out.set("error", err)?;
                 }

@@ -180,7 +180,7 @@ fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
 
         let result: Value = lua
             .load(&prepared)
-            .set_name(&format!("@{module_name}"))
+            .set_name(format!("@{module_name}"))
             .eval()?;
 
         let cached_val = match result {

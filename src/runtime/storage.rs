@@ -267,8 +267,8 @@ impl UserData for StorageDisk {
                     .unwrap_or_else(|| "application/octet-stream".into());
 
                 // Fake mode override
-                if let Ok(mut guard) = fake_storage_store().lock() {
-                    if let Some(disks) = guard.as_mut() {
+                if let Ok(mut guard) = fake_storage_store().lock()
+                    && let Some(disks) = guard.as_mut() {
                         disks.entry(this.name.clone()).or_default().insert(
                             key,
                             MemoryObject {
@@ -278,7 +278,6 @@ impl UserData for StorageDisk {
                         );
                         return Ok(true);
                     }
-                }
 
                 match &this.config {
                     DiskConfig::Memory => {
@@ -355,14 +354,13 @@ impl UserData for StorageDisk {
 
         // disk:get(key) -> string | nil
         methods.add_async_method("get", |lua, this, key: String| async move {
-            if let Ok(guard) = fake_storage_store().lock() {
-                if let Some(disks) = guard.as_ref() {
+            if let Ok(guard) = fake_storage_store().lock()
+                && let Some(disks) = guard.as_ref() {
                     return match disks.get(&this.name).and_then(|d| d.get(&key)) {
                         Some(obj) => Ok(Value::String(lua.create_string(&obj.bytes)?)),
                         None => Ok(Value::Nil),
                     };
                 }
-            }
 
             match &this.config {
                 DiskConfig::Memory => Ok(Value::Nil),
@@ -429,11 +427,10 @@ impl UserData for StorageDisk {
 
         // disk:exists(key) -> bool
         methods.add_async_method("exists", |_, this, key: String| async move {
-            if let Ok(guard) = fake_storage_store().lock() {
-                if let Some(disks) = guard.as_ref() {
+            if let Ok(guard) = fake_storage_store().lock()
+                && let Some(disks) = guard.as_ref() {
                     return Ok(disks.get(&this.name).is_some_and(|d| d.contains_key(&key)));
                 }
-            }
             match &this.config {
                 DiskConfig::Memory => Ok(false),
                 DiskConfig::Local { root } => {
@@ -480,15 +477,14 @@ impl UserData for StorageDisk {
 
         // disk:delete(key) -> bool
         methods.add_async_method("delete", |_, this, key: String| async move {
-            if let Ok(mut guard) = fake_storage_store().lock() {
-                if let Some(disks) = guard.as_mut() {
+            if let Ok(mut guard) = fake_storage_store().lock()
+                && let Some(disks) = guard.as_mut() {
                     let removed = disks
                         .get_mut(&this.name)
                         .and_then(|d| d.remove(&key))
                         .is_some();
                     return Ok(removed);
                 }
-            }
             match &this.config {
                 DiskConfig::Memory => Ok(false),
                 DiskConfig::Local { root } => {
@@ -543,8 +539,8 @@ impl UserData for StorageDisk {
         methods.add_async_method("list", |lua, this, prefix: Option<String>| async move {
             let pfx = prefix.unwrap_or_default();
             let out = lua.create_table()?;
-            if let Ok(guard) = fake_storage_store().lock() {
-                if let Some(disks) = guard.as_ref() {
+            if let Ok(guard) = fake_storage_store().lock()
+                && let Some(disks) = guard.as_ref() {
                     if let Some(d) = disks.get(&this.name) {
                         let mut keys: Vec<&String> =
                             d.keys().filter(|k| k.starts_with(&pfx)).collect();
@@ -555,7 +551,6 @@ impl UserData for StorageDisk {
                     }
                     return Ok(out);
                 }
-            }
             if let DiskConfig::Local { root } = &this.config {
                 let target = if pfx.is_empty() {
                     root.clone()
@@ -637,14 +632,13 @@ fn load_default_disks(ctx: &RuntimeContext) -> (String, HashMap<String, DiskConf
 
     // 1. Ler config.toml se existir
     let cfg_path = ctx.project_dir.join("config.toml");
-    if let Ok(raw) = std::fs::read_to_string(&cfg_path) {
-        if let Ok(val) = toml::from_str::<toml::Value>(&raw) {
-            if let Some(st) = val.get("storage").and_then(|v| v.as_table()) {
-                if let Some(d) = st.get("default").and_then(|v| v.as_str()) {
-                    if std::env::var("FILESYSTEM_DISK").is_err() {
+    if let Ok(raw) = std::fs::read_to_string(&cfg_path)
+        && let Ok(val) = toml::from_str::<toml::Value>(&raw)
+            && let Some(st) = val.get("storage").and_then(|v| v.as_table()) {
+                if let Some(d) = st.get("default").and_then(|v| v.as_str())
+                    && std::env::var("FILESYSTEM_DISK").is_err() {
                         default_disk = d.to_string();
                     }
-                }
                 if let Some(dmap) = st.get("disks").and_then(|v| v.as_table()) {
                     for (name, cfg) in dmap {
                         let Some(tbl) = cfg.as_table() else { continue };
@@ -700,8 +694,6 @@ fn load_default_disks(ctx: &RuntimeContext) -> (String, HashMap<String, DiskConf
                     }
                 }
             }
-        }
-    }
 
     // 2. Defaults & env overrides
     let local_root = std::env::var("STORAGE_ROOT")
@@ -711,8 +703,8 @@ fn load_default_disks(ctx: &RuntimeContext) -> (String, HashMap<String, DiskConf
         .entry("local".into())
         .or_insert(DiskConfig::Local { root: local_root });
 
-    if let Ok(bucket) = std::env::var("S3_BUCKET") {
-        if !bucket.is_empty() {
+    if let Ok(bucket) = std::env::var("S3_BUCKET")
+        && !bucket.is_empty() {
             disks.insert(
                 "s3".into(),
                 DiskConfig::S3 {
@@ -727,7 +719,6 @@ fn load_default_disks(ctx: &RuntimeContext) -> (String, HashMap<String, DiskConf
                 },
             );
         }
-    }
 
     (default_disk, disks)
 }

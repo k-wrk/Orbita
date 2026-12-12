@@ -15,13 +15,11 @@ struct FeatureStore {
 
 impl FeatureStore {
     fn open(path: &str) -> Result<Self, String> {
-        if path != ":memory:" {
-            if let Some(parent) = Path::new(path).parent() {
-                if !parent.as_os_str().is_empty() {
+        if path != ":memory:"
+            && let Some(parent) = Path::new(path).parent()
+                && !parent.as_os_str().is_empty() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-            }
-        }
         let conn = Connection::open(path).map_err(|e| format!("ob:feature open('{path}'): {e}"))?;
         conn.execute_batch(
             r#"
@@ -127,11 +125,10 @@ fn scope_key_from_value(val: &Value) -> String {
         Value::Integer(n) => n.to_string(),
         Value::Number(n) => n.to_string(),
         Value::Table(tbl) => {
-            if let Ok(id) = tbl.get::<Value>("id") {
-                if !matches!(id, Value::Nil) {
+            if let Ok(id) = tbl.get::<Value>("id")
+                && !matches!(id, Value::Nil) {
                     return scope_key_from_value(&id);
                 }
-            }
             "global".into()
         }
         _ => "global".into(),
@@ -150,11 +147,10 @@ pub fn rollout_bucket(name: &str, subject: &str) -> u8 {
 }
 
 fn default_feature_db(ctx: &RuntimeContext) -> String {
-    if let Ok(p) = std::env::var("ORBITA_DB") {
-        if !p.is_empty() {
+    if let Ok(p) = std::env::var("ORBITA_DB")
+        && !p.is_empty() {
             return p;
         }
-    }
     let candidate = ctx.project_dir.join("storage/app.db");
     if ctx.permissions.check_write(&candidate).is_ok() {
         candidate.to_string_lossy().to_string()
@@ -219,14 +215,13 @@ pub fn build_feature_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> 
                 let scope_val = scope.unwrap_or(Value::Nil);
                 let sk = scope_key_from_value(&scope_val);
 
-                if sk != "global" {
-                    if let Some(v) = s
+                if sk != "global"
+                    && let Some(v) = s
                         .get_override(&name, &sk)
                         .map_err(mlua::Error::RuntimeError)?
                     {
                         return Ok(v);
                     }
-                }
                 if let Some(v) = s
                     .get_override(&name, "global")
                     .map_err(mlua::Error::RuntimeError)?

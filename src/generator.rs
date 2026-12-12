@@ -1173,6 +1173,25 @@ fn write_if_missing(path: &Path, content: &str, created: &mut Vec<PathBuf>) -> R
     Ok(())
 }
 
+/// Production checklist emitted by every scaffold (`ob init`).
+const DEPLOY_CHECKLIST: &str = "# Production checklist
+
+Before you deploy, confirm each item:
+
+- [ ] `APP_ENV=production` is set (otherwise stack traces and `/__orbita/debug` stay on).
+- [ ] `APP_SECRET` is a strong random value (`openssl rand -hex 32`), set through the
+      environment, never committed. Rotating it invalidates sessions and signed URLs.
+- [ ] TLS terminates in front of the app (reverse proxy or platform). Cookies are `Secure`.
+- [ ] `router.security_headers()` is registered (web scaffold: already on).
+- [ ] `router.csrf()` is on for browser apps; only `Authorization: Bearer` APIs are exempt.
+- [ ] `router.cors({ origins = { ... } })` lists exact origins, not `*`, when credentials are used.
+- [ ] `router.rate_limit(...)` is on; set `trust_proxy = true` ONLY behind a proxy you control.
+- [ ] Database URLs use `sslmode=verify-full` (PostgreSQL) or `tls=true` (MongoDB).
+- [ ] The `[permissions]` allowlist in `ob.toml` is as narrow as possible (no blanket `--allow-net`).
+- [ ] `.env`, `config.local.toml` and `storage/.app_secret` are not in version control.
+- [ ] Dependencies are up to date (`cargo audit` on the runtime you deploy).
+";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1229,22 +1248,3 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
     }
 }
-
-/// Production checklist emitted by every scaffold (`ob init`).
-const DEPLOY_CHECKLIST: &str = "# Production checklist
-
-Before you deploy, confirm each item:
-
-- [ ] `APP_ENV=production` is set (otherwise stack traces and `/__orbita/debug` stay on).
-- [ ] `APP_SECRET` is a strong random value (`openssl rand -hex 32`), set through the
-      environment, never committed. Rotating it invalidates sessions and signed URLs.
-- [ ] TLS terminates in front of the app (reverse proxy or platform). Cookies are `Secure`.
-- [ ] `router.security_headers()` is registered (web scaffold: already on).
-- [ ] `router.csrf()` is on for browser apps; only `Authorization: Bearer` APIs are exempt.
-- [ ] `router.cors({ origins = { ... } })` lists exact origins, not `*`, when credentials are used.
-- [ ] `router.rate_limit(...)` is on; set `trust_proxy = true` ONLY behind a proxy you control.
-- [ ] Database URLs use `sslmode=verify-full` (PostgreSQL) or `tls=true` (MongoDB).
-- [ ] The `[permissions]` allowlist in `ob.toml` is as narrow as possible (no blanket `--allow-net`).
-- [ ] `.env`, `config.local.toml` and `storage/.app_secret` are not in version control.
-- [ ] Dependencies are up to date (`cargo audit` on the runtime you deploy).
-";

@@ -53,11 +53,10 @@ pub fn get_or_compile_template_file(
     // 1. Embedded bundle (immutable for process lifetime)
     if let Some(ref embedded) = ctx.embedded_files {
         let cache_key = format!("embed:{norm}");
-        if let Ok(guard) = template_cache().read() {
-            if let Some(entry) = guard.get(&cache_key) {
+        if let Ok(guard) = template_cache().read()
+            && let Some(entry) = guard.get(&cache_key) {
                 return Ok((entry.compiled.clone(), chunk_name));
             }
-        }
 
         let candidates = [
             norm.clone(),
@@ -91,13 +90,11 @@ pub fn get_or_compile_template_file(
 
     // 2. Filesystem — in production mode (!is_watch), check cache BEFORE any disk stat() syscall!
     let prod_key = format!("fs:{}:{norm}", ctx.project_dir.to_string_lossy());
-    if !is_watch {
-        if let Ok(guard) = template_cache().read() {
-            if let Some(entry) = guard.get(&prod_key) {
+    if !is_watch
+        && let Ok(guard) = template_cache().read()
+            && let Some(entry) = guard.get(&prod_key) {
                 return Ok((entry.compiled.clone(), chunk_name));
             }
-        }
-    }
 
     let p1 = ctx.project_dir.join(&norm);
     let p2 = ctx.project_dir.join("src").join(&norm);
@@ -116,15 +113,12 @@ pub fn get_or_compile_template_file(
         None
     };
 
-    if is_watch {
-        if let Ok(guard) = template_cache().read() {
-            if let Some(entry) = guard.get(&cache_key) {
-                if current_mtime.is_some() && entry.mtime == current_mtime {
+    if is_watch
+        && let Ok(guard) = template_cache().read()
+            && let Some(entry) = guard.get(&cache_key)
+                && current_mtime.is_some() && entry.mtime == current_mtime {
                     return Ok((entry.compiled.clone(), chunk_name));
                 }
-            }
-        }
-    }
 
     let tpl_src = std::fs::read_to_string(&target)
         .map_err(|e| mlua::Error::RuntimeError(format!("template '{rel_path}': {e}")))?;
@@ -149,11 +143,10 @@ pub fn get_or_compile_inline_template(template_src: &str, chunk_name: &str) -> L
     let hash = short_sha256(template_src.as_bytes(), 16);
     let cache_key = format!("inline:{hash}");
 
-    if let Ok(guard) = template_cache().read() {
-        if let Some(entry) = guard.get(&cache_key) {
+    if let Ok(guard) = template_cache().read()
+        && let Some(entry) = guard.get(&cache_key) {
             return Ok(entry.compiled.clone());
         }
-    }
 
     let compiled = crate::template::compile_template(template_src)
         .map_err(|e| mlua::Error::RuntimeError(format!("template '{chunk_name}': {e}")))?;
@@ -205,14 +198,13 @@ pub fn register_static_mount(prefix: &str, dir: &str) {
         .trim_start_matches("./")
         .trim_end_matches('/')
         .replace('\\', "/");
-    if let Ok(mut mounts) = static_mounts().lock() {
-        if !mounts
+    if let Ok(mut mounts) = static_mounts().lock()
+        && !mounts
             .iter()
             .any(|(p, d)| p == &norm_prefix && d == &norm_dir)
         {
             mounts.push((norm_prefix, norm_dir));
         }
-    }
 }
 
 pub fn short_sha256(bytes: &[u8], hex_len: usize) -> String {
@@ -230,13 +222,11 @@ pub fn cached_asset_etag(
 ) -> (String, String) {
     let is_watch = crate::watch::watch_boot_id() > 0;
 
-    if let Ok(guard) = asset_meta_cache().lock() {
-        if let Some(meta) = guard.get(cache_key) {
-            if !is_watch || (mtime.is_some() && meta.mtime == mtime) {
+    if let Ok(guard) = asset_meta_cache().lock()
+        && let Some(meta) = guard.get(cache_key)
+            && (!is_watch || (mtime.is_some() && meta.mtime == mtime)) {
                 return (meta.etag.clone(), meta.hash8.clone());
             }
-        }
-    }
 
     let hash16 = short_sha256(bytes, 16);
     let hash8 = hash16[..8].to_string();
@@ -349,13 +339,11 @@ pub fn resolve_asset_url(ctx: &RuntimeContext, input: &str) -> String {
             .ok()
             .and_then(|m| m.modified().ok());
 
-        if let Ok(guard) = asset_meta_cache().lock() {
-            if let Some(meta) = guard.get(&cache_key) {
-                if !is_watch || (mtime.is_some() && meta.mtime == mtime) {
+        if let Ok(guard) = asset_meta_cache().lock()
+            && let Some(meta) = guard.get(&cache_key)
+                && (!is_watch || (mtime.is_some() && meta.mtime == mtime)) {
                     return format!("{base_url}?v={}", meta.hash8);
                 }
-            }
-        }
 
         if let Ok(bytes) = std::fs::read(&full_path) {
             let (_, hash8) = cached_asset_etag(&cache_key, mtime, &bytes);
@@ -409,12 +397,11 @@ impl CacheStore {
 
     fn get_shared(&self, key: &str) -> Option<Arc<serde_json::Value>> {
         if let Some(entry) = self.entries.get(key) {
-            if let Some(exp) = entry.expires_at {
-                if exp <= Instant::now() {
+            if let Some(exp) = entry.expires_at
+                && exp <= Instant::now() {
                     self.misses.fetch_add(1, Ordering::Relaxed);
                     return None;
                 }
-            }
             self.hits.fetch_add(1, Ordering::Relaxed);
             return Some(Arc::clone(&entry.value));
         }
@@ -422,35 +409,35 @@ impl CacheStore {
         None
     }
 
+    #[cfg(test)]
+    fn has(&self, key: &str) -> bool {
+        if let Some(entry) = self.entries.get(key) {
+            if let Some(exp) = entry.expires_at
+                && exp <= Instant::now()
+            {
+                return false;
+            }
+            return true;
+        }
+        false
+    }
+
     #[allow(dead_code)]
     fn get(&mut self, key: &str) -> Option<serde_json::Value> {
         let now = Instant::now();
         if let Some(entry) = self.entries.get_mut(key) {
-            if let Some(exp) = entry.expires_at {
-                if exp <= now {
+            if let Some(exp) = entry.expires_at
+                && exp <= now {
                     self.entries.remove(key);
                     self.misses.fetch_add(1, Ordering::Relaxed);
                     return None;
                 }
-            }
             entry.last_accessed = now;
             self.hits.fetch_add(1, Ordering::Relaxed);
             return Some((*entry.value).clone());
         }
         self.misses.fetch_add(1, Ordering::Relaxed);
         None
-    }
-
-    fn has(&self, key: &str) -> bool {
-        if let Some(entry) = self.entries.get(key) {
-            if let Some(exp) = entry.expires_at {
-                if exp <= Instant::now() {
-                    return false;
-                }
-            }
-            return true;
-        }
-        false
     }
 
     fn set(&mut self, key: String, value: serde_json::Value, ttl_secs: Option<f64>) {

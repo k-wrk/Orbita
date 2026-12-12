@@ -126,15 +126,12 @@ fn classify_head(head: &str) -> (String, String) {
 
 fn extract_inline_location(s: &str) -> Option<(String, usize, String)> {
     // Pattern 1: `[string "path/to/file.tyl"]:12: message`
-    if let Some(rest) = s.strip_prefix("[string \"") {
-        if let Some((file, after)) = rest.split_once("\"]:") {
-            if let Some((line_str, msg)) = after.split_once(':') {
-                if let Ok(line) = line_str.trim().parse::<usize>() {
+    if let Some(rest) = s.strip_prefix("[string \"")
+        && let Some((file, after)) = rest.split_once("\"]:")
+            && let Some((line_str, msg)) = after.split_once(':')
+                && let Ok(line) = line_str.trim().parse::<usize>() {
                     return Some((normalize_file_name(file), line, msg.trim().to_string()));
                 }
-            }
-        }
-    }
 
     // Pattern 2: `path/to/file.tyl:12: message`
     let bytes = s.as_bytes();
@@ -151,11 +148,10 @@ fn extract_inline_location(s: &str) -> Option<(String, usize, String)> {
                 || before.ends_with(".html")
             {
                 let after = &s[idx + 1..];
-                if let Some((line_str, msg)) = after.split_once(':') {
-                    if let Ok(line) = line_str.trim().parse::<usize>() {
+                if let Some((line_str, msg)) = after.split_once(':')
+                    && let Ok(line) = line_str.trim().parse::<usize>() {
                         return Some((normalize_file_name(before), line, msg.trim().to_string()));
                     }
-                }
             }
         }
     }
@@ -174,8 +170,8 @@ fn parse_trace_line(line: &str) -> Option<StackFrame> {
     }
 
     // `[string "name"]:line: in ...`
-    if let Some(rest) = line.strip_prefix("[string \"") {
-        if let Some((name, after)) = rest.split_once("\"]:") {
+    if let Some(rest) = line.strip_prefix("[string \"")
+        && let Some((name, after)) = rest.split_once("\"]:") {
             let (line_num, func) = split_line_and_func(after);
             let is_internal = name.starts_with("__mlua") || name.starts_with("__orb");
             return Some(StackFrame {
@@ -185,7 +181,6 @@ fn parse_trace_line(line: &str) -> Option<StackFrame> {
                 is_app: !is_internal,
             });
         }
-    }
 
     // `path/to/file.tyl:12: in function 'load'`
     if let Some((file, after)) = split_file_prefix(line) {
@@ -243,13 +238,11 @@ fn read_source_lines(
     }
 
     // 1. Try embedded files
-    if let Some(map) = embedded {
-        if let Some(bytes) = map.get(&clean) {
-            if let Ok(text) = std::str::from_utf8(bytes) {
+    if let Some(map) = embedded
+        && let Some(bytes) = map.get(&clean)
+            && let Ok(text) = std::str::from_utf8(bytes) {
                 return Some((clean, text.lines().map(|l| l.to_string()).collect()));
             }
-        }
-    }
 
     // 2. Try disk path (relative to project_dir or absolute)
     let path = PathBuf::from(&clean);
@@ -311,8 +304,8 @@ pub fn format_terminal_error(
             "{pad}\x1b[1;34m-->\x1b[0m {display_file}:{line_no}\n"
         ));
 
-        if let Some((_, ref lines)) = source {
-            if line_no >= 1 && line_no <= lines.len() {
+        if let Some((_, ref lines)) = source
+            && line_no >= 1 && line_no <= lines.len() {
                 let start = line_no.saturating_sub(3).max(1);
                 let end = (line_no + 2).min(lines.len());
 
@@ -344,13 +337,12 @@ pub fn format_terminal_error(
                 }
                 out.push_str(&format!("{pad} \x1b[1;34m|\x1b[0m\n"));
             }
-        }
     }
 
     // Concise stack trace (app frames first, dim internal frames)
     let app_frames: Vec<&StackFrame> = parsed.frames.iter().filter(|f| f.is_app).collect();
     if !app_frames.is_empty() {
-        out.push_str(&format!("  \x1b[1;33mstack trace:\x1b[0m\n"));
+        out.push_str("  \x1b[1;33mstack trace:\x1b[0m\n");
         for (i, frame) in app_frames.iter().take(8).enumerate() {
             let display_file = Path::new(&frame.file)
                 .strip_prefix(project_dir)
@@ -410,8 +402,8 @@ pub fn render_dev_error_html(
         })
         .collect();
 
-    if frames_to_show.is_empty() {
-        if let Some(ref f) = parsed.primary_file {
+    if frames_to_show.is_empty()
+        && let Some(ref f) = parsed.primary_file {
             let display_file = Path::new(f)
                 .strip_prefix(project_dir)
                 .ok()
@@ -425,7 +417,6 @@ pub fn render_dev_error_html(
                 true,
             ));
         }
-    }
 
     let first_active_idx = frames_to_show
         .iter()

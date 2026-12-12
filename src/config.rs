@@ -368,6 +368,7 @@ pub fn interpolate_env_placeholders_with(input: &str, dotenv: &HashMap<String, S
     out
 }
 
+#[cfg(test)]
 pub fn interpolate_env_placeholders(input: &str) -> String {
     interpolate_env_placeholders_with(input, &HashMap::new())
 }

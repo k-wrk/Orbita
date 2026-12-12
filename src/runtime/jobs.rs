@@ -86,8 +86,8 @@ impl UserData for JobQueue {
                 let payload_json = serde_json::to_string(&payload)
                     .map_err(|e| mlua::Error::RuntimeError(format!("ob:queue payload json: {e}")))?;
 
-                if let Ok(mut fake_guard) = fake_queue_store().lock() {
-                    if let Some(records) = fake_guard.as_mut() {
+                if let Ok(mut fake_guard) = fake_queue_store().lock()
+                    && let Some(records) = fake_guard.as_mut() {
                         let id = (records.len() as i64) + 1;
                         let parsed = serde_json::from_str(&payload_json).unwrap_or(serde_json::Value::Null);
                         records.push(FakeJobRecord {
@@ -98,7 +98,6 @@ impl UserData for JobQueue {
                         });
                         return Ok(id);
                     }
-                }
 
                 let now = now_secs();
                 let run_at = now + delay;
@@ -153,10 +152,8 @@ impl UserData for JobQueue {
                         })
                         .map_err(|e| mlua::Error::RuntimeError(format!("ob:queue poll: {e}")))?;
                     let mut out = Vec::new();
-                    for r in rows {
-                        if let Ok(item) = r {
-                            out.push(item);
-                        }
+                    for item in rows.flatten() {
+                        out.push(item);
                     }
                     for (id, _, _, _, _) in &out {
                         let _ = guard.execute(
@@ -304,11 +301,10 @@ pub fn build_queue_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
             if let Some(records) = g.as_ref() {
                 let mut idx = 1usize;
                 for rec in records {
-                    if let Some(ref filter) = job_type_filter {
-                        if &rec.job_type != filter {
+                    if let Some(ref filter) = job_type_filter
+                        && &rec.job_type != filter {
                             continue;
                         }
-                    }
                     let row = lua.create_table()?;
                     row.set("id", rec.id)?;
                     row.set("queue", rec.queue.as_str())?;

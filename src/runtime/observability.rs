@@ -69,13 +69,11 @@ fn emit_log(
             }
             obj.insert("context".into(), serde_json::Value::Object(ctx_obj));
         }
-        if let Some(f) = fields {
-            if !matches!(f, Value::Nil) {
-                if let Ok(v) = serde_json::to_value(&f) {
+        if let Some(f) = fields
+            && !matches!(f, Value::Nil)
+                && let Ok(v) = serde_json::to_value(&f) {
                     obj.insert("fields".into(), v);
                 }
-            }
-        }
         let line = serde_json::Value::Object(obj).to_string();
         if level_num >= LEVEL_ERROR {
             eprintln!("{line}");

@@ -737,13 +737,12 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                         let ip = remote_ip.clone();
                         async move {
                             served_req.fetch_add(1, Ordering::Relaxed);
-                            if let Some(ws_fn) = ws_req {
-                                if hyper_tungstenite::is_upgrade_request(&req) {
+                            if let Some(ws_fn) = ws_req
+                                && hyper_tungstenite::is_upgrade_request(&req) {
                                     return Ok::<_, std::convert::Infallible>(
                                         handle_ws_upgrade(lua_req, req, ws_fn, ip),
                                     );
                                 }
-                            }
                             Ok::<_, std::convert::Infallible>(
                                 handle_hyper_request(
                                     lua_req,
@@ -835,7 +834,7 @@ impl UserData for WsSocket {
         methods.add_async_method("send", |_, this, msg: String| async move {
             let mut guard = this.stream.lock().await;
             guard
-                .send(hyper_tungstenite::tungstenite::Message::Text(msg.into()))
+                .send(hyper_tungstenite::tungstenite::Message::Text(msg))
                 .await
                 .map_err(|e| mlua::Error::RuntimeError(format!("ws.send: {e}")))?;
             Ok(true)
@@ -880,21 +879,19 @@ fn handle_ws_upgrade(
     match hyper_tungstenite::upgrade(req, None) {
         Ok((resp, websocket)) => {
             tokio::spawn(async move {
-                if let Ok(ws_stream) = websocket.await {
-                    if let Ok(req_tbl) = lua.create_table_with_capacity(0, 3) {
+                if let Ok(ws_stream) = websocket.await
+                    && let Ok(req_tbl) = lua.create_table_with_capacity(0, 3) {
                         let _ = req_tbl.raw_set("path", path);
                         let _ = req_tbl.raw_set("query_string", query_str);
                         let _ = req_tbl.raw_set("remote_addr", remote_ip);
                         let socket = WsSocket {
                             stream: Arc::new(tokio::sync::Mutex::new(ws_stream)),
                         };
-                        if let Ok(ud) = lua.create_userdata(socket) {
-                            if let Err(e) = ws_fn.call_async::<Value>((ud, req_tbl)).await {
+                        if let Ok(ud) = lua.create_userdata(socket)
+                            && let Err(e) = ws_fn.call_async::<Value>((ud, req_tbl)).await {
                                 eprintln!("WebSocket handler error: {e}");
                             }
-                        }
                     }
-                }
             });
             resp.map(|_| Full::new(Bytes::new()))
         }
@@ -1956,14 +1953,14 @@ fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
         "sha256",
         lua.create_function(|_, data: mlua::String| {
             let mut hasher = Sha256::new();
-            hasher.update(&data.as_bytes());
+            hasher.update(data.as_bytes());
             Ok(hex::encode(hasher.finalize()))
         })?,
     )?;
 
     t.set(
         "hex_encode",
-        lua.create_function(|_, data: mlua::String| Ok(hex::encode(&data.as_bytes())))?,
+        lua.create_function(|_, data: mlua::String| Ok(hex::encode(data.as_bytes())))?,
     )?;
 
     t.set(

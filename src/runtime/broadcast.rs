@@ -145,8 +145,8 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                     _ => serde_json::Value::Null,
                 };
 
-                if let Ok(mut guard) = fake_broadcast_store().lock() {
-                    if let Some(records) = guard.as_mut() {
+                if let Ok(mut guard) = fake_broadcast_store().lock()
+                    && let Some(records) = guard.as_mut() {
                         records.push(BroadcastRecord {
                             channel,
                             event,
@@ -154,7 +154,6 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                         });
                         return Ok(1usize);
                     }
-                }
 
                 Ok(hub().publish(&channel, &event, json_data))
             },
@@ -349,12 +348,11 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
 
                                     let mut rx = hub().subscribe(&channel);
                                     let mut tracked_mid = None;
-                                    if channel.starts_with("presence:") {
-                                        if let Some((mid, info)) = presence_member {
+                                    if channel.starts_with("presence:")
+                                        && let Some((mid, info)) = presence_member {
                                             hub().join_presence(&channel, mid.clone(), info);
                                             tracked_mid = Some(mid);
                                         }
-                                    }
 
                                     let send_clone = send_fn.clone();
                                     let ws_clone = ws_ud.clone();
@@ -386,14 +384,12 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                                 "unsubscribe" => {
                                     if let Some(channel) =
                                         cmd.get("channel").and_then(|v| v.as_str())
-                                    {
-                                        if let Some((handle, mid)) = subs.remove(channel) {
+                                        && let Some((handle, mid)) = subs.remove(channel) {
                                             handle.abort();
                                             if let Some(m) = mid {
                                                 hub().leave_presence(channel, &m);
                                             }
                                         }
-                                    }
                                 }
                                 _ => {}
                             }
