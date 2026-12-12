@@ -61,6 +61,15 @@ pub trait Store: Send + Sync {
     fn release(&self, lua: &Lua, key: &str) -> LuaResult<()>;
     /// Counts one hit in the current window of `window_secs` and returns the count so far.
     fn hit(&self, lua: &Lua, key: &str, window_secs: u64) -> LuaResult<i64>;
+    /// Adds `delta` to the counter `key` (kept `ttl_secs` after the last change) and returns the
+    /// new value. Batches count their jobs with it.
+    fn add(&self, _lua: &Lua, _key: &str, _delta: i64, _ttl_secs: u64) -> LuaResult<i64> {
+        Err(unsupported("this store", "counters (needed by batches)"))
+    }
+    /// The counter `key`, `0` when it does not exist.
+    fn get(&self, _lua: &Lua, _key: &str) -> LuaResult<i64> {
+        Err(unsupported("this store", "counters (needed by batches)"))
+    }
 }
 
 pub trait Driver: Send + Sync {

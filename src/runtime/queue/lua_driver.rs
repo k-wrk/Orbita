@@ -15,7 +15,7 @@
 //!   release = function(receipt, delay_secs, error, job) end,
 //!   fail    = function(receipt, error, job) end,
 //!   -- optional: requeue, stats, status, failed, retry, forget, flush, prune, pause, resume,
-//!   --           paused, acquire / release_lock / hit (a store), reset
+//!   --           paused, acquire / release_lock / hit / add / get (a store), reset
 //! })
 //! ```
 
@@ -349,6 +349,26 @@ impl Store for LuaStore {
     fn release(&self, _lua: &Lua, key: &str) -> LuaResult<()> {
         let f: Function = self.api.get("release_lock")?;
         f.call::<()>(key)
+    }
+
+    fn add(&self, _lua: &Lua, key: &str, delta: i64, ttl_secs: u64) -> LuaResult<i64> {
+        match self.api.get::<Value>("add")? {
+            Value::Function(f) => f.call::<i64>((key, delta, ttl_secs)),
+            _ => Err(unsupported(
+                "custom driver",
+                "counters (define `add` and `get` to allow batches)",
+            )),
+        }
+    }
+
+    fn get(&self, _lua: &Lua, key: &str) -> LuaResult<i64> {
+        match self.api.get::<Value>("get")? {
+            Value::Function(f) => Ok(f.call::<Option<i64>>(key)?.unwrap_or(0)),
+            _ => Err(unsupported(
+                "custom driver",
+                "counters (define `add` and `get` to allow batches)",
+            )),
+        }
     }
 
     fn hit(&self, _lua: &Lua, key: &str, window_secs: u64) -> LuaResult<i64> {

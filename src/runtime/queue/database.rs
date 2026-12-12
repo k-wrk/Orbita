@@ -623,6 +623,46 @@ impl Store for DatabaseStore {
         Ok(())
     }
 
+    fn add(&self, lua: &Lua, key: &str, delta: i64, ttl_secs: u64) -> LuaResult<i64> {
+        let slot = format!("counter:{key}");
+        let expires = now_ms() + (ttl_secs as i64) * 1000;
+        let upsert = match self.db.dialect() {
+            DbDialect::Mysql => format!(
+                "INSERT INTO {LOCKS} (lock_key, expires_at, n) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE n = n + ?, expires_at = ?"
+            ),
+            _ => format!(
+                "INSERT INTO {LOCKS} (lock_key, expires_at, n) VALUES (?, ?, ?) ON CONFLICT (lock_key) DO UPDATE SET n = n + ?, expires_at = ?"
+            ),
+        };
+        self.db.exec(
+            &upsert,
+            &[
+                text(&slot),
+                int(expires),
+                int(delta),
+                int(delta),
+                int(expires),
+            ],
+        )?;
+        self.get(lua, key)
+    }
+
+    fn get(&self, lua: &Lua, key: &str) -> LuaResult<i64> {
+        let rows = self.db.query(
+            lua,
+            &format!("SELECT n FROM {LOCKS} WHERE lock_key = ?"),
+            &[text(&format!("counter:{key}"))],
+        )?;
+        Ok(match rows.raw_get::<Value>(1)? {
+            Value::Table(r) => match r.get::<Value>("n")? {
+                Value::Integer(n) => i64::from(n),
+                Value::Number(n) => n as i64,
+                _ => 0,
+            },
+            _ => 0,
+        })
+    }
+
     fn hit(&self, lua: &Lua, key: &str, window_secs: u64) -> LuaResult<i64> {
         let now = now_ms();
         let window = (window_secs.max(1) as i64) * 1000;

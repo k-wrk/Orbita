@@ -53,6 +53,7 @@ Provide what the backend can do; the rest is refused with *the "mybus" driver do
 | `prune(done_before_ms, failed_before_ms)` | `queue.prune` and the worker's retention sweep |
 | `pause(queue)`, `resume(queue)`, `paused()` | `queue.pause`, `queue.resume` |
 | `acquire(key, ttl)`, `release_lock(key)`, `hit(key, window)` | `unique_key`, `without_overlapping` and `rate_limit` (all three together) |
+| `add(key, delta, ttl)` → new value, `get(key)` → value or `nil` | `queue.batch`: atomic counters (`add` must be atomic) |
 | `reset()` | clearing state between test runs |
 
 `capabilities` is a table of booleans (`delay`, `unique`, `status`, `stats`, `failed`, `prune`, `pause`,

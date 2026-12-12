@@ -34,6 +34,27 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 0.9.6
+
+### 🟡 The queue moved to new tables
+
+`ob:queue` stores its jobs in `_orbita_queue_jobs` (and `_orbita_queue_state`, `_orbita_queue_locks`),
+in the application's database, instead of the SQLite-only `_orbita_jobs`. The 0.9.5 API
+(`queue.open()`, `q:push`, `q:process_once`, `q:stats`) still works, but it reads and writes the new
+tables, so jobs that were waiting in `_orbita_jobs` are not seen until you move them:
+
+```bash
+ob queue import-legacy
+```
+
+Run it once per database (it marks the old rows `imported`, so running it twice moves nothing). Then,
+at your pace, replace `q:push` with `queue.dispatch`, the polling `cron.every` loop with `ob worker`,
+and read [Background jobs in production](https://k-wrk.github.io/Orbita/guides/background-jobs/).
+
+A queue on PostgreSQL or MySQL is now shared by every instance (it followed SQLite before). Dispatching
+inside `db:transaction` now waits for the commit. `ob db migrate --generate` ignores every `_orbita_*`
+table. New projects get `src/jobs.tyl`, `src/worker.tyl` and `just worker`; existing ones do not need them.
+
 ## 0.9.5
 
 No breaking changes. The server now prints one access line per request on stdout (`ORBITA_ACCESS_LOG=off` turns it off); log shippers will see it next to your own `ob:log` lines.

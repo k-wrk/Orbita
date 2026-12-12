@@ -116,6 +116,31 @@ queue.schedule("heartbeat",      { every = "5m" },        { job = "ping" })
 `without_overlapping` and `rate_limit` (and `unique_key`) need a place to keep locks and counters:
 the `database`, `redis` and custom drivers have one; with `sqs` and `rabbitmq` set `[queue] store`.
 
+## Batches
+
+A batch is a group of jobs watched as one: you learn when all of them finished, and what to do when one fails.
+
+```lua
+local id = queue.batch({
+    { "import_row", { row = 1 } },
+    { "import_row", { row = 2 }, { queue = "imports" } },
+}, {
+    name = "customers",
+    on_success = "import_done",     -- once, when every job succeeded
+    on_failure = "import_failed",   -- once, at the first job that fails for good (payload.error)
+    on_finish  = "import_cleanup",  -- once, when every job has finished or been skipped
+    allow_failures = false,         -- false (default): after a failure the rest of the batch is skipped
+})
+
+queue.batch_status(id)  -- { id, total, done, failed, pending, finished, cancelled }, nil when unknown
+queue.cancel_batch(id)  -- jobs that have not started are skipped
+```
+
+The three callbacks are ordinary jobs (define them with `queue.define`); each receives
+`{ batch, name, total, failed }`. A job of a batch cannot have a `unique_key`. The counters are kept
+for seven days after the last change, and a job delivered twice is counted once. Batches need the
+store counters, so, like unique jobs, `sqs` and `rabbitmq` need `[queue] store`.
+
 ## Running the worker
 
 ```text
@@ -159,7 +184,7 @@ amqp_url   = ""           # rabbitmq driver: amqp://user:password@host:5672/vhos
 
 * **database** needs no extra service; the tables are `_orbita_queue_jobs`, `_orbita_queue_state`, `_orbita_queue_locks`, created on first use. Claims are atomic conditional updates, so any number of workers on any number of machines is safe on PostgreSQL and MySQL. On SQLite every worker must see the same file.
 * **sqs** signs requests itself (no AWS SDK); credentials come from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (and `AWS_SESSION_TOKEN`). SQS delays a message by at most 15 minutes: a longer `delay` is an error that says so.
-* **rabbitmq** keeps the ready jobs in the durable queue `<prefix>.<queue>`, delays in TTL queues that dead-letter back, failures in `<prefix>.<queue>.failed`. RabbitMQ has no lease: a job in a worker that hangs stays there until the job's `timeout` ends it or the connection closes.
+* **rabbitmq** keeps the ready jobs in the durable queue `<prefix>.<queue>`, delays in TTL queues that dead-letter back, failures in `<prefix>.<queue>.failed`. RabbitMQ has no lease: a job in a worker that hangs stays there until the job's `timeout` ends it or the connection closes. RabbitMQ cannot list queues by prefix without its management API, so `queue.failed`, `retry` and `flush` (and `ob queue failed`, `retry`, `flush`) look at the `default` queue and at the queues **the process itself has used**: a worker that ran jobs of `mailers` sees `mailers`' failures, `ob queue failed` run from a shell does not. Run those commands from a process that loads the job definitions (the worker), or inspect `<prefix>.<queue>.failed` in the RabbitMQ console.
 * **sync** is for tests and local scripts: `dispatch` runs the handler before it returns.
 * A **custom driver** is written in Lua: [Writing a queue driver](../guides/queue-drivers.md).
 

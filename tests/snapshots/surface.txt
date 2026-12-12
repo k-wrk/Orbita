@@ -181,6 +181,9 @@ ob:queue
 ob:queue.assert_not_pushed function
 ob:queue.assert_nothing_pushed function
 ob:queue.assert_pushed function
+ob:queue.batch function
+ob:queue.batch_status function
+ob:queue.cancel_batch function
 ob:queue.chain function
 ob:queue.define function
 ob:queue.dispatch function

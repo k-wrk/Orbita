@@ -8,6 +8,7 @@
 //! so a handler must be safe to run twice.
 
 mod admin;
+mod batch;
 mod check;
 mod database;
 mod driver;
@@ -19,6 +20,7 @@ mod metrics;
 mod rabbitmq;
 mod redis_driver;
 mod redis_scripts;
+mod redis_store;
 mod sqs;
 #[cfg(test)]
 mod sqs_mock;
@@ -209,7 +211,7 @@ fn configured_store(
             .into_iter()
             .find(|u| !u.is_empty())
             .unwrap_or_default();
-            Some(redis_driver::RedisStore::open(url, &cfg.prefix)? as Arc<dyn driver::Store>)
+            Some(redis_store::RedisStore::open(url, &cfg.prefix)? as Arc<dyn driver::Store>)
         }
         other => {
             return Err(rt_err(format!(
@@ -330,6 +332,13 @@ impl QueueRuntime {
     /// Returns whether the handler succeeded.
     fn run(&self, lua: &Lua, job: &Job, def: Option<(Function, Vec<Function>)>) -> LuaResult<bool> {
         let started = std::time::Instant::now();
+        // A cancelled batch (or one that already failed) does not run the rest of its jobs.
+        if self.batch_cancelled(lua, job) {
+            self.driver.ack(lua, job, None)?;
+            self.batch_progress(lua, job, batch::Result::Skipped)?;
+            metrics::finished(&job.queue, "skipped", started.elapsed());
+            return Ok(false);
+        }
         let outcome = match def {
             Some((handler, middleware)) => {
                 let (payload, info) = job_arguments(lua, job)?;
@@ -360,6 +369,7 @@ impl QueueRuntime {
                 self.next_in_chain(lua, job)?;
                 self.driver.ack(lua, job, result.as_deref())?;
                 self.release_unique(lua, job);
+                self.batch_progress(lua, job, batch::Result::Done)?;
                 metrics::finished(&job.queue, "done", took);
                 Ok(true)
             }
@@ -373,6 +383,7 @@ impl QueueRuntime {
                     self.driver.fail(lua, job, &msg)?;
                     self.release_unique(lua, job);
                     self.notify_failure(lua, job, &msg);
+                    self.batch_progress(lua, job, batch::Result::Failed(msg.clone()))?;
                     metrics::finished(&job.queue, "failed", took);
                 } else {
                     let delay = retry_delay(&job.backoff, job.attempts);
@@ -738,6 +749,7 @@ pub fn build_queue_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 
     admin::install(lua, &t, &ctx)?;
     flow::install(lua, &t, &ctx)?;
+    batch::install(lua, &t, &ctx)?;
     testing::install(lua, &t, &ctx.project_dir)?;
     Ok(t)
 }
@@ -759,3 +771,5 @@ fn run_inline(lua: &Lua, rt: &QueueRuntime, name: &str, payload: &Value) -> LuaR
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_lua;

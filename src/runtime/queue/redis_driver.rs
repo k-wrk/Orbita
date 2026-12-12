@@ -21,16 +21,17 @@ use redis::Script;
 use super::driver::{Capabilities, Driver, JobStatus, PushOutcome, QueueStats, Store};
 use super::job::{Job, JobId, now_ms};
 use super::redis_scripts as scripts;
+use super::redis_store::RedisStore;
 
 const GROUP: &str = "workers";
 
-fn rt(what: &str, e: impl std::fmt::Display) -> mlua::Error {
+pub(super) fn rt(what: &str, e: impl std::fmt::Display) -> mlua::Error {
     mlua::Error::RuntimeError(format!("ob:queue redis {what}: {e}"))
 }
 
-type Conn = Arc<Mutex<redis::Connection>>;
+pub(super) type Conn = Arc<Mutex<redis::Connection>>;
 
-fn with<T>(
+pub(super) fn with<T>(
     conn: &Conn,
     what: &str,
     f: impl FnOnce(&mut redis::Connection) -> redis::RedisResult<T>,
@@ -49,24 +50,6 @@ pub struct RedisDriver {
     ready: Mutex<HashSet<String>>,
     consumer: String,
     store: Arc<RedisStore>,
-}
-
-pub struct RedisStore {
-    conn: Conn,
-    prefix: String,
-}
-
-impl RedisStore {
-    /// Only the locks and counters, for a driver that has none of its own (SQS).
-    pub fn open(url: &str, prefix: &str) -> LuaResult<Arc<Self>> {
-        let client = redis::Client::open(url).map_err(|e| rt("connect", e))?;
-        Ok(Arc::new(Self {
-            conn: Arc::new(Mutex::new(
-                client.get_connection().map_err(|e| rt("connect", e))?,
-            )),
-            prefix: if prefix.is_empty() { "orbita" } else { prefix }.to_string(),
-        }))
-    }
 }
 
 impl RedisDriver {
@@ -734,46 +717,5 @@ impl RedisDriver {
                 if uncount { "1" } else { "0" }.to_string(),
             ],
         )
-    }
-}
-
-impl Store for RedisStore {
-    fn acquire(&self, _lua: &Lua, key: &str, ttl_secs: u64) -> LuaResult<bool> {
-        let reply: Option<String> = with(&self.conn, "SET NX", |c| {
-            redis::cmd("SET")
-                .arg(format!("{}:lock:{key}", self.prefix))
-                .arg(1)
-                .arg("NX")
-                .arg("PX")
-                .arg(ttl_secs.saturating_mul(1000).max(1))
-                .query(c)
-        })?;
-        Ok(reply.is_some())
-    }
-
-    fn release(&self, _lua: &Lua, key: &str) -> LuaResult<()> {
-        with(&self.conn, "DEL", |c| {
-            redis::cmd("DEL")
-                .arg(format!("{}:lock:{key}", self.prefix))
-                .query::<i64>(c)
-        })?;
-        Ok(())
-    }
-
-    fn hit(&self, _lua: &Lua, key: &str, window_secs: u64) -> LuaResult<i64> {
-        let window = window_secs.max(1) as i64 * 1000;
-        let slot = format!("{}:hit:{key}#{}", self.prefix, now_ms() / window);
-        let n: i64 = with(&self.conn, "INCR", |c| {
-            redis::cmd("INCR").arg(&slot).query(c)
-        })?;
-        if n == 1 {
-            with(&self.conn, "PEXPIRE", |c| {
-                redis::cmd("PEXPIRE")
-                    .arg(&slot)
-                    .arg(window * 2)
-                    .query::<i64>(c)
-            })?;
-        }
-        Ok(n)
     }
 }
