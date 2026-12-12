@@ -2,6 +2,7 @@
 name = "orbita"
 version = "0.5.0"
 edition = "2024"
+rust-version = "1.94"
 description = "Orbita (ob) — Fast, secure, all-in-one runtime, package manager, and compiler for Lua"
 license = "Apache-2.0"
 
@@ -26,10 +27,11 @@ hyper = { version = "1", features = ["http1", "http2", "server"] }
 hyper-tungstenite = "0.15"
 hyper-util = { version = "0.1", features = ["tokio", "http1", "http2", "server-auto", "server-graceful"] }
 mlua = { version = "0.10", features = ["luau-jit", "async", "serialize", "send"] }
-# Pinned to 3.6.x: mongodb >= 3.7 requires Rust 1.88 and 3.11 requires Rust 1.94,
-# while Orbita advertises Rust 1.85+ (see README). `bson-2` selects the bson 2.x
-# line; `compat-3-0-0` is required by the crate's forward-compat guard.
-mongodb = { version = "=3.6.0", default-features = false, features = ["compat-3-0-0", "dns-resolver", "rustls-tls", "bson-2"] }
+# mongodb 3.6.x pulled hickory-proto 0.25 (17 RustSec advisories, none patched there),
+# so the pin was lifted; the cost is a higher MSRV (Rust 1.94, see `rust-version`).
+# `bson-2` selects the bson 2.x line; `compat-3-0-0` is required by the crate's
+# forward-compat guard.
+mongodb = { version = "3", default-features = false, features = ["compat-3-0-0", "dns-resolver", "rustls-tls", "bson-2"] }
 mysql = { version = "25", default-features = false, features = ["minimal-rust"] }
 postgres = "0.19"
 redis = "0.27"
@@ -42,7 +44,7 @@ rustls-native-certs = "0.8"
 rustls-pki-types = "1"
 webpki-roots = "1.0"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
