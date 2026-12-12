@@ -14,9 +14,12 @@ pub fn generate(cwd: &Path, kind: GenerateKind) -> Result<()> {
                 let rel = f.strip_prefix(cwd).unwrap_or(&f);
                 println!("  + {}", rel.display());
             }
-            println!(
-                "\nMount it in src/server.tyl:\n  :mount(\"/{name}\", \"src/apps/{name}/routes\")"
-            );
+            // The scaffolds use src/main.tyl; older projects may have src/server.tyl.
+            let entry = ["src/main.tyl", "src/main.lua", "src/server.tyl"]
+                .into_iter()
+                .find(|f| cwd.join(f).is_file())
+                .unwrap_or("src/main.tyl");
+            println!("\nMount it in {entry}:\n  :mount(\"/{name}\", \"src/apps/{name}/routes\")");
         }
         GenerateKind::Route { spec } => {
             let files = generator::generate_route(cwd, &spec)?;

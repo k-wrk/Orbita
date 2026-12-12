@@ -16,7 +16,7 @@ local M = {{}}
 
 function M.items()
     return {{
-        {{ id = 1, title = "Primeiro item de {name}" }},
+        {{ id = 1, title = "First item of {name}" }},
     }}
 end
 

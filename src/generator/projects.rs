@@ -128,8 +128,8 @@ include = ["public/**"]
             r#"return {{
     load = function()
         return {{
-            title = "Bem-vindo ao {pkg_name}",
-            subtitle = "Criado com Orbita Meta-Framework",
+            title = "Welcome to {pkg_name}",
+            subtitle = "Built with the Orbita meta-framework",
         }}
     end,
 }}

@@ -98,7 +98,7 @@ local Posts = conn:table("posts", {
 conn:create_tables(Posts)
 
 -- ActiveRecord shortcuts: :find(id), :find_by({...}), :all(), :count(), :exists(id), :create({...}), :insert({...}), :update(id, {...}), :destroy(id)
--- Fluent SQL DSL: :select(...):join(tbl, on):left_join(tbl, on):where(sql, ...):order_by(sql):limit(n):offset(n):all() / :first() / :count()
+-- Fluent SQL DSL: :select({cols}):join(tbl, left_col, right_col):left_join(tbl, left_col, right_col):where(col, op, value) or :where({col = value}):order_by(col, "desc"):limit(n):offset(n):all() / :first() / :count()
 -- Transactions: conn:transaction(function() ... end)
 -- CLI Migrations: `ob g migration <name>`, `ob db migrate`, `ob db rollback [--steps N]`, `ob db seed`, `ob db status`.
 "#,
