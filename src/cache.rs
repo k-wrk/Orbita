@@ -150,8 +150,21 @@ impl GlobalCache {
         let target = self.package_dir(owner, repo, sha256);
 
         if target.is_dir() {
-            let _ = fs::remove_dir_all(extracted_dir);
-            return Ok(target);
+            // The cache directory is *addressed* by the hash of its content,
+            // but that only proves where it was put — not that it still holds
+            // that content. A tampered cache would be materialised into the
+            // project while `ob.lock` kept reporting a matching hash, making
+            // the lockfile's integrity guarantee false.
+            //
+            // `verify_package` re-hashes the cached copy and evicts it on any
+            // mismatch, so the "hit" path is as trustworthy as a fresh download.
+            if self.verify_package(owner, repo, sha256)? {
+                let _ = fs::remove_dir_all(extracted_dir);
+                return Ok(target);
+            }
+            eprintln!(
+                "ob: cache: the cached copy of {owner}/{repo} was evicted (content mismatch)"
+            );
         }
 
         if let Some(parent) = target.parent() {
@@ -564,5 +577,74 @@ pub fn format_bytes(bytes: u64) -> String {
         format!("{:.2} KiB", b / KIB)
     } else {
         format!("{bytes} B")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Builds a cache rooted at a temporary directory.
+    fn temp_cache(tag: &str) -> GlobalCache {
+        let root = std::env::temp_dir().join(format!("orbita-cache-test-{tag}"));
+        let _ = fs::remove_dir_all(&root);
+        GlobalCache { root }
+    }
+
+    #[test]
+    fn store_extracted_evicts_a_tampered_cache_entry() {
+        let cache = temp_cache("tamper");
+        let owner = "acme";
+        let repo = "widget";
+
+        // Stage a package and store it.
+        let staging = cache.create_staging_dir("stage").unwrap();
+        fs::create_dir_all(staging.join("src")).unwrap();
+        fs::write(staging.join("src/init.tyl"), "return 1\n").unwrap();
+        let sha = hash_directory(&staging).unwrap();
+
+        let stored = cache.store_extracted(owner, repo, &staging, &sha).unwrap();
+        assert!(stored.is_dir());
+
+        // A second, untouched store hits the cache.
+        let staging2 = cache.create_staging_dir("stage2").unwrap();
+        fs::create_dir_all(staging2.join("src")).unwrap();
+        fs::write(staging2.join("src/init.tyl"), "return 1\n").unwrap();
+        let hit = cache.store_extracted(owner, repo, &staging2, &sha).unwrap();
+        assert_eq!(hit, stored);
+
+        // Tamper with the cached copy: the next store must not trust it.
+        fs::write(stored.join("src/init.tyl"), "return 666\n").unwrap();
+        let staging3 = cache.create_staging_dir("stage3").unwrap();
+        fs::create_dir_all(staging3.join("src")).unwrap();
+        fs::write(staging3.join("src/init.tyl"), "return 1\n").unwrap();
+        let refreshed = cache.store_extracted(owner, repo, &staging3, &sha).unwrap();
+
+        // The tampered content is gone: the directory now holds the good copy.
+        let content = fs::read_to_string(refreshed.join("src/init.tyl")).unwrap();
+        assert_eq!(
+            content, "return 1\n",
+            "a tampered cache entry was materialised"
+        );
+
+        let _ = fs::remove_dir_all(cache.pkg_root());
+    }
+
+    #[test]
+    fn verify_package_evicts_on_mismatch() {
+        let cache = temp_cache("verify");
+        let staging = cache.create_staging_dir("stage").unwrap();
+        fs::write(staging.join("a.txt"), "hello").unwrap();
+        let sha = hash_directory(&staging).unwrap();
+        let stored = cache
+            .store_extracted("acme", "widget", &staging, &sha)
+            .unwrap();
+
+        assert!(cache.verify_package("acme", "widget", &sha).unwrap());
+        fs::write(stored.join("a.txt"), "tampered").unwrap();
+        assert!(!cache.verify_package("acme", "widget", &sha).unwrap());
+        assert!(!stored.exists(), "the mismatching entry was not evicted");
+
+        let _ = fs::remove_dir_all(cache.pkg_root());
     }
 }

@@ -145,7 +145,7 @@ local app = router.new()
     :static("/public", "public")
     :use(router.metrics({ path = "/metrics" }))
     :use(router.security_headers({ hsts = env.get("APP_ENV") == "production" }))
-    :use(router.rate_limit({ max = 30, window_secs = 60, path_prefix = "/auth" }))
+    :use(router.rate_limit({ max = 30, window = 60, path_prefix = "/auth" }))
     :mount("/auth", "src/apps/auth/routes")
     :mount("/billing", "src/apps/billing/routes")
 

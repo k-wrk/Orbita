@@ -46,7 +46,7 @@ local router = require("ob:router")
 local app = router.new()
     :static("/public", "public")
     :use(router.security_headers())
-    :use(router.rate_limit({ max = 20, window_secs = 60, path_prefix = "/auth" }))
+    :use(router.rate_limit({ max = 20, window = 60, path_prefix = "/auth" }))
     :use(router.csrf())
     :mount("/auth", "src/apps/auth/routes")
     :mount("/", "src/apps/tasks/routes")
@@ -133,8 +133,8 @@ Every middleware, loader, action, and route handler shares the same `ctx` table:
 - **Cookies & Flash**: `ctx:set_cookie(name, val, opts?)`, `ctx:clear_cookie(name)`, `ctx:flash("success", "Saved!")` (auto-exposed as `flash` in `.html` templates).
 - **Security Middlewares**:
   - `router.security_headers({ csp?, hsts?, frame_options? })`
-  - `router.csrf()` (double-submit cookie + `csrf_token` in templates)
-  - `router.rate_limit({ max, window_secs, path_prefix? })`
+  - `router.csrf({ exempt? })` (double-submit cookie + `csrf_token` in templates)
+  - `router.rate_limit({ max, window, path_prefix?, trust_proxy? })`
   - `router.cors({ origin, methods?, headers?, credentials? })`
 - **Production Errors**: Set `APP_ENV=production` to log real errors on the server while hiding stack traces from clients.
 

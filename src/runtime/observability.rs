@@ -25,13 +25,16 @@ fn parse_level(s: &str) -> u8 {
     }
 }
 
-fn is_json_log_mode() -> bool {
+/// Whether logs should be emitted as JSON.
+///
+/// `LOG_FORMAT` wins; otherwise the decision follows the *resolved*
+/// application environment, so `config.toml` and the environment cannot
+/// disagree about whether the app is in production.
+fn is_json_log_mode(project_dir: &std::path::Path) -> bool {
     if let Ok(fmt) = std::env::var("LOG_FORMAT") {
         return fmt.eq_ignore_ascii_case("json");
     }
-    std::env::var("APP_ENV")
-        .map(|v| v.eq_ignore_ascii_case("production"))
-        .unwrap_or(false)
+    crate::config::AppConfig::load(project_dir).is_prod()
 }
 
 fn unix_ms() -> u128 {
@@ -41,14 +44,20 @@ fn unix_ms() -> u128 {
         .unwrap_or(0)
 }
 
-fn emit_log(level_num: u8, level_name: &str, msg: &str, fields: Option<Value>) -> LuaResult<()> {
+fn emit_log(
+    level_num: u8,
+    level_name: &str,
+    msg: &str,
+    fields: Option<Value>,
+    project_dir: &std::path::Path,
+) -> LuaResult<()> {
     if level_num < MIN_LOG_LEVEL.load(Ordering::Relaxed) {
         return Ok(());
     }
 
     let ctx_fields = crate::runtime::context::current_context_snapshot();
     let ts = unix_ms();
-    if is_json_log_mode() {
+    if is_json_log_mode(project_dir) {
         let mut obj = serde_json::Map::new();
         obj.insert("ts".into(), serde_json::Value::from(ts as u64));
         obj.insert("level".into(), serde_json::Value::String(level_name.into()));
@@ -208,7 +217,7 @@ pub fn render_prometheus_metrics() -> String {
     out
 }
 
-pub fn build_log_module(lua: &Lua) -> LuaResult<Table> {
+pub fn build_log_module(lua: &Lua, project_dir: std::path::PathBuf) -> LuaResult<Table> {
     let t = lua.create_table()?;
 
     for (name, lvl) in [
@@ -217,10 +226,11 @@ pub fn build_log_module(lua: &Lua) -> LuaResult<Table> {
         ("warn", LEVEL_WARN),
         ("error", LEVEL_ERROR),
     ] {
+        let project_dir = project_dir.clone();
         t.set(
             name,
             lua.create_function(move |_, (msg, fields): (String, Option<Value>)| {
-                emit_log(lvl, name, &msg, fields)
+                emit_log(lvl, name, &msg, fields, &project_dir)
             })?,
         )?;
     }

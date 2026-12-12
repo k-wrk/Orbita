@@ -245,8 +245,30 @@ impl Drop for StagingGuard {
 
 /// Extrai um arquivo `.tar.gz` removendo o diretório raiz `<repo>-<ref>/` interno do GitHub.
 /// Também captura o commit SHA resolvido caso o cabeçalho PAX global (`pax_global_header`) esteja presente.
+/// Resolves `.` and `..` lexically, without touching the filesystem.
+///
+/// The path may not exist yet (a symlink target inside the package is
+/// resolved before the file is created), so `canonicalize` cannot be used.
+fn normalize_lexically(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c.as_os_str()),
+        }
+    }
+    out
+}
+
+
 fn extract_tarball_strip_root(tarball_path: &Path, dest_dir: &Path) -> io::Result<Option<String>> {
     fs::create_dir_all(dest_dir)?;
+    // Canonicalizado para que a verificação de escape dos symlinks compare
+    // caminhos absolutos.
+    let dest_dir = &dest_dir.canonicalize().unwrap_or_else(|_| dest_dir.to_path_buf());
 
     let file = File::open(tarball_path)?;
     let decoder = GzDecoder::new(file);
@@ -301,22 +323,44 @@ fn extract_tarball_strip_root(tarball_path: &Path, dest_dir: &Path) -> io::Resul
                 let perms = fs::Permissions::from_mode(mode & 0o777);
                 let _ = fs::set_permissions(&out_path, perms);
             }
-        } else if entry_type.is_symlink() {
-            if let Ok(Some(target)) = entry.link_name() {
-                // Evita symlinks absolutos perigosos.
-                if !target.is_absolute() {
+        } else if entry_type.is_symlink()
+            && let Ok(Some(target)) = entry.link_name()
+        {
+            {
+                // Um symlink **relativo** para fora da raiz de extração
+                // (`../../etc/passwd`) escapava do diretório do pacote: o
+                // alvo é resolvido a partir do diretório do próprio link.
+                let target_path = Path::new(target.as_ref());
+                let safe_target = if target_path.is_absolute() {
+                    // Symlinks absolutos são sempre perigosos.
+                    None
+                } else {
+                    let parent = out_path.parent().unwrap_or(dest_dir);
+                    let candidate = normalize_lexically(&parent.join(target_path));
+                    if candidate.starts_with(dest_dir) {
+                        Some(candidate)
+                    } else {
+                        None
+                    }
+                };
+
+                if let Some(safe_target) = safe_target {
                     if let Some(parent) = out_path.parent() {
                         fs::create_dir_all(parent)?;
                     }
                     let _ = fs::remove_file(&out_path);
                     #[cfg(unix)]
                     {
-                        let _ = std::os::unix::fs::symlink(target.as_ref(), &out_path);
+                        let _ = std::os::unix::fs::symlink(&safe_target, &out_path);
                     }
                     #[cfg(windows)]
                     {
-                        let _ = std::os::windows::fs::symlink_file(target.as_ref(), &out_path);
+                        let _ = std::os::windows::fs::symlink_file(&safe_target, &out_path);
                     }
+                } else {
+                    eprintln!(
+                        "ob: fetch: skipping a symlink that escapes the package root ({})", target.display()
+                    );
                 }
             }
         }
@@ -353,4 +397,38 @@ fn strip_first_component_safe(path: &Path) -> Option<PathBuf> {
 
 fn is_commit_sha(value: &str) -> bool {
     value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_dot_segments_lexically() {
+        assert_eq!(
+            normalize_lexically(Path::new("/a/b/../c")),
+            PathBuf::from("/a/c")
+        );
+        assert_eq!(
+            normalize_lexically(Path::new("/a/./b")),
+            PathBuf::from("/a/b")
+        );
+        assert_eq!(
+            normalize_lexically(Path::new("/a/b/../../../../etc/passwd")),
+            PathBuf::from("/etc/passwd")
+        );
+    }
+
+    #[test]
+    fn a_relative_symlink_cannot_escape_the_package_root() {
+        // A target inside the package is fine.
+        let root = PathBuf::from("/tmp/pkg");
+        let parent = PathBuf::from("/tmp/pkg/lib");
+        let candidate = normalize_lexically(&parent.join(Path::new("../README.md")));
+        assert!(candidate.starts_with(&root));
+
+        // A target that climbs out of the package is not.
+        let candidate = normalize_lexically(&parent.join(Path::new("../../etc/passwd")));
+        assert!(!candidate.starts_with(&root));
+    }
 }

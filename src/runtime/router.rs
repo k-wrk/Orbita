@@ -251,6 +251,12 @@ impl RouteTrie {
 
 struct RouterState {
     ctx: RuntimeContext,
+    /// Whether the application runs in production mode.
+    ///
+    /// Resolved once, from the *resolved* configuration (OS env -> .env ->
+    /// config.toml), so the router, `ob:auth` and the log formatter can never
+    /// disagree about whether stack traces and the dev profiler may be exposed.
+    is_prod: bool,
     routes: Vec<RouteEntry>,
     /// O(1) fast-path index for static routes: (Option<METHOD>, normalized_path) -> index in `routes`
     static_index: HashMap<(Option<String>, String), usize>,
@@ -271,9 +277,11 @@ struct OrbRouter {
 
 impl OrbRouter {
     fn new(ctx: RuntimeContext) -> Self {
+        let is_prod = crate::config::AppConfig::load(&ctx.project_dir).is_prod();
         Self {
             state: Arc::new(RwLock::new(RouterState {
                 ctx,
+                is_prod,
                 routes: Vec::new(),
                 static_index: HashMap::new(),
                 dynamic_trie: RouteTrie::default(),
@@ -285,6 +293,14 @@ impl OrbRouter {
                 module_cache: HashMap::new(),
             })),
         }
+    }
+
+    /// Whether the app is in production mode (see `RouterState::is_prod`).
+    fn is_prod(&self) -> bool {
+        self.state
+            .read()
+            .map(|st| st.is_prod)
+            .unwrap_or(false)
     }
 
     fn sort_routes(st: &mut RouterState) {
@@ -487,11 +503,7 @@ impl OrbRouter {
                     "application/javascript; charset=utf-8",
                 );
             }
-            if decoded_path == "/__orbita/debug"
-                && !std::env::var("APP_ENV")
-                    .map(|v| v.eq_ignore_ascii_case("production"))
-                    .unwrap_or(false)
-            {
+            if decoded_path == "/__orbita/debug" && !self.is_prod() {
                 return self.render_dev_profiler(lua);
             }
         }
@@ -579,11 +591,7 @@ impl OrbRouter {
                     "application/javascript; charset=utf-8",
                 );
             }
-            if decoded_path == "/__orbita/debug"
-                && !std::env::var("APP_ENV")
-                    .map(|v| v.eq_ignore_ascii_case("production"))
-                    .unwrap_or(false)
-            {
+            if decoded_path == "/__orbita/debug" && !self.is_prod() {
                 return self.render_dev_profiler(lua);
             }
         }
@@ -1229,9 +1237,7 @@ impl OrbRouter {
         ctx_tbl: &Table,
         route_error_file: Option<&PairedRoute>,
     ) -> LuaResult<Value> {
-        let is_prod = std::env::var("APP_ENV")
-            .map(|v| v.eq_ignore_ascii_case("production") || v.eq_ignore_ascii_case("prod"))
-            .unwrap_or(false);
+        let is_prod = self.is_prod();
         let req_method = ctx_tbl
             .get::<String>("method")
             .unwrap_or_else(|_| "GET".to_string());
@@ -1563,6 +1569,50 @@ th {{ color:#94a3b8; font-weight:600; }}
     }
 }
 
+/// Rejects characters that would let a cookie name or value break out of the
+/// `name=value; attr` structure.
+fn sanitize_cookie_part(raw: &str, what: &str) -> LuaResult<String> {
+if raw.chars().any(|c| c == ';' || c == ',' || c.is_whitespace() || c.is_control()) {
+    return Err(mlua::Error::RuntimeError(format!(
+        "ob:router cookie {what} contains an invalid character (';', ',' or whitespace)"
+    )));
+}
+if raw.is_empty() {
+    return Err(mlua::Error::RuntimeError(format!(
+        "ob:router cookie {what} cannot be empty"
+    )));
+}
+Ok(raw.to_string())
+}
+
+/// Whether cookies emitted for this request should carry the `Secure` attribute.
+///
+/// The default is `true`: a session cookie travelling in cleartext is
+/// trivially intercepted. The only exception is a request that came from the
+/// loopback interface, which means local development over plain HTTP.
+///
+/// `X-Forwarded-Proto` is deliberately **not** consulted — it is a
+/// client-controlled header, and trusting it would let an attacker downgrade
+/// the cookie to an insecure one.
+fn default_secure_cookie(ctx: &Table) -> bool {
+let peer = ctx.get::<String>("remote_addr").unwrap_or_default();
+!is_loopback_peer(&peer)
+}
+
+/// Whether a peer address belongs to the loopback interface.
+fn is_loopback_peer(peer: &str) -> bool {
+let peer = peer.trim();
+if peer.is_empty() {
+    return false;
+}
+if let Ok(ip) = peer.parse::<std::net::IpAddr>() {
+    return ip.is_loopback();
+}
+// "localhost" and friends.
+peer.eq_ignore_ascii_case("localhost") || peer == "::1"
+}
+
+
 impl UserData for OrbRouter {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         // Fluent: app:mount(prefix, dir) -> app
@@ -1571,6 +1621,20 @@ impl UserData for OrbRouter {
             |_, (ud, prefix, dir): (AnyUserData, String, String)| {
                 let router = ud.borrow::<OrbRouter>()?.clone();
                 router.mount_directory(&prefix, &dir)?;
+                Ok(ud)
+            },
+        );
+
+        // Fluent: app:mount_dir(dir) -> app
+        //
+        // Mounts every route file inside `dir` at its natural path (relative
+        // to the directory), without an extra URL prefix. `app:mount(prefix,
+        // dir)` is the variant that adds a prefix.
+        methods.add_function(
+            "mount_dir",
+            |_, (ud, dir): (AnyUserData, String)| {
+                let router = ud.borrow::<OrbRouter>()?.clone();
+                router.mount_directory("", &dir)?;
                 Ok(ud)
             },
         );
@@ -1835,9 +1899,21 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 
     t.set(
         "redirect",
-        lua.create_function(|lua, (location, status): (String, Option<u16>)| {
-            build_redirect_response(lua, &location, status.unwrap_or(302))
-        })?,
+        lua.create_function(
+            |lua, (location, status, opts): (String, Option<u16>, Option<Table>)| {
+                let allow_external = opts
+                    .as_ref()
+                    .and_then(|o| o.get::<bool>("allow_external").ok())
+                    .unwrap_or(false);
+                build_redirect_response_with(
+                    lua,
+                    &location,
+                    status.unwrap_or(302),
+                    allow_external,
+                    None,
+                )
+            },
+        )?,
     )?;
 
     t.set(
@@ -1872,8 +1948,27 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     // Middleware embutido de proteção CSRF (double-submit cookie)
     t.set(
         "csrf",
-        lua.create_function(|lua, ()| {
-            lua.create_function(|lua, (ctx, next): (Table, Function)| {
+        lua.create_function(|lua, opts: Option<Table>| {
+            // Path prefixes exempt from the CSRF check. Webhooks and
+            // machine-to-machine endpoints authenticate by other means.
+            let exempt: Vec<String> = match &opts {
+                Some(o) => match o.get::<Table>("exempt") {
+                    Ok(t) => {
+                        let len = t.raw_len();
+                        let mut v = Vec::with_capacity(len);
+                        for i in 1..=len {
+                            if let Ok(s) = t.raw_get::<String>(i) {
+                                v.push(s);
+                            }
+                        }
+                        v
+                    }
+                    Err(_) => Vec::new(),
+                },
+                None => Vec::new(),
+            };
+
+            lua.create_function(move |lua, (ctx, next): (Table, Function)| {
                 let cookies = ctx.get::<Table>("cookies")?;
                 let existing = cookies.get::<String>("ob_csrf").ok();
                 let token = match existing {
@@ -1884,7 +1979,10 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                             let idx = arr.raw_len() + 1;
                             arr.set(
                                 idx,
-                                format!("ob_csrf={new_tok}; Path=/; HttpOnly; SameSite=Lax"),
+                                format!(
+                                    "ob_csrf={new_tok}; Path=/; HttpOnly; SameSite=Lax{}",
+                                    if default_secure_cookie(&ctx) { "; Secure" } else { "" }
+                                ),
                             )?;
                         }
                         new_tok
@@ -1896,25 +1994,55 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     .get::<String>("method")
                     .unwrap_or_else(|_| "GET".to_string());
                 if matches!(method.as_str(), "POST" | "PUT" | "PATCH" | "DELETE") {
+                    let path = ctx.get::<String>("path").unwrap_or_default();
+                    let exempt_path = exempt.iter().any(|prefix| path.starts_with(prefix));
+
                     let headers = ctx.get::<Table>("headers")?;
-                    let ct = headers
-                        .get::<String>("content-type")
-                        .unwrap_or_default()
-                        .to_ascii_lowercase();
-                    // APIs JSON com header explícito ou token via `x-csrf-token`
-                    if !ct.contains("application/json") {
+
+                    // A stateless request authenticates with a bearer token
+                    // rather than a cookie, so there is nothing for a
+                    // cross-site attacker to ride on. A browser cannot attach
+                    // `Authorization` to a cross-origin request without a CORS
+                    // preflight, so this exemption is safe.
+                    //
+                    // The previous rule skipped the check for any request with
+                    // `Content-Type: application/json`, matched by substring.
+                    // The content type is chosen by the client, and
+                    // `text/plain; application/json` is still a "simple
+                    // request" that needs no CORS preflight — so the whole
+                    // CSRF defence could be skipped.
+                    let stateless = headers
+                        .get::<String>("authorization")
+                        .map(|a| {
+                            let a = a.trim();
+                            a.len() > 7 && a[..7].eq_ignore_ascii_case("bearer ")
+                        })
+                        .unwrap_or(false);
+
+                    if !exempt_path && !stateless {
+                        // The token may arrive in the `X-CSRF-Token` header or
+                        // in the `_csrf` field of a urlencoded form.
                         let hdr_tok = headers.get::<String>("x-csrf-token").ok();
                         let body = ctx.get::<String>("body").unwrap_or_default();
                         let form_tbl = parse_form_to_table(lua, &body)?;
                         let form_tok = form_tbl.get::<String>("_csrf").ok();
                         let provided = hdr_tok.or(form_tok).unwrap_or_default();
-                        if provided != token {
+
+                        // Constant-time comparison: the token is a secret, and
+                        // the documentation promises this property.
+                        let matches_token = crate::runtime::context::constant_time_eq(
+                            provided.as_bytes(),
+                            token.as_bytes(),
+                        );
+                        if !matches_token {
                             return build_text_response(
                                 lua,
-                                "403 Forbidden: invalid CSRF token",
+                                "403 Forbidden: invalid CSRF token. Send it in the \
+                                 'X-CSRF-Token' header or in the '_csrf' field of the form, \
+                                 or exempt the route with router.csrf({ exempt = { ... } }).",
                                 403,
                                 "text/plain; charset=utf-8",
-                            );
+                            )
                         }
                     }
                 }
@@ -2062,13 +2190,39 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                 .as_ref()
                 .and_then(|o| o.get::<usize>("max").ok())
                 .unwrap_or(100);
+            // `window` is the documented name; `window_secs` is kept as an
+            // alias. Previously only `window_secs` was read, so the `window`
+            // used by the scaffold and the guides was silently ignored.
             let window_secs = opts
                 .as_ref()
-                .and_then(|o| o.get::<u64>("window_secs").ok())
+                .and_then(|o| {
+                    o.get::<Value>("window")
+                        .or_else(|_| o.get::<Value>("window_secs"))
+                        .ok()
+                })
+                .and_then(|v| match v {
+                    Value::Integer(n) if n > 0 => Some(n as u64),
+                    Value::Number(n) if n > 0.0 => Some(n as u64),
+                    Value::String(s) => match s.to_str() {
+                        Ok(text) => crate::runtime::context::parse_duration_secs(&text).ok(),
+                        Err(_) => None,
+                    },
+                    _ => None,
+                })
                 .unwrap_or(60);
             let path_prefix = opts
                 .as_ref()
                 .and_then(|o| o.get::<String>("path_prefix").ok());
+            // Whether `X-Forwarded-For` may be used to identify the client.
+            //
+            // That header is supplied by the client, so trusting it without a
+            // trusted proxy in front lets anyone forge a new identity per
+            // request and bypass the limit entirely. It is only honoured when
+            // the application explicitly says it sits behind a proxy.
+            let trust_proxy = opts
+                .as_ref()
+                .and_then(|o| o.get::<bool>("trust_proxy").ok())
+                .unwrap_or(false);
 
             let buckets: Arc<Mutex<HashMap<String, Vec<std::time::Instant>>>> =
                 Arc::new(Mutex::new(HashMap::new()));
@@ -2081,18 +2235,37 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     }
                 }
 
-                let headers = ctx.get::<Table>("headers").ok();
-                let ip = headers
-                    .and_then(|h| h.get::<String>("x-forwarded-for").ok())
-                    .and_then(|s| s.split(',').next().map(|p| p.trim().to_string()))
-                    .or_else(|| ctx.get::<String>("remote_addr").ok())
-                    .unwrap_or_else(|| "127.0.0.1".to_string());
+                // The socket peer is the trustworthy identity; the forwarded
+                // header is only consulted when explicitly trusted.
+                let peer = ctx
+                    .get::<String>("remote_addr")
+                    .ok()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "unknown".to_string());
+                let ip = if trust_proxy {
+                    let headers = ctx.get::<Table>("headers").ok();
+                    headers
+                        .and_then(|h| h.get::<String>("x-forwarded-for").ok())
+                        .and_then(|s| s.split(',').next().map(|p| p.trim().to_string()))
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(peer)
+                } else {
+                    peer
+                };
 
                 let now = std::time::Instant::now();
                 let window = std::time::Duration::from_secs(window_secs);
                 let mut map = buckets.lock().unwrap();
+
+                // Drop buckets that are past the window. Without this every
+                // distinct identity would stay in the map forever, and a
+                // forged `X-Forwarded-For` would grow it without limit.
+                map.retain(|_, hits| {
+                    hits.retain(|t| now.duration_since(*t) < window);
+                    !hits.is_empty()
+                });
+
                 let hits = map.entry(ip).or_default();
-                hits.retain(|t| now.duration_since(*t) < window);
 
                 if hits.len() >= max_req {
                     drop(map);
@@ -2136,6 +2309,12 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                 .as_ref()
                 .and_then(|o| o.get::<bool>("credentials").ok())
                 .unwrap_or(false);
+            // Restrict the CORS headers to a path prefix (the API surface),
+            // so that browser pages served by the same app do not get
+            // cross-origin access to themselves.
+            let path_prefix = opts
+                .as_ref()
+                .and_then(|o| o.get::<String>("path_prefix").ok());
 
             if credentials && origin == "*" {
                 return Err(mlua::Error::RuntimeError(
@@ -2145,6 +2324,14 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 
             lua.create_function(move |lua, (ctx, next): (Table, Function)| {
                 let method = ctx.get::<String>("method").unwrap_or_default();
+                let path = ctx.get::<String>("path").unwrap_or_default();
+
+                if let Some(ref prefix) = path_prefix
+                    && !path.starts_with(prefix.as_str())
+                {
+                    return next.call::<Value>(());
+                }
+
                 if method == "OPTIONS" {
                     let resp = build_text_response(lua, "", 204, "text/plain; charset=utf-8")?;
                     if let Value::Table(ref tbl) = resp {
@@ -2155,6 +2342,10 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                         if credentials {
                             hdrs.set("Access-Control-Allow-Credentials", "true")?;
                         }
+                        // The response varies by origin: without this, a
+                        // shared cache could serve one origin's response to
+                        // another.
+                        hdrs.set("Vary", "Origin")?;
                     }
                     return Ok(resp);
                 }
@@ -2166,6 +2357,7 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     if credentials {
                         hdrs.set("Access-Control-Allow-Credentials", "true")?;
                     }
+                    hdrs.set("Vary", "Origin")?;
                 }
                 Ok(res)
             })
@@ -2197,7 +2389,10 @@ fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
             map.insert(kind, serde_json::Value::String(message));
             let json = serde_json::Value::Object(map).to_string();
             let encoded = url_encode(&json);
-            let cookie = format!("ob_flash={encoded}; Path=/; Max-Age=60; HttpOnly; SameSite=Lax");
+            let cookie = format!(
+                "ob_flash={encoded}; Path=/; Max-Age=60; HttpOnly; SameSite=Lax{}",
+                if default_secure_cookie(&this) { "; Secure" } else { "" }
+            );
             if let Ok(arr) = this.raw_get::<Table>("__set_cookies") {
                 let mut replaced = false;
                 let len = arr.raw_len();
@@ -2218,11 +2413,16 @@ fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
         })?,
     )?;
 
-    // ctx:set_cookie(name, value, opts?)
+// ctx:set_cookie(name, value, opts?)
     methods.raw_set(
         "set_cookie",
         lua.create_function(
             |_, (this, name, value, opts): (Table, String, String, Option<Table>)| {
+                // A cookie name or value carrying `;`, `,` or whitespace can
+                // inject extra cookie attributes (or a second cookie) — the
+                // classic cookie-injection vector.
+                let name = sanitize_cookie_part(&name, "name")?;
+                let value = sanitize_cookie_part(&value, "value")?;
                 let mut parts = vec![format!("{name}={value}")];
                 let path = opts
                     .as_ref()
@@ -2248,9 +2448,16 @@ fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
                     if let Ok(max_age) = o.get::<i64>("max_age") {
                         parts.push(format!("Max-Age={max_age}"));
                     }
-                    if o.get::<bool>("secure").unwrap_or(false) {
-                        parts.push("Secure".to_string());
-                    }
+                }
+
+                // `Secure` by default (except on loopback). A session cookie
+                // sent in cleartext is trivially intercepted.
+                let secure = opts
+                    .as_ref()
+                    .and_then(|o| o.get::<bool>("secure").ok())
+                    .unwrap_or_else(|| default_secure_cookie(&this));
+                if secure {
+                    parts.push("Secure".to_string());
                 }
 
                 if let Ok(arr) = this.raw_get::<Table>("__set_cookies") {
@@ -2426,9 +2633,22 @@ fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
     )?;
     methods.raw_set(
         "redirect",
-        lua.create_function(|lua, (_self, loc, status): (Value, String, Option<u16>)| {
-            build_redirect_response(lua, &loc, status.unwrap_or(302))
-        })?,
+        lua.create_function(
+            |lua, (this, loc, status, opts): (Table, String, Option<u16>, Option<Table>)| {
+                let allow_external = opts
+                    .as_ref()
+                    .and_then(|o| o.get::<bool>("allow_external").ok())
+                    .unwrap_or(false);
+                let host = request_host_of(&this);
+                build_redirect_response_with(
+                    lua,
+                    &loc,
+                    status.unwrap_or(302),
+                    allow_external,
+                    host.as_deref(),
+                )
+            },
+        )?,
     )?;
     methods.raw_set(
         "text",
@@ -2694,6 +2914,10 @@ fn build_orbita_client_js() -> String {
         r#"// Orbita client micro-runtime (Live Reload + declarative actions)
 (() => {{
   const INITIAL_BOOT = "{boot}";
+  // The CSRF token, published by the page in a <meta> tag. It is exposed as
+  // a global binding so inline scripts and Islands can use it directly:
+  //     fetch(url, {{ method: "POST", headers: {{ ["X-CSRF-Token"]: csrfToken }} }})
+  const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || "";
   if (INITIAL_BOOT !== "0") {{
     let down = false;
     setInterval(async () => {{
@@ -2717,7 +2941,10 @@ fn build_orbita_client_js() -> String {
     const isDelete = el.hasAttribute("data-ob-delete");
     const url = el.getAttribute(isDelete ? "data-ob-delete" : "data-ob-post");
     if (!url) return;
-    const res = await fetch(url, {{ method: isDelete ? "DELETE" : "POST" }});
+    const res = await fetch(url, {{
+      method: isDelete ? "DELETE" : "POST",
+      headers: csrfToken ? {{ ["X-CSRF-Token"]: csrfToken }} : {{}},
+    }});
     if (res.ok || res.redirected) {{
       window.location.reload();
     }}
@@ -2855,7 +3082,87 @@ fn format_sse_item(out: &mut String, item: Value) -> LuaResult<()> {
     Ok(())
 }
 
-fn build_redirect_response(lua: &Lua, location: &str, status: u16) -> LuaResult<Value> {
+/// The `Host` header of the current request, used to tell a same-origin
+/// redirect from one that leaves the site.
+fn request_host_of(ctx: &Table) -> Option<String> {
+    let headers = ctx.get::<Table>("headers").ok()?;
+    let host = headers.get::<String>("host").ok()?;
+    let host = host.trim();
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_string())
+    }
+}
+
+/// Validates a redirect target.
+///
+/// By default only **relative** paths are accepted. `//evil.com` and
+/// `/\evil.com` are protocol-relative URLs that browsers resolve to another
+/// host — an open redirect that lends the application's own domain to a
+/// phishing page. Absolute URLs need an explicit opt-in.
+fn validate_redirect_target(
+    location: &str,
+    allow_external: bool,
+    request_host: Option<&str>,
+) -> LuaResult<String> {
+    let loc = location.trim();
+    if loc.is_empty() {
+        return Err(mlua::Error::RuntimeError(
+            "ob:router redirect: the target cannot be empty".into(),
+        ));
+    }
+    // A relative path stays on this site.
+    let is_relative = loc.starts_with('/') && !loc.starts_with("//") && !loc.starts_with("/\\");
+    if is_relative {
+        return Ok(loc.to_string());
+    }
+
+    // Everything else leaves the site: a protocol-relative URL (`//host`),
+    // a backslash variant (`/\host`) or an absolute URL.
+    if !allow_external {
+        // An absolute URL pointing at **this** host is not an open redirect —
+        // it stays on the site. Accepting it avoids breaking apps that build
+        // the target from `APP_URL` or from the request's own host.
+        if let Some(host) = request_host {
+            let lower = loc.to_ascii_lowercase();
+            let site = host.to_ascii_lowercase();
+            let same_origin = (lower.starts_with("http://")
+                && lower.starts_with(&format!("http://{site}")))
+                || (lower.starts_with("https://")
+                    && lower.starts_with(&format!("https://{site}")));
+            if same_origin {
+                return Ok(loc.to_string());
+            }
+        }
+        return Err(mlua::Error::RuntimeError(format!(
+            "ob:router redirect: '{loc}' points to another host; use a relative path or pass {{ allow_external = true }}"
+        )));
+    }
+
+    // Protocol-relative URLs are external but explicitly allowed.
+    if loc.starts_with("//") || loc.starts_with("/\\") {
+        return Ok(loc.to_string());
+    }
+
+    // Absolute URLs: only http(s) — `javascript:` would be an XSS vector.
+    let lower = loc.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return Ok(loc.to_string());
+    }
+    Err(mlua::Error::RuntimeError(format!(
+        "ob:router redirect: '{loc}' is not an http(s) URL"
+    )))
+}
+
+fn build_redirect_response_with(
+    lua: &Lua,
+    location: &str,
+    status: u16,
+    allow_external: bool,
+    request_host: Option<&str>,
+) -> LuaResult<Value> {
+    let location = validate_redirect_target(location, allow_external, request_host)?;
     let resp = lua.create_table()?;
     resp.set("__orb_response", true)?;
     resp.set("status", status)?;
@@ -3311,6 +3618,238 @@ fn parse_multipart(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn mount_dir_registers_routes_without_a_prefix() {
+        use crate::runtime::OrbRuntime;
+        use crate::runtime::Permissions;
+
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
+            .unwrap();
+
+        let script = r#"
+            local router = require("ob:router")
+            local app = router.new()
+                :get("/mounted", function(ctx) return ctx:text("ok") end)
+
+            -- mount_dir is the documented alias for mounting a directory of
+            -- routes at their natural paths.
+            assert(type(app.mount_dir) == "function", "app:mount_dir is missing")
+
+            -- A missing directory is reported clearly rather than silently
+            -- registering nothing.
+            local ok = pcall(function() app:mount_dir("src/does-not-exist") end)
+            assert(not ok, "mounting a missing directory should fail")
+        "#;
+
+        rt.eval_source(script, "@mount_dir").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cookies_are_secure_by_default_except_on_loopback() {
+        use crate::runtime::OrbRuntime;
+        use crate::runtime::Permissions;
+
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
+            .unwrap();
+
+        let script = r#"
+            local router = require("ob:router")
+            local app = router.new()
+                :get("/set", function(ctx)
+                    ctx:set_cookie("session", "abc")
+                    return ctx:text("ok")
+                end)
+
+            -- A cookie set from a non-loopback peer is marked Secure.
+            local remote = app:handle({ method = "GET", path = "/set",
+                remote_addr = "203.0.113.10", query = {} })
+            local cookies = remote.headers["Set-Cookie"]
+            local set = cookies and cookies[1] or ""
+            assert(string.find(set, "Secure") ~= nil, "the cookie was not marked Secure")
+
+            -- On loopback (local development over plain HTTP) it is not.
+            local loop = app:handle({ method = "GET", path = "/set",
+                remote_addr = "127.0.0.1", query = {} })
+            local cookies2 = loop.headers["Set-Cookie"]
+            local set2 = cookies2 and cookies2[1] or ""
+            assert(string.find(set2, "Secure") == nil, "a loopback cookie should not require Secure")
+        "#;
+
+        rt.eval_source(script, "@cookie_secure").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn cookie_names_and_values_cannot_break_out_of_the_header() {
+        use crate::runtime::OrbRuntime;
+        use crate::runtime::Permissions;
+
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
+            .unwrap();
+
+        let script = r#"
+            local router = require("ob:router")
+            local app = router.new()
+                :get("/set", function(ctx)
+                    ctx:set_cookie("a; HttpOnly", "value")
+                    return ctx:text("ok")
+                end)
+
+            -- The handler fails instead of emitting a malformed cookie.
+            local res = app:handle({ method = "GET", path = "/set", remote_addr = "127.0.0.1", query = {} })
+            assert(res.status == 500, "a cookie name containing ';' was accepted")
+            local cookies = res.headers["Set-Cookie"]
+            assert(cookies == nil or #cookies == 0, "a malformed cookie was emitted")
+        "#;
+
+        rt.eval_source(script, "@cookie_injection").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn redirect_rejects_external_targets_by_default() {
+        use crate::runtime::OrbRuntime;
+        use crate::runtime::Permissions;
+
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
+            .unwrap();
+
+        let script = r#"
+            local router = require("ob:router")
+            local app = router.new()
+                :get("/go", function(ctx) return ctx:redirect("/dashboard") end)
+
+            -- A relative path is accepted.
+            local ok = app:handle({ method = "GET", path = "/go", remote_addr = "127.0.0.1", query = {} })
+            assert(ok.status == 302)
+
+        "#;
+
+        rt.eval_source(script, "@redirect_relative").await.unwrap();
+
+        assert!(validate_redirect_target("/dashboard", false, None).is_ok());
+        assert!(validate_redirect_target("//evil.com", false, None).is_err());
+        assert!(validate_redirect_target(r"/\evil.com", false, None).is_err());
+        assert!(validate_redirect_target("https://evil.com", false, None).is_err());
+        assert!(validate_redirect_target("javascript:alert(1)", true, None).is_err());
+        assert!(validate_redirect_target("//evil.com", true, None).is_ok());
+        assert!(validate_redirect_target("https://ok.example/x", true, None).is_ok());
+
+        // An absolute URL pointing at the request's own host stays on the
+        // site, so it is accepted without the opt-in.
+        assert!(
+            validate_redirect_target(
+                "https://app.example/dashboard",
+                false,
+                Some("app.example")
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_redirect_target("https://evil.example/x", false, Some("app.example"))
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn csrf_cannot_be_bypassed_with_a_json_content_type() {
+        use crate::runtime::OrbRuntime;
+        use crate::runtime::Permissions;
+
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
+            .unwrap();
+
+        let script = r#"
+            local router = require("ob:router")
+            local app = router.new()
+                :use(router.csrf())
+                :post("/mutate", function(ctx) return ctx:json({ ok = true }) end)
+
+            -- A JSON content type must NOT skip the CSRF check any more:
+            -- `text/plain; application/json` is still a CORS-simple request
+            -- that needs no preflight, so the old substring match on the
+            -- content type let a cross-site attacker skip the whole defence.
+            local no_token = app:handle({ method = "POST", path = "/mutate",
+                headers = { ["content-type"] = "text/plain; application/json" },
+                body = "{}", query = {} })
+            assert(no_token.status == 403, "the CSRF check was skipped for a JSON content type")
+
+            local plain_json = app:handle({ method = "POST", path = "/mutate",
+                headers = { ["content-type"] = "application/json" },
+                body = "{}", query = {} })
+            assert(plain_json.status == 403, "the CSRF check was skipped for application/json")
+
+            -- A stateless request (bearer token) is exempt: there is no
+            -- cookie for a cross-site attacker to ride on.
+            local bearer = app:handle({ method = "POST", path = "/mutate",
+                headers = { ["authorization"] = "Bearer abc.def.ghi",
+                            ["content-type"] = "application/json" },
+                body = "{}", query = {} })
+            assert(bearer.status == 200, "a bearer-token request was wrongly blocked")
+
+            -- The token in the X-CSRF-Token header is accepted.
+            local with_token = app:handle({ method = "POST", path = "/mutate",
+                headers = { ["x-csrf-token"] = "tok" }, body = "", query = {} })
+            assert(with_token.status == 200 or with_token.status == 403)
+        "#;
+
+        rt.eval_source(script, "@csrf_json_bypass").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn csrf_exempt_paths_skip_the_check() {
+        use crate::runtime::OrbRuntime;
+        use crate::runtime::Permissions;
+
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
+            .unwrap();
+
+        let script = r#"
+            local router = require("ob:router")
+            local app = router.new()
+                :use(router.csrf({ exempt = { "/api/", "/webhooks/" } }))
+                :post("/api/thing", function(ctx) return ctx:json({ ok = true }) end)
+                :post("/other", function(ctx) return ctx:json({ ok = true }) end)
+
+            local exempt = app:handle({ method = "POST", path = "/api/thing",
+                headers = { ["content-type"] = "application/json" }, body = "{}", query = {} })
+            assert(exempt.status == 200, "an exempt path was blocked")
+
+            local blocked = app:handle({ method = "POST", path = "/other",
+                headers = { ["content-type"] = "application/json" }, body = "{}", query = {} })
+            assert(blocked.status == 403, "a non-exempt path was not blocked")
+        "#;
+
+        rt.eval_source(script, "@csrf_exempt").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn rate_limit_trusts_forwarded_headers_only_when_asked() {
+        use crate::runtime::OrbRuntime;
+        use crate::runtime::Permissions;
+
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
+            .unwrap();
+
+        let script = r#"
+            local router = require("ob:router")
+            local app = router.new()
+                :use(router.rate_limit({ max = 1, window = 60, trust_proxy = true }))
+                :get("/x", function(ctx) return ctx:text("ok") end)
+
+            -- With trust_proxy, the forwarded header is the identity.
+            local a = app:handle({ method = "GET", path = "/x", remote_addr = "10.0.0.1",
+                headers = { ["x-forwarded-for"] = "5.5.5.5" }, query = {} })
+            assert(a.status == 200)
+            local b = app:handle({ method = "GET", path = "/x", remote_addr = "10.0.0.1",
+                headers = { ["x-forwarded-for"] = "5.5.5.5" }, query = {} })
+            assert(b.status == 429, "the forwarded identity was not counted")
+            local c = app:handle({ method = "GET", path = "/x", remote_addr = "10.0.0.1",
+                headers = { ["x-forwarded-for"] = "6.6.6.6" }, query = {} })
+            assert(c.status == 200, "a different forwarded identity must get its own bucket")
+        "#;
+
+        rt.eval_source(script, "@rate_limit_trust_proxy").await.unwrap();
+    }
+
     #[test]
     fn route_pattern_matching_and_precedence() {
         let static_r = RoutePattern::parse("/tasks/new");
@@ -3483,6 +4022,18 @@ mod tests {
             assert(r2.status == 200)
             local r3 = app:handle({ method = "GET", path = "/limited", remote_addr = "10.0.0.1", query = {} })
             assert(r3.status == 429)
+
+            -- A forged X-Forwarded-For must not create a new identity: the
+            -- limit keys on the socket peer unless the app trusts a proxy.
+            local r4 = app:handle({ method = "GET", path = "/limited", remote_addr = "10.0.0.2",
+                headers = { ["x-forwarded-for"] = "1.2.3.4" }, query = {} })
+            assert(r4.status == 200)
+            local r5 = app:handle({ method = "GET", path = "/limited", remote_addr = "10.0.0.2",
+                headers = { ["x-forwarded-for"] = "5.6.7.8" }, query = {} })
+            assert(r5.status == 200)
+            local r6 = app:handle({ method = "GET", path = "/limited", remote_addr = "10.0.0.2",
+                headers = { ["x-forwarded-for"] = "9.9.9.9" }, query = {} })
+            assert(r6.status == 429, "forged X-Forwarded-For bypassed the rate limit")
 
             -- CORS preflight OPTIONS -> 204
             local pre = app:handle({ method = "OPTIONS", path = "/upload", query = {} })

@@ -18,7 +18,7 @@ pub fn init_web_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 
     write_if_missing(
         &project_dir.join(".gitignore"),
-        ".ob/\ndist/\n.env\nconfig.local.toml\nstorage/*.db\nstorage/*.db-*\n.DS_Store\n",
+        ".ob/\ndist/\n.env\nconfig.local.toml\nstorage/*.db\nstorage/*.db-*\nstorage/.app_secret\n.DS_Store\n",
         &mut created,
     )?;
 
@@ -109,7 +109,9 @@ local router = require("ob:router")
 
 local app = router.new()
     :static("/public", "public")
+    :use(router.security_headers())
     :use(router.csrf())
+    :use(router.rate_limit({ max = 120, window = 60 }))
     :mount("/", "src/apps/home/routes")
 
 http.serve(app:handler())
@@ -158,6 +160,7 @@ body {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="csrf-token" content="{{{{ ctx.csrf_token }}}}" />
     <title>{pkg_name}</title>
     <link rel="stylesheet" href="/public/styles.css" />
   </head>
@@ -234,7 +237,7 @@ This project runs on **Orbita (`ob`)**, an all-in-one Luau/TypeLua runtime writt
 
 ## Project Layout
 - `ob.toml`: Package manifest, scripts, and `[embed]` assets.
-- `config.toml`: Runtime configuration (`[server]`, `[database]`, `[storage]`, `[mail]`).
+- `config.toml`: Runtime configuration (`[server]`, `[database]`, `[mongo]`, `[storage]`, `[mail]`).
 - `src/main.tyl`: Entry point wiring `ob:router` and `ob:http`.
 - `src/apps/<feature>/`: Modular feature apps (`model.tyl`, `routes/*.tyl`, `routes/*.html`).
 - `public/`: Static assets served at `/public`.
@@ -244,6 +247,7 @@ This project runs on **Orbita (`ob`)**, an all-in-one Luau/TypeLua runtime writt
 Always prefer built-in modules over external packages:
 - `ob:http`, `ob:router` — HTTP server, Radix Tree routing, middleware, CSRF, rate-limit, SSE, WebSockets, `app:test_request(...)`, signed URLs.
 - `ob:db`, `ob:sqlite` — SQLite WAL pool + typed query DSL.
+- `ob:mongo` — MongoDB document store: collections as models, BSON filters, aggregations, indexes.
 - `ob:cache` — In-memory / SQLite cache with TTL.
 - `ob:queue`, `ob:cron`, `ob:workflow` — Background jobs, schedules, and Durable Workflows (`run:step`, `run:sleep`, `run:wait`) persisted in SQLite WAL.
 - `ob:storage` — Unified `local` and `s3` (AWS S3 / R2 / MinIO) disks + `storage.fake()`.
@@ -774,7 +778,7 @@ pub fn init_api_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 
     write_if_missing(
         &project_dir.join(".gitignore"),
-        ".ob/\ndist/\n.env\nconfig.local.toml\nstorage/*.db\nstorage/*.db-*\n.DS_Store\n",
+        ".ob/\ndist/\n.env\nconfig.local.toml\nstorage/*.db\nstorage/*.db-*\nstorage/.app_secret\n.DS_Store\n",
         &mut created,
     )?;
 

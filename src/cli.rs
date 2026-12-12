@@ -244,7 +244,8 @@ pub enum Commands {
     /// Display the dependency tree, sync status, and SHA-256 hashes
     Tree,
 
-    /// Manage SQLite database migrations (`ob db migrate`, `ob db status`)
+    /// Manage SQL database migrations for SQLite, PostgreSQL and MySQL
+    /// (`ob db migrate`, `ob db rollback`, `ob db seed`, `ob db status`)
     Db {
         #[command(subcommand)]
         command: DbCommands,

@@ -61,6 +61,22 @@ When `router.csrf()` is enabled:
 2. On state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`), Orbita verifies that the submitted token matches the cookie using a **constant-time comparison** (preventing timing attacks).
 3. If the token is missing or invalid, Orbita immediately aborts the request with **`403 Forbidden`**.
 
+Two requests are exempt from the check:
+
+- **Stateless requests** — those carrying an `Authorization: Bearer …` header.
+  There is no session cookie for a cross-site attacker to ride on, and a browser
+  cannot attach `Authorization` to a cross-origin request without a CORS
+  preflight.
+- **Explicitly exempt paths** — `router.csrf({ exempt = { "/api/", "/webhooks/" } })`.
+
+!!! warning "JSON requests need the token too"
+    Earlier versions skipped the CSRF check for any request whose
+    `Content-Type` contained `application/json`. The content type is chosen by
+    the client, and `text/plain; application/json` is still a CORS-*simple*
+    request that needs no preflight — so the whole defence could be skipped.
+    The token is now required for JSON requests as well; use `Authorization:
+    Bearer` or `exempt` for stateless endpoints.
+
 ### Including the Token in HTML Forms
 Inside every `<form method="POST">` in your `.html` templates, add a hidden `_csrf` input:
 

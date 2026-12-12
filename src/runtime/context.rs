@@ -220,6 +220,9 @@ pub fn now_unix_secs() -> u64 {
 }
 
 /// Gera URL assinada com HMAC-SHA256 e parâmetro opcional `expires`.
+/// Default lifetime of a signed URL when the caller does not specify one.
+pub const DEFAULT_SIGNED_URL_TTL_SECS: u64 = 3600;
+
 pub fn create_signed_url(
     path: &str,
     extra_query: &BTreeMap<String, String>,
@@ -244,9 +247,12 @@ pub fn create_signed_url(
     for (k, v) in extra_query {
         params.insert(k.clone(), v.clone());
     }
-    if let Some(ttl) = expires_in_secs {
-        params.insert("expires".into(), (now_unix_secs() + ttl).to_string());
-    }
+    // A signed URL without an expiry is a bearer token that never expires:
+    // it leaks into proxy logs, browser history, `Referer` headers and
+    // screenshots. A safe default is applied when the caller does not choose
+    // one, so the URL is always time-limited.
+    let ttl = expires_in_secs.unwrap_or(DEFAULT_SIGNED_URL_TTL_SECS);
+    params.insert("expires".into(), (now_unix_secs() + ttl).to_string());
 
     let canonical_qs = params
         .iter()
@@ -288,13 +294,17 @@ pub fn verify_signed_url(url_or_path: &str, secret: &str) -> bool {
         return false;
     };
 
-    if let Some(exp_str) = params.get("expires") {
-        let Ok(exp) = exp_str.parse::<u64>() else {
-            return false;
-        };
-        if now_unix_secs() > exp {
-            return false;
-        }
+    // An expiry is mandatory: a signature without one is a permanent bearer
+    // token. `now >= exp` also closes the one-second window where the URL
+    // would still be valid on the exact second it expired.
+    let Some(exp_str) = params.get("expires") else {
+        return false;
+    };
+    let Ok(exp) = exp_str.parse::<u64>() else {
+        return false;
+    };
+    if now_unix_secs() >= exp {
+        return false;
     }
 
     let canonical_qs = params
@@ -323,6 +333,36 @@ mod tests {
         assert!(verify_signed_url(&url, "super-secret"));
         assert!(!verify_signed_url(&url, "wrong-secret"));
         assert!(!verify_signed_url(&url.replace("invite=42", "invite=43"), "super-secret"));
+    }
+
+    #[test]
+    fn signed_url_without_an_expiry_is_refused() {
+        // A signature with no `expires` is a permanent bearer token: it must
+        // never be accepted.
+        let mut q = BTreeMap::new();
+        q.insert("invite".into(), "42".into());
+        let without_expiry = create_signed_url("/accept", &q, None, "super-secret");
+        assert!(
+            without_expiry.contains("expires="),
+            "a signed URL must always carry an expiry"
+        );
+        assert!(verify_signed_url(&without_expiry, "super-secret"));
+
+        // A hand-crafted signature without `expires` is rejected even when
+        // the HMAC is correct.
+        let to_sign = "/accept?invite=42";
+        let sig = hmac_sha256_hex(b"super-secret", to_sign.as_bytes());
+        let forged = format!("/accept?invite=42&signature={sig}");
+        assert!(!verify_signed_url(&forged, "super-secret"));
+    }
+
+    #[test]
+    fn signed_url_expiry_is_enforced() {
+        let mut q = BTreeMap::new();
+        q.insert("invite".into(), "42".into());
+        // A window of zero is already expired.
+        let expired = create_signed_url("/accept", &q, Some(0), "super-secret");
+        assert!(!verify_signed_url(&expired, "super-secret"));
     }
 
     #[test]

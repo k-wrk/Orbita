@@ -94,34 +94,52 @@ fn s3_host_and_url(
     endpoint: Option<&str>,
     force_path_style: bool,
     key: &str,
-) -> (String, String, String) {
-    let clean_key = key.trim_start_matches('/');
+) -> LuaResult<(String, String, String)> {
+    let clean_key = sanitize_s3_key(key)?;
     if let Some(ep) = endpoint {
         let ep_trim = ep.trim_end_matches('/');
-        let scheme = if ep_trim.starts_with("http://") {
-            "http"
-        } else {
-            "https"
-        };
+        // A custom endpoint over plain HTTP would put the SigV4 signature —
+        // derived from the secret key — on the wire in cleartext.
+        if ep_trim.starts_with("http://") {
+            return Err(mlua::Error::RuntimeError(format!(
+                "ob:storage: a custom S3 endpoint must use https:// (got '{ep_trim}')"
+            )));
+        }
+        let scheme = "https";
         let host_only = ep_trim
             .trim_start_matches("https://")
             .trim_start_matches("http://");
         if force_path_style {
             let uri = format!("/{bucket}/{clean_key}");
             let full = format!("{scheme}://{host_only}{uri}");
-            (host_only.to_string(), uri, full)
+            Ok((host_only.to_string(), uri, full))
         } else {
             let host = format!("{bucket}.{host_only}");
             let uri = format!("/{clean_key}");
             let full = format!("{scheme}://{host}{uri}");
-            (host, uri, full)
+            Ok((host, uri, full))
         }
     } else {
         let host = format!("{bucket}.s3.{region}.amazonaws.com");
         let uri = format!("/{clean_key}");
         let full = format!("https://{host}{uri}");
-        (host, uri, full)
+        Ok((host, uri, full))
     }
+}
+
+/// Sanitises an S3 object key.
+///
+/// The local disk rejects `..` segments; the S3 driver must do the same, or
+/// `disk:put("../../evil")` builds a URI that normalises to `/evil` and
+/// escapes the bucket prefix on S3-compatible servers.
+fn sanitize_s3_key(key: &str) -> LuaResult<String> {
+    let clean = key.trim_start_matches('/');
+    if clean.split('/').any(|segment| segment == "..") {
+        return Err(mlua::Error::RuntimeError(
+            "ob:storage: invalid path traversal in the object key".into(),
+        ));
+    }
+    Ok(clean.to_string())
 }
 
 fn sigv4_signing_key(secret: &str, date_stamp: &str, region: &str) -> Vec<u8> {
@@ -189,9 +207,9 @@ pub fn s3_presigned_url(
     secret_key: &str,
     key: &str,
     expires_secs: u64,
-) -> String {
+) -> LuaResult<String> {
     let (host, canonical_uri, base_url) =
-        s3_host_and_url(bucket, region, endpoint, force_path_style, key);
+        s3_host_and_url(bucket, region, endpoint, force_path_style, key)?;
     let (amz_date, date_stamp) = utc_amz_timestamps();
     let scope = format!("{date_stamp}/{region}/s3/aws4_request");
     let credential = url_encode_component(&format!("{access_key}/{scope}"));
@@ -208,7 +226,7 @@ pub fn s3_presigned_url(
     );
     let signing_key = sigv4_signing_key(secret_key, &date_stamp, region);
     let signature = hex::encode(hmac_sha256(&signing_key, string_to_sign.as_bytes()));
-    format!("{base_url}?{canonical_qs}&X-Amz-Signature={signature}")
+    Ok(format!("{base_url}?{canonical_qs}&X-Amz-Signature={signature}"))
 }
 
 struct StorageDisk {
@@ -279,13 +297,12 @@ impl UserData for StorageDisk {
                         secret_key,
                         force_path_style,
                     } => {
-                        let (host, uri, url) = s3_host_and_url(
-                            bucket,
+                        let (host, uri, url) = s3_host_and_url(bucket,
                             region,
                             endpoint.as_deref(),
                             *force_path_style,
                             &key,
-                        );
+                        )?;
                         this.ctx
                             .permissions
                             .check_net(&host)
@@ -351,13 +368,12 @@ impl UserData for StorageDisk {
                     secret_key,
                     force_path_style,
                 } => {
-                    let (host, uri, url) = s3_host_and_url(
-                        bucket,
+                    let (host, uri, url) = s3_host_and_url(bucket,
                         region,
                         endpoint.as_deref(),
                         *force_path_style,
                         &key,
-                    );
+                    )?;
                     this.ctx
                         .permissions
                         .check_net(&host)
@@ -417,13 +433,12 @@ impl UserData for StorageDisk {
                     secret_key,
                     force_path_style,
                 } => {
-                    let (host, uri, url) = s3_host_and_url(
-                        bucket,
+                    let (host, uri, url) = s3_host_and_url(bucket,
                         region,
                         endpoint.as_deref(),
                         *force_path_style,
                         &key,
-                    );
+                    )?;
                     this.ctx
                         .permissions
                         .check_net(&host)
@@ -476,13 +491,12 @@ impl UserData for StorageDisk {
                     secret_key,
                     force_path_style,
                 } => {
-                    let (host, uri, url) = s3_host_and_url(
-                        bucket,
+                    let (host, uri, url) = s3_host_and_url(bucket,
                         region,
                         endpoint.as_deref(),
                         *force_path_style,
                         &key,
-                    );
+                    )?;
                     this.ctx
                         .permissions
                         .check_net(&host)

@@ -227,6 +227,35 @@ pub fn run_fmt(paths: &[PathBuf], check: bool) -> Result<()> {
     Ok(())
 }
 
+/// Flags raw interpolation (`{{{ … }}}`) in templates.
+///
+/// A raw interpolation emits the value **unescaped**, which is an XSS vector
+/// inside `<script>` and breaks out of an HTML attribute. It is a legitimate
+/// tool for trusted markup, so it is reported as a warning — and a file can opt
+/// out with the `ob:trusted-html` marker at the top.
+fn lint_raw_interpolation(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
+    if raw.contains("ob:trusted-html") {
+        return Vec::new();
+    }
+
+    let mut diags = Vec::new();
+    for (idx, line) in raw.lines().enumerate() {
+        if !line.contains("{{{") {
+            continue;
+        }
+        diags.push(LintDiagnostic {
+            file: filename.to_string(),
+            line: idx + 1,
+            severity: "warning",
+            code: "W001",
+            message: "raw interpolation {{{ … }}} is not escaped: use {{ … }} for values, \
+                      or add the 'ob:trusted-html' marker if the content is trusted"
+                .to_string(),
+        });
+    }
+    diags
+}
+
 #[derive(Debug)]
 pub struct LintDiagnostic {
     pub file: String,
@@ -249,7 +278,32 @@ pub fn lint_source(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
                 message: format!("template syntax error: {e}"),
             });
         }
+        diags.extend(lint_raw_interpolation(filename, raw));
         return diags;
+    }
+
+    // 1b. Componentes que devolvem markup como string sao escapados pelo
+    //     renderizador — o que costuma ser uma surpresa. O aviso aponta o
+    //     `html.raw(...)` como a forma explicita de emitir markup.
+    if filename.ends_with(".tyl") {
+        for (idx, line) in raw.lines().enumerate() {
+            let trimmed = line.trim();
+            let looks_like_markup = trimmed.starts_with("return \"")
+                && trimmed.contains('<')
+                && trimmed.ends_with('"');
+            if !looks_like_markup {
+                continue;
+            }
+            diags.push(LintDiagnostic {
+                file: filename.to_string(),
+                line: idx + 1,
+                severity: "warning",
+                code: "W002",
+                message: "this component returns a string, which is escaped when rendered — \
+                          return html.raw(...) to emit markup, or return html.template(...)"
+                    .to_string(),
+            });
+        }
     }
 
     // 1. Real Luau / LuaX syntax check

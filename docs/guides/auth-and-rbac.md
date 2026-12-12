@@ -168,5 +168,8 @@ return ctx:redirect("/dashboard", 303)
 
 - Always enable `router.security_headers({ hsts = true })` behind HTTPS.
 - Protect browser form mutations with `router.csrf()` and include `<input type="hidden" name="_csrf" :value="csrf_token" />`.
-- Apply `router.rate_limit({ max = 15, window_secs = 60, path_prefix = "/auth" })` to block credential stuffing.
+- Apply `router.rate_limit({ max = 15, window = 60, path_prefix = "/auth" })` to block credential stuffing.
+  The limit is keyed on the **socket peer**, so a forged `X-Forwarded-For` cannot
+  bypass it. Behind a reverse proxy, add `trust_proxy = true` so the forwarded
+  address is used instead.
 - Set `APP_ENV=production` so internal stack traces are logged to `stderr` instead of returned to clients.

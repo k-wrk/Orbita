@@ -1,0 +1,174 @@
+# Changelog
+
+All notable changes to Orbita are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+> **Before 1.0** — a minor version (e.g. `0.6.0`) may change public APIs. A patch
+> release (e.g. `0.6.1`) never requires changes to your application. Every breaking
+> change is documented in [`UPGRADE.md`](UPGRADE.md) with a rating of how likely it is
+> to affect you.
+>
+> **From 1.0** — semantic versioning is guaranteed: `1.1.0` adds, `1.0.1` fixes,
+> `2.0.0` breaks.
+
+## [Unreleased]
+
+### Added
+
+- `ob:mongo` — MongoDB document store with an ActiveRecord-style ORM. Collections act
+  as models (`create`, `find`, `find_by`, `all`, `count`, `exists`, `update`, `toggle`,
+  `destroy`), a fluent query builder (`where`, `where_like`, `where_regex`,
+  `where_or_like`, `order_by`, `select`, `limit`, `offset`), aggregation pipelines,
+  and index management. BSON filters accept both native operators (`$gt`, `$gte`,
+  `$in`, `$or`, …) and SQL-style aliases (`>`, `>=`, `<`, `<=`, `=`, `!=`).
+  Configured through `[mongo]` in `config.toml` or `MONGODB_URL` / `MONGODB_POOL_SIZE`.
+
+### Security
+
+- **PostgreSQL connections honour `sslmode`.** Every PostgreSQL connection used to
+  travel in cleartext: the `postgres` crate's `NoTls` connector ignores
+  `sslmode=require`, and there was no way to change it. Orbita now ships a TLS
+  connector built on rustls — already in the dependency tree through `reqwest`, so
+  no new dependency and no system OpenSSL. `disable`, `prefer`, `require`,
+  `verify-ca` and `verify-full` are all honoured; `verify-*` rejects a server
+  certificate that does not chain to a trusted root.
+- **`ob:mongo` refuses server-side JavaScript.** `$where`, `$function`,
+  `$accumulator` and `$eval` are rejected at any depth, and filters, update
+  documents and aggregation stages are checked against allowlists — the counterpart
+  of the identifier validation `ob:db` already had. Opt in explicitly with
+  `mongo.connect(uri, { allow_server_side_js = true })`.
+- **The development signing secret is generated, not public.** `ob:auth` used a
+  hard-coded constant from the source tree to sign JWTs, session cookies and signed
+  URLs. It now generates a random 32-byte secret on first use and stores it in
+  `storage/.app_secret` with mode `0600`. Production still requires `APP_SECRET`.
+- **The installer verifies the download.** `install.sh` checks the published
+  SHA-256 before extracting anything, and refuses to install anything that is not
+  a regular file.
+- **The Tailwind binary is checksum-verified** against the release's
+  `sha256sums.txt` before it is written to disk, and re-verified on every run.
+- **The granular network allowlist works for every backend.** `mongodb://`,
+  `postgres://`, `mysql://` and `redis://` all collapsed to the literal scheme
+  prefix, so no host entry could ever match — apps with a database had to fall
+  back to blanket `--allow-net`. Entries may now be a bare host, a `host:port` or a
+  full URL.
+- **"Production" means the same thing everywhere.** `ob:auth` read the resolved
+  configuration while the router read `APP_ENV` directly, so an app configured
+  through `config.toml` leaked stack traces and the dev profiler while still
+  demanding an `APP_SECRET`.
+- **The rate limit can no longer be bypassed with a forged header.** It keyed on
+  `X-Forwarded-For`, which the client controls, so every request could claim a
+  new identity — and the buckets were never evicted, so memory grew without
+  bound. The identity is now the socket peer; the forwarded header is only
+  honoured with an explicit `trust_proxy = true`, and expired buckets are
+  evicted on every request.
+- **Signed URLs always expire.** `create_signed_url` without `expires_in`
+  produced a URL that never expired — a permanent bearer token that leaks into
+  proxy logs, browser history and `Referer` headers. Every signed URL now
+  carries an expiry (1 hour by default) and verification rejects a signature
+  that has none.
+- **The CSRF check can no longer be skipped with a content type.** Any request
+  whose `Content-Type` contained `application/json` skipped the whole check, and
+  `text/plain; application/json` is still a CORS-simple request that needs no
+  preflight. The token is now required for every state-changing request; the
+  only exemptions are stateless requests (`Authorization: Bearer`) and explicit
+  `router.csrf({ exempt = { … } })` path prefixes. The token comparison is now
+  constant-time, as the documentation always claimed.
+- **Cookies are marked `Secure` by default** (except on loopback), so a session
+  cookie no longer travels in cleartext.
+- **`http.fetch` refuses to reach the machine itself.** The resolved destination
+  is checked against loopback, private, link-local and cloud-metadata addresses,
+  and redirects are policed with the same rule.
+- **The embedded server has deadlines.** A request body trickled slowly no
+  longer holds a connection open forever, a hanging handler is abandoned after
+  60 s, and simultaneous connections are capped by a semaphore.
+- **Redirects stay on the site by default.** `ctx:redirect()` accepts only
+  relative paths; `//evil.com` is refused. External redirects need
+  `{ allow_external = true }`.
+- **A component can no longer inject raw HTML by accident.** A string returned
+  by a component is escaped like any other value — `html.raw()` is the explicit
+  opt-out. `html.escape_js()` and `html.escape_url()` were added for `<script>`
+  and `href`/`src` contexts, and `ob lint` now reports raw interpolation (`{{{`)
+  and components that return a markup string (`W002`) as warnings.
+- **The CSRF token is now reachable from the browser.** The web scaffold
+  publishes it in a `<meta name="csrf-token">` tag and the client runtime reads
+  it, so `data-ob-post` / `data-ob-delete` actions keep working and islands can
+  use the global `csrfToken` binding.
+- **`ctx:redirect()` accepts same-origin absolute URLs.** A redirect to the
+  application's own host is not an open redirect, so it no longer needs the
+  `allow_external` opt-in; only a redirect to *another* host does.
+- **A custom S3 endpoint must use `https://`**, and object keys are rejected if
+  they try to escape the bucket prefix.
+- **The package cache is re-verified on a cache hit.** The cache directory is
+  addressed by the hash of its content, but that only proves where it was put —
+  a tampered cache was materialised while `ob.lock` still reported a matching
+  hash. The cached copy is now re-hashed and evicted on any mismatch.
+- **The CSRF check can no longer be skipped with a content type.** Any request
+  whose `Content-Type` contained `application/json` skipped the whole check, and
+  `text/plain; application/json` is still a CORS-simple request that needs no
+  preflight. The token is now required for every state-changing request; the
+  only exemptions are stateless requests (`Authorization: Bearer`) and explicit
+  `router.csrf({ exempt = { … } })` path prefixes. The token comparison is now
+  constant-time, as the documentation always claimed.
+
+### Fixed
+
+- **PostgreSQL connections no longer abort the process.** The `postgres` crate's
+  synchronous API calls `block_on` on a private runtime, which panicked with
+  *"Cannot start a runtime from within a runtime"* because Orbita's runtime is
+  already a tokio runtime. The PostgreSQL pool now runs on a dedicated driver
+  thread per connection, mirroring `ob:mongo`.
+- **The PostgreSQL pool is concurrent again.** Routing every statement through a
+  single driver thread serialised them: four parallel queries took 8.12s instead
+  of 2.09s. Each connection has its own thread, with a fixed slot during
+  transactions.
+- **A wedged database connection can no longer hang a request forever.** The
+  PostgreSQL driver waits with a 30s timeout and asks the server to cancel
+  long-running statements.
+- **Connections are validated eagerly.** `mongo.connect()` and `db.connect()` now
+  fail immediately on a wrong host, port, password or TLS mode, with the real
+  reason, instead of surfacing it on the first query.
+- **`ob:db` no longer misplaces bound parameters on PostgreSQL.** A `?` inside a
+  SQL comment or a dollar-quoted string was counted as a placeholder, shifting the
+  numbering and binding parameters to the wrong columns.
+- **Large BSON integers are no longer truncated.** An `Int64` above 2³¹−1 used to
+  read back as `i32::MAX`; it is now surfaced exactly, as a number up to 2⁵³ and
+  as a string beyond it.
+- **`ob:mongo` results are bounded.** `find_all`, `all`, `where(...):all()` and
+  `aggregate` return at most 1000 documents by default
+  (`mongo.connect(uri, { default_limit = … })`).
+- `ob:db` now rejects `mongodb://` URLs with a clear error instead of silently
+  opening a SQLite file named `mongodb:`.
+- `coll:find()` now takes an id only; use `find_one(filters)` for a single
+  document and `find_all(filters)` for a list.
+- `ob db --help` no longer claims the migrations are SQLite-only.
+- The rate limit now honours the documented `window` option (only `window_secs`
+  was read, so the value used by the scaffold and the guides was ignored);
+  `window_secs` remains as an alias, and `window` also accepts a duration
+  string such as `"1m"`.
+- `app:mount_dir(dir)` now exists, as the documentation described: it mounts a
+  directory of routes at their natural paths.
+
+## [0.5.0]
+
+### Added
+
+- `ob:db` — unified multi-driver SQL layer for SQLite (bundled WAL pool), PostgreSQL
+  (pooled) and MySQL, with ActiveRecord shortcuts, a `JOIN` DSL, and a typed schema
+  builder.
+- `ob:cli` — subcommand parser and terminal UI (`box`, `table`, `progress`, `ask`,
+  `confirm`, `choose`), plus `ob cmd <name>` for project-local commands.
+- `ob:cache` — three-layer caching: compiled template cache, HTTP `ETag` / `304`, and
+  pluggable Memory / SQLite / Redis drivers.
+- `ob:auth` — HS256 JWT, signed cookies, policies and gates, `ob g auth`.
+- Durable workflows (`ob:workflow`), queues and cron (`ob:queue`, `ob:cron`), storage
+  with local and S3/R2 drivers (`ob:storage`), and mail (`ob:mail`).
+- `ob build --compile` — single-file executable bundling the runtime, TypeLua sources,
+  templates and assets.
+- Spring Boot-style TOML profiles (`config.<profile>.toml`), automatic `.env` loading
+  with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
+- AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
+
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/k-wrk/Orbita/releases/tag/v0.5.0

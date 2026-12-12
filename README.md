@@ -34,6 +34,7 @@
 - **Three Project Scaffolds** — `ob init --web` (Fullstack SSR + Islands), `ob init --api` (JSON REST API with CORS, Rate Limit & JWT), and `ob init --cli` (standalone terminal tools).
 - **Clean `.tyl` + `.html` Views & Reactive Islands** — Angular/Vue-style `.html` templates (`@if`, `@for ... @empty`, `:attr`, `<slot />`, `{{ asset() }}`) plus client-side Islands using `reactive()` / `signal()` auto-compiled to ES Modules (zero Node.js).
 - **Multi-Database `ob:db` + Migrations** — Unified API for **SQLite** (bundled WAL pool), **PostgreSQL** (pooled), and **MySQL**, with ActiveRecord shortcuts, `JOIN` DSL, `ob db migrate`, `ob db rollback`, and `ob db seed`.
+- **MongoDB (`ob:mongo`)** — Document store with an ActiveRecord-style ORM: collections as models, BSON filters, aggregation pipelines, and index management, backed by a multi-threaded driver pool.
 - **Three-Layer Caching (`ob:cache`)** — Automatic compiled template cache, HTTP `ETag` / `304` / `{{ asset(...) }}`, and pluggable **Memory**, **SQLite (Solid Cache)**, and **Redis/Valkey** drivers.
 - **Auth, Security & Batteries Included** — `ob:auth` (HS256 JWT, signed cookies, Policies/Gates, `ob g auth`), Argon2id passwords, CSRF/CORS/Rate Limit, Durable Workflows, Queues/Cron, Storage (Local + S3/R2), Mail, WebSockets/SSE, Broadcast, and `ob:i18n`.
 - **Terminal CLIs & Custom Commands** — `ob:cli` subcommand parser + Charm/SymfonyStyle UI (`box`, `table`, `progress`, `ask`, `confirm`, `choose`) and Laravel Artisan-style `ob cmd <name>`.
@@ -133,6 +134,7 @@ app:run()
 | `ob g app\|route\|component\|migration\|auth\|command` | Rails/Laravel-style code generators |
 | `ob run [--watch] <file\|script>` | Run TypeLua/Lua with optional Live Reload |
 | `ob db migrate \| rollback \| seed \| status` | SQL migrations & seeds (SQLite, Postgres, MySQL) |
+| `ob docs ob:mongo` | MongoDB document store & ORM reference |
 | `ob cmd [name] [args...]` | Run custom project commands from `src/commands/` |
 | `ob console` (`ob tinker`) | Project-aware interactive REPL |
 | `ob test [path]` | Run `*_test.tyl` / `*_test.lua` test suites |
@@ -140,6 +142,25 @@ app:run()
 | `ob docs [topic]` / `ob search <query>` | Built-in offline documentation reference |
 | `ob tailwind [args...]` | Zero-Node standalone Tailwind CSS v4 CLI |
 | `ob fmt` / `ob lint` / `ob lsp` | Formatter, linter, and Language Server |
+
+---
+
+## Roadmap
+
+Orbita is heading to **v1.0.0**. The plan is public and tracked in
+[`ROADMAP.md`](ROADMAP.md), with every release summarised in
+[`CHANGELOG.md`](CHANGELOG.md):
+
+| Milestone | Theme |
+| :--- | :--- |
+| **0.6.0** | Foundations — full guides bundled in the binary, CI gates, `ob doctor`, `ob routes` |
+| **0.7.0** | Developer kit — project scaffolding with `just`/`infra`, `ob g model`, schema-derived migrations |
+| **0.8.0** | Operations — health endpoints, Problem+JSON, tests against real databases |
+| **0.9.0** | Stabilisation — task-oriented guides, polish, feature freeze |
+| **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |
+
+Until 1.0, a minor version may change public APIs; a patch release never does. Breaking
+changes are always documented in [`UPGRADE.md`](UPGRADE.md).
 
 ---
 

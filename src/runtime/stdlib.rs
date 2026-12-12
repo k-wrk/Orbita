@@ -57,7 +57,7 @@ pub fn load_builtin_module(lua: &Lua, name: &str, ctx: &RuntimeContext) -> LuaRe
         "ob:process" => build_process_module(lua, ctx.clone())?,
         "ob:config" => build_config_module(lua, ctx.clone())?,
         "ob:cache" => crate::runtime::cache::build_cache_module(lua)?,
-        "ob:log" => crate::runtime::observability::build_log_module(lua)?,
+        "ob:log" => crate::runtime::observability::build_log_module(lua, ctx.project_dir.clone())?,
         "ob:queue" => crate::runtime::jobs::build_queue_module(lua, ctx.clone())?,
         "ob:cron" => crate::runtime::jobs::build_cron_module(lua)?,
         "ob:context" => crate::runtime::context::build_context_module(lua)?,
@@ -298,11 +298,167 @@ fn shared_http_client() -> Result<&'static reqwest::Client, mlua::Error> {
             .tcp_nodelay(true)
             .pool_max_idle_per_host(64)
             .pool_idle_timeout(Duration::from_secs(60))
+            .redirect(fetch_redirect_policy())
             .build()
             .map_err(|e| format!("http.fetch: {e}"))
     });
     res.as_ref().map_err(|e| mlua::Error::RuntimeError(e.clone()))
 }
+
+/// Hostnames that always point at the machine itself or at cloud metadata.
+const SSRF_BLOCKED_HOSTS: &[&str] = &[
+    "localhost",
+    "localhost.localdomain",
+    "ip6-localhost",
+    "metadata",
+    "metadata.google.internal",
+    "metadata.goog",
+    "instance-data",
+];
+
+/// Whether an IP address must not be reached by `http.fetch`.
+///
+/// Blocking loopback, private, link-local and multicast addresses is what
+/// stops a request built from user input from reaching the machine itself,
+/// the local network or the cloud metadata service.
+fn is_blocked_fetch_ip(ip: &std::net::IpAddr) -> bool {
+    // `IpAddr::is_private` and `is_broadcast` are still unstable, so the
+    // ranges are checked explicitly.
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                // 10.0.0.0/8
+                || v4.octets()[0] == 10
+                // 172.16.0.0/12
+                || (v4.octets()[0] == 172 && (16..=31).contains(&v4.octets()[1]))
+                // 192.168.0.0/16
+                || (v4.octets()[0] == 192 && v4.octets()[1] == 168)
+                // 169.254.0.0/16 (includes the cloud metadata address)
+                || (v4.octets()[0] == 169 && v4.octets()[1] == 254)
+                // 100.64.0.0/10 (carrier-grade NAT)
+                || (v4.octets()[0] == 100 && (64..=127).contains(&v4.octets()[1]))
+                // 0.0.0.0/8
+                || v4.octets()[0] == 0
+                // 127.0.0.0/8
+                || v4.octets()[0] == 127
+                // 224.0.0.0/4 and 240.0.0.0/4
+                || v4.octets()[0] >= 224
+        }
+        std::net::IpAddr::V6(v6) => {
+            let seg = v6.segments();
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                // fc00::/7 — unique local
+                || (seg[0] & 0xfe00) == 0xfc00
+                // fe80::/10 — link local
+                || (seg[0] & 0xffc0) == 0xfe80
+                // ::ffff:0:0/96 — IPv4-mapped, checked through the v4 rules
+                || (seg[0] == 0 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0 && seg[4] == 0 && seg[5] == 0xffff)
+        }
+    }
+}
+
+/// Validates the destination of an outgoing request.
+///
+/// The host is resolved and **every** address it maps to is checked, so a
+/// name that resolves to an internal address is rejected. This runs before
+/// the request, and the redirect policy re-applies it to each hop.
+async fn check_fetch_destination(url: &str) -> Result<(), mlua::Error> {
+    let parsed = reqwest::Url::parse(url)
+        .map_err(|e| mlua::Error::RuntimeError(format!("http.fetch: invalid URL '{url}': {e}")))?;
+
+    match parsed.scheme() {
+        "http" | "https" => {}
+        other => {
+            return Err(mlua::Error::RuntimeError(format!(
+                "http.fetch: the '{other}' scheme is not allowed"
+            )));
+        }
+    }
+
+    let Some(host) = parsed.host_str() else {
+        return Err(mlua::Error::RuntimeError(format!(
+            "http.fetch: '{url}' has no host"
+        )));
+    };
+
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let lowered = host.to_ascii_lowercase();
+
+    if SSRF_BLOCKED_HOSTS.contains(&lowered.as_str()) {
+        return Err(mlua::Error::RuntimeError(format!(
+            "http.fetch: the destination '{host}' is not allowed"
+        )));
+    }
+
+    // A literal address is checked directly.
+    if let Ok(ip) = lowered.parse::<std::net::IpAddr>() {
+        if is_blocked_fetch_ip(&ip) {
+            return Err(mlua::Error::RuntimeError(format!(
+                "http.fetch: the destination '{host}' is not allowed"
+            )));
+        }
+        return Ok(());
+    }
+
+    // Otherwise resolve the name and check every address it maps to.
+    let addrs = tokio::net::lookup_host((host, parsed.port_or_known_default().unwrap_or(443)))
+        .await
+        .map_err(|e| {
+            mlua::Error::RuntimeError(format!("http.fetch: could not resolve '{host}': {e}"))
+        })?;
+
+    let mut checked = 0usize;
+    for addr in addrs {
+        checked += 1;
+        if is_blocked_fetch_ip(&addr.ip()) {
+            return Err(mlua::Error::RuntimeError(format!(
+                "http.fetch: the destination '{host}' resolves to an address that is not allowed"
+            )));
+        }
+    }
+    if checked == 0 {
+        return Err(mlua::Error::RuntimeError(format!(
+            "http.fetch: '{host}' did not resolve to any address"
+        )));
+    }
+    Ok(())
+}
+
+/// A redirect policy that refuses to follow a redirect to a blocked host.
+///
+/// The client follows redirects by default, so a permitted URL could redirect
+/// to `http://169.254.169.254/` and reach the metadata service.
+fn fetch_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let url = attempt.url();
+        let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+        let host = host.trim_start_matches('[').trim_end_matches(']');
+
+        let blocked_host = SSRF_BLOCKED_HOSTS.contains(&host)
+            || host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| is_blocked_fetch_ip(&ip));
+
+        if blocked_host {
+            attempt.error("http.fetch: the redirect target is not allowed")
+        } else {
+            attempt.follow()
+        }
+    })
+}
+
+/// Default number of simultaneous connections the embedded server accepts.
+const DEFAULT_MAX_CONNECTIONS: usize = 512;
+
+/// How long the server waits for a request body.
+const BODY_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long a request handler may run before the request is abandoned.
+const HANDLER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     let t = lua.create_table()?;
@@ -317,6 +473,12 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                 perms
                     .check_net(&url)
                     .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+
+                // The network permission is a host allowlist; it says nothing
+                // about *where* that host points. Resolve it and refuse the
+                // machine itself, the local network and the cloud metadata
+                // service.
+                check_fetch_destination(&url).await?;
 
                 let client = shared_http_client()?;
 
@@ -506,6 +668,13 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 
                 let graceful = GracefulShutdown::new();
                 let served = Arc::new(AtomicUsize::new(0));
+                // Limite de conexões simultâneas: cada uma ocupa uma task.
+                let max_connections = std::env::var("ORBITA_MAX_CONNECTIONS")
+                    .ok()
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .filter(|n| *n > 0)
+                    .unwrap_or(DEFAULT_MAX_CONNECTIONS);
+                let conn_semaphore = Arc::new(tokio::sync::Semaphore::new(max_connections));
                 let mut ctrl_c = std::pin::pin!(tokio::signal::ctrl_c());
 
                 loop {
@@ -572,7 +741,12 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                         .into_owned();
                     let watched = graceful.watch(conn);
 
+                    // Cada conexão ocupa uma task. Sem um semáforo, um
+                    // atacante abre conexões até esgotar os recursos do
+                    // processo. O limite é aplicado *antes* do spawn.
+                    let conn_permit = conn_semaphore.clone().acquire_owned().await.ok();
                     let handle = tokio::spawn(async move {
+                        let _permit = conn_permit;
                         if let Err(e) = watched.await {
                             let msg = e.to_string();
                             if !msg.contains("connection closed before message completed") {
@@ -745,19 +919,36 @@ async fn handle_hyper_request_inner(
     for (k, v) in req.headers() {
         // Hyper HeaderName::as_str() is already guaranteed lowercase
         let key = k.as_str();
-        if let Ok(val) = v.to_str() {
-            if compress && key == "accept-encoding" && val.contains("gzip") {
-                accepts_gzip = true;
-            }
-            let _ = headers_tbl.raw_set(key, val);
+        // A header value that is not valid ASCII (or contains bytes that are
+        // not allowed in a header) used to be dropped **silently**, so
+        // `ctx.headers["x-token"]` would be `nil` and an auth check written
+        // against it would pass empty instead of failing. Non-ASCII values
+        // are now exposed with their raw bytes.
+        let val = match v.to_str() {
+            Ok(text) => text.to_string(),
+            Err(_) => String::from_utf8_lossy(v.as_bytes()).into_owned(),
+        };
+        if compress && key == "accept-encoding" && val.contains("gzip") {
+            accepts_gzip = true;
         }
+        let _ = headers_tbl.raw_set(key, val);
     }
 
     // Lê body binário com limite de tamanho (proteção contra DoS / OOM + uploads binários intactos)
+    //
+    // O limite de bytes não impede um *trickle*: o cliente envia os headers
+    // depressa e vai despejando o body aos poucos, retendo a conexão
+    // indefinidamente. Um prazo de leitura fecha essa janela.
     let limited_body = Limited::new(req.into_body(), max_body_size);
-    let body_bytes = match limited_body.collect().await {
-        Ok(collected) => collected.to_bytes(),
-        Err(_) => return plain_error_response(413, "Payload Too Large"),
+    let body_bytes = match tokio::time::timeout(
+        BODY_READ_TIMEOUT,
+        limited_body.collect(),
+    )
+    .await
+    {
+        Ok(Ok(collected)) => collected.to_bytes(),
+        Ok(Err(_)) => return plain_error_response(413, "Payload Too Large"),
+        Err(_) => return plain_error_response(408, "Request Timeout"),
     };
     let body_lua = if body_bytes.is_empty() {
         match lua.create_string("") {
@@ -797,7 +988,20 @@ async fn handle_hyper_request_inner(
     let _ = req_tbl.raw_set("headers", headers_tbl);
     let _ = req_tbl.raw_set("body", body_lua);
 
-    let res_val = match crate::runtime::context::with_task_context(handler.call_async::<Value>(req_tbl)).await {
+    // Um handler pendurado consome a conexão e a task indefinidamente.
+    let res_val = match tokio::time::timeout(
+        HANDLER_TIMEOUT,
+        crate::runtime::context::with_task_context(handler.call_async::<Value>(req_tbl)),
+    )
+    .await
+    {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => Err(e),
+        Err(_) => {
+            return plain_error_response(504, "Gateway Timeout");
+        }
+    };
+    let res_val = match res_val {
         Ok(v) => v,
         Err(e) => {
             eprintln!("HTTP handler error: {e}");
@@ -1254,6 +1458,19 @@ pub fn build_html_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
         "escape",
         lua.create_function(|_, text: String| Ok(escape_html(&text)))?,
     )?;
+    // Escaping for a JavaScript string literal.
+    //
+    // `escape_html` is not enough inside `<script>`: `</script>` still closes
+    // the element, and a quote still ends the literal.
+    t.set(
+        "escape_js",
+        lua.create_function(|_, text: String| Ok(escape_js(&text)))?,
+    )?;
+    // Escaping for a URL attribute, rejecting dangerous schemes.
+    t.set(
+        "escape_url",
+        lua.create_function(|_, url: String| Ok(escape_url(&url)))?,
+    )?;
     t.set(
         "raw",
         lua.create_function(|lua, raw_html: String| {
@@ -1452,6 +1669,61 @@ fn is_void_tag(tag: &str) -> bool {
     )
 }
 
+/// Escapes a string for use inside a JavaScript string literal.
+///
+/// `escape_html` is not enough in a `<script>` block: `</script>` closes the
+/// element whatever the escaping, and a quote still terminates the literal.
+pub fn escape_js(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '\'' => out.push_str("\\'"),
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Escapes a URL for use in an `href`/`src` attribute.
+///
+/// A URL whose scheme is not `http`, `https`, `mailto` or a relative path is
+/// rejected: `javascript:` and `data:` are the usual XSS vectors.
+pub fn escape_url(input: &str) -> String {
+    let trimmed = input.trim();
+    let lowered = trimmed.to_ascii_lowercase();
+    let scheme_ok = lowered.starts_with("http://")
+        || lowered.starts_with("https://")
+        || lowered.starts_with("mailto:")
+        || lowered.starts_with('/')
+        || lowered.starts_with('#')
+        || lowered.starts_with('?')
+        || !lowered.contains(':');
+    if !scheme_ok {
+        return String::new();
+    }
+    let mut out = String::with_capacity(trimmed.len());
+    for ch in trimmed.chars() {
+        match ch {
+            '"' => out.push_str("%22"),
+            '\'' => out.push_str("%27"),
+            '<' => out.push_str("%3C"),
+            '>' => out.push_str("%3E"),
+            '`' => out.push_str("%60"),
+            ' ' => out.push_str("%20"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 pub fn escape_html(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
@@ -1545,7 +1817,11 @@ fn get_or_init_template_helpers(lua: &Lua, ctx: Option<&RuntimeContext>) -> LuaR
             Value::Function(func) => {
                 let res = func.call::<Value>(props)?;
                 match res {
-                    Value::String(s) => Ok(s.to_str()?.to_string()),
+                    // A string returned by a component is **text**: it is
+                    // escaped like any other interpolated value. A component
+                    // that legitimately produces markup returns
+                    // `html.raw(...)` (or a vnode), which is emitted as is.
+                    Value::String(s) => Ok(escape_html(&s.to_str()?)),
                     other => render_vnode(&other),
                 }
             }
@@ -1655,6 +1931,26 @@ fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
                 .hash_password(password.as_bytes(), &salt)
                 .map_err(|e| mlua::Error::RuntimeError(format!("crypto.hash_password: {e}")))?;
             Ok(hash.to_string())
+        })?,
+    )?;
+
+    // Whether a stored hash should be upgraded.
+    //
+    // Legacy `ob_sha256$…` hashes are iterated SHA-256: fast to brute-force on
+    // a GPU. They are still accepted for verification (removing them would
+    // lock out every existing user), but applications should re-hash the
+    // password on the next successful login:
+    //
+    //     if crypto.verify_password(pw, user.password_hash) then
+    //         if crypto.needs_rehash(user.password_hash) then
+    //             user.password_hash = crypto.hash_password(pw)
+    //             user:save()
+    //         end
+    //     end
+    t.set(
+        "needs_rehash",
+        lua.create_function(|_, stored: String| {
+            Ok(!stored.starts_with("$argon2id$") && !stored.starts_with("$argon2i$"))
         })?,
     )?;
 
@@ -2010,4 +2306,55 @@ fn build_config_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     )?;
 
     Ok(t)
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn blocks_internal_and_metadata_addresses() {
+        use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+        // Loopback
+        assert!(is_blocked_fetch_ip(&IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        assert!(is_blocked_fetch_ip(&IpAddr::V6(Ipv6Addr::LOCALHOST)));
+        // Private ranges
+        assert!(is_blocked_fetch_ip(&"10.0.0.1".parse().unwrap()));
+        assert!(is_blocked_fetch_ip(&"172.16.0.1".parse().unwrap()));
+        assert!(is_blocked_fetch_ip(&"192.168.1.1".parse().unwrap()));
+        // Link-local (the cloud metadata address)
+        assert!(is_blocked_fetch_ip(&"169.254.169.254".parse().unwrap()));
+        // Carrier-grade NAT
+        assert!(is_blocked_fetch_ip(&"100.64.0.1".parse().unwrap()));
+        // IPv6 unique local and link-local
+        assert!(is_blocked_fetch_ip(&"fd00::1".parse().unwrap()));
+        assert!(is_blocked_fetch_ip(&"fe80::1".parse().unwrap()));
+
+        // A public address is allowed.
+        assert!(!is_blocked_fetch_ip(&"93.184.216.34".parse().unwrap()));
+        assert!(!is_blocked_fetch_ip(&"2606:2800:220:1::".parse().unwrap()));
+    }
+
+    #[test]
+    fn escapes_strings_for_a_javascript_context() {
+        assert_eq!(escape_js("</script>"), "\\u003c/script\\u003e");
+        assert_eq!(escape_js("a\"b"), "a\\\"b");
+        assert_eq!(escape_js("a'b"), "a\\'b");
+        assert_eq!(escape_js("line\n"), "line\\n");
+    }
+
+    #[test]
+    fn rejects_dangerous_url_schemes() {
+        assert_eq!(escape_url("javascript:alert(1)"), "");
+        assert_eq!(escape_url("data:text/html,<script>"), "");
+        // A relative or http(s) URL survives, with the dangerous characters
+        // percent-encoded.
+        assert_eq!(escape_url("/dashboard"), "/dashboard");
+        assert_eq!(escape_url("https://example.com/a b"), "https://example.com/a%20b");
+        assert_eq!(
+            escape_url("https://example.com/?q=\"x\""),
+            "https://example.com/?q=%22x%22"
+        );
+    }
 }

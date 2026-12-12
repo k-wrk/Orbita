@@ -8,6 +8,19 @@ use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
 
+/// Resolves the HMAC secret used to sign JWTs, session cookies and signed URLs.
+///
+/// Order of precedence:
+///   1. an explicit secret passed by the caller;
+///   2. `APP_SECRET` / `[app].secret` from the resolved configuration;
+///   3. in production: an error — a signing secret is mandatory;
+///   4. otherwise: a per-installation secret generated at random and stored in
+///      `storage/.app_secret`.
+///
+/// Step 4 replaces the old hard-coded `"orbita-dev-secret-change-in-production"`
+/// constant. That constant was public in the repository, so anyone could forge
+/// a session cookie or an `role = "admin"` JWT for any deployment that did not
+/// explicitly set `APP_SECRET`.
 fn resolve_secret(explicit: Option<String>) -> LuaResult<String> {
     if let Some(s) = explicit
         && !s.is_empty()
@@ -25,7 +38,51 @@ fn resolve_secret(explicit: Option<String>) -> LuaResult<String> {
                 .into(),
         ));
     }
-    Ok("orbita-dev-secret-change-in-production".to_string())
+    Ok(local_dev_secret(&cwd))
+}
+
+/// Loads the per-installation development secret, generating it on first use.
+///
+/// The secret is persisted so sessions survive restarts, but it is random and
+/// never leaves the machine. When it cannot be persisted (read-only project
+/// directory), an ephemeral secret is used for this process only.
+fn local_dev_secret(project_dir: &std::path::Path) -> String {
+    let path = project_dir.join("storage").join(".app_secret");
+
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let trimmed = existing.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+
+    let secret = hex::encode(crate::runtime::stdlib::generate_random_bytes(32));
+
+    if let Some(parent) = path.parent()
+        && std::fs::create_dir_all(parent).is_ok()
+    {
+        // Restrict to the owner: the file is a signing key.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::write(&path, &secret);
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = std::fs::write(&path, &secret);
+        }
+        eprintln!(
+            "ob:auth: generated a development signing secret at {} — set APP_SECRET for a stable one across machines.",
+            path.display()
+        );
+    } else {
+        eprintln!(
+            "ob:auth: could not persist a development signing secret; using an ephemeral one (sessions will not survive a restart)."
+        );
+    }
+
+    secret
 }
 
 fn b64url_encode(data: &[u8]) -> String {
