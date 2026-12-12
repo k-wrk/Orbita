@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a typed `NULL`). A value that cannot be converted fails with a message naming the parameter
   (`parameter $2 is a float8 column, and the text 'abc' cannot be used as one`). Found by running the
   scaffold's tests on a real PostgreSQL 16.
+- **MySQL: `default_now()` creates a valid column.** The DDL used `DEFAULT CURRENT_TIMESTAMP` on a
+  `TEXT` column, which MySQL rejects ("Invalid default value"), so `conn:create_tables` and every
+  `ob g model` migration with a timestamp failed. MySQL now gets `DEFAULT (UTC_TIMESTAMP())`.
 - **PostgreSQL errors say why.** The driver reported every server error as "db error"; the message
   and SQLSTATE are now shown (`syntax error at or near "AUTOINCREMENT" (SQLSTATE 42601)`), in queries
   and in `ob db migrate` / `rollback`.

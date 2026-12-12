@@ -82,7 +82,7 @@ return Issues
 | `db.text()` | `:not_null()`, `:unique()`, `:default("val")` | `TEXT` (`VARCHAR(255)` for `unique`/`PK` on MySQL) |
 | `db.real()` | `:not_null()`, `:default(0.0)` | `REAL` / `DOUBLE PRECISION` / `DOUBLE` |
 | `db.boolean()` | `:default(false)` | `INTEGER` (`0`/`1`) |
-| `db.datetime()` | `:default_now()` | `TEXT DEFAULT (datetime('now'))` / `CURRENT_TIMESTAMP` |
+| `db.datetime()` | `:default_now()` | `TEXT DEFAULT (datetime('now'))` / `TEXT DEFAULT CURRENT_TIMESTAMP` / `TEXT DEFAULT (UTC_TIMESTAMP())` |
 | `db.blob()` | `:not_null()` | `BLOB` / `BYTEA` / `BLOB` |
 | Any column | `:references("users", "id")` | `REFERENCES users(id)` foreign key constraint |
 

@@ -80,10 +80,13 @@ impl ColumnSpec {
             parts.push("UNIQUE".to_string());
         }
         if let Some(ref def) = self.default_sql {
-            let norm_def = if dialect != DbDialect::Sqlite && def == "(datetime('now'))" {
-                "CURRENT_TIMESTAMP"
-            } else {
-                def.as_str()
+            // `default_now()` on a datetime column (stored as TEXT). MySQL accepts an expression
+            // default on TEXT only in parentheses, and `UTC_TIMESTAMP()` matches SQLite's UTC
+            // `datetime('now')`.
+            let norm_def = match (dialect, def.as_str()) {
+                (DbDialect::Postgres, "(datetime('now'))") => "CURRENT_TIMESTAMP",
+                (DbDialect::Mysql, "(datetime('now'))") => "(UTC_TIMESTAMP())",
+                _ => def.as_str(),
             };
             parts.push(format!("DEFAULT {norm_def}"));
         }

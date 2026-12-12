@@ -381,7 +381,9 @@ mod tests {
         );
         let my = create_table_sql("posts", &cols, DbDialect::Mysql);
         assert!(
-            my.contains("id BIGINT PRIMARY KEY AUTO_INCREMENT") && my.contains("price DOUBLE"),
+            my.contains("id BIGINT PRIMARY KEY AUTO_INCREMENT")
+                && my.contains("price DOUBLE")
+                && my.contains("created_at TEXT DEFAULT (UTC_TIMESTAMP())"),
             "{my}"
         );
     }
