@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.5: Trust](v0.9.5.md)** *(2026-12-12)*
+  An access log with request ids, guides verified by running them, tests on macOS and Windows, and the 1.0 promise.
 - **[Orbita v0.9.4: Column types](v0.9.4.md)** *(2026-12-12)*
   Dates, decimals, JSON and UUIDs read and write as text on PostgreSQL and MySQL.
 - **[Orbita v0.9.3: Distribution & tooling](v0.9.3.md)** *(2026-12-12)*

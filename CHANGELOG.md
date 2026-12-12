@@ -14,6 +14,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-12
+
+*Milestone 0.9.5, "Trust".*
+
+### Added
+
+- **Access log.** `http.serve` writes one line per finished request with the method, path (no query
+  string), status, duration and `request_id`: JSON in production and with `LOG_FORMAT=json`,
+  `[info] GET /items 200 3.4ms request_id=...` otherwise. Probes under `/_orbita/` are skipped and
+  `ORBITA_ACCESS_LOG=off` turns it off.
+- **CI runs the tests on macOS and Windows** (`portable` job), next to the Linux job with the
+  database services.
+- **The 1.0 compatibility promise** in the README: what semantic versioning covers
+  (`tests/snapshots/surface.txt`), and the deprecation rule.
+- **`UPGRADE.md` is public**, with the steps for every release since 0.6.
+- **`cargo binstall` metadata** (`[package.metadata.binstall]`) pointing at the release archives. It
+  takes effect once the crate is published (LB-09).
+
+### Fixed
+
+- **`ob g app` told you to mount the app in `src/server.tyl`**, a file the scaffolds do not have.
+  It names the entry file the project actually has (`src/main.tyl`).
+- **Two Portuguese texts in generated code**: the sample page of `ob g app` ("Primeiro item de ...")
+  and the web scaffold's home page. The language check now also looks for them.
+- The PostgreSQL "TLS connection failed, retrying without TLS" warning printed once per pooled
+  connection; it prints once per process and says how to silence it (`sslmode=disable`).
+- `SHA256SUMS` mixed upper and lower case hashes; they are lower case now.
+- **Guides checked by running them** on a clean project (SQLite, and PostgreSQL 16 for the REST API
+  tutorial). Corrections:
+  - the tutorials' SQL migrations are SQLite's (`AUTOINCREMENT`); the PostgreSQL and MySQL
+    equivalents are stated;
+  - `Posts:create` returns the record, not an id, so `Posts:find(id)` in the mini-blog tutorial
+    returned `nil`;
+  - the fluent query examples used `:select("a", "b")`, `:join(table, "a = b")` and
+    `:where("x = ?", 1)`, which are not the API (`:select({ ... })`, `:join(table, left, right)`,
+    `:where(col, op, value)`); the same cheat sheet is embedded in `ob docs`;
+  - migrations are numbered (`001_...`), not timestamped, and need their `-- +migrate Down` section to
+    be rolled back;
+  - a generated placeholder page that still calls `model.items()` answers 500 after you replace the
+    model.
+
 ## [0.9.4] - 2026-12-12
 
 *Column types on PostgreSQL and MySQL.*
@@ -518,7 +559,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/k-wrk/Orbita/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/k-wrk/Orbita/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/k-wrk/Orbita/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/k-wrk/Orbita/compare/v0.9.1...v0.9.2

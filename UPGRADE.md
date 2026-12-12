@@ -34,6 +34,26 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 0.9.5
+
+No breaking changes. The server now prints one access line per request on stdout (`ORBITA_ACCESS_LOG=off` turns it off); log shippers will see it next to your own `ob:log` lines.
+
+## 0.9.4
+
+No breaking changes. Date, numeric, JSON and UUID columns that read as `nil` (PostgreSQL) or as a debug dump (MySQL) now return text.
+
+## 0.9.3
+
+No breaking changes.
+
+## 0.9.2
+
+No breaking changes. `ob db migrate` may wait for another instance (`ORBITA_MIGRATION_LOCK_TIMEOUT`).
+Scaffolds should add `storage/*.migrate.lock` to `.gitignore`. On PostgreSQL, text values for numeric
+columns are now converted instead of failing with a 500.
+
+---
+
 ## 0.9.1
 
 ### 🟡 Validation messages are English
@@ -272,17 +292,3 @@ are unaffected — they return a vnode, not a string.
 *Not yet released.*
 
 See the [roadmap](ROADMAP.md) for what is planned.
-
-## 0.9.2
-
-No breaking changes. `ob db migrate` may wait for another instance (`ORBITA_MIGRATION_LOCK_TIMEOUT`).
-Scaffolds should add `storage/*.migrate.lock` to `.gitignore`. On PostgreSQL, text values for numeric
-columns are now converted instead of failing with a 500.
-
-## 0.9.3
-
-No breaking changes.
-
-## 0.9.4
-
-No breaking changes. Date, numeric, JSON and UUID columns that read as `nil` (PostgreSQL) or as a debug dump (MySQL) now return text.
