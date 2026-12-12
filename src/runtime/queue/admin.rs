@@ -201,23 +201,14 @@ pub fn command(lua: &Lua, args: &[String]) -> anyhow::Result<()> {
             let n = if target == "all" {
                 rt.driver.retry(lua, None)
             } else {
-                let id = JobId::Int(
-                    target
-                        .parse()
-                        .map_err(|_| anyhow::anyhow!("not a job id: {target}"))?,
-                );
-                rt.driver.retry(lua, Some(&id))
+                rt.driver.retry(lua, Some(&job_id(target)))
             }
             .map_err(map)?;
             println!("{n} job(s) put back in the queue");
         }
         "forget" => {
             let target = arg(1).ok_or_else(|| anyhow::anyhow!("usage: ob queue forget <id>"))?;
-            let id = JobId::Int(
-                target
-                    .parse()
-                    .map_err(|_| anyhow::anyhow!("not a job id: {target}"))?,
-            );
+            let id = job_id(target);
             if rt.driver.forget(lua, &id).map_err(map)? {
                 println!("forgot job {target}");
             } else {
@@ -254,8 +245,15 @@ pub fn command(lua: &Lua, args: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `ob queue import-legacy`: moves the waiting jobs of the 0.9.5 `_orbita_jobs` table (SQLite) into
-/// the configured queue and marks the old rows `imported`. Run it once after upgrading.
+/// A job id as typed: a number for the `database` driver, text for the others.
+fn job_id(text: &str) -> JobId {
+    text.parse()
+        .map(JobId::Int)
+        .unwrap_or_else(|_| JobId::Str(text.to_string()))
+}
+
+/// `ob queue import-legacy`: moves the waiting jobs of the old `_orbita_jobs` table (SQLite) into
+/// the configured queue and marks the old rows `imported`. Run it once.
 pub(super) fn import_legacy(
     lua: &Lua,
     ctx: &RuntimeContext,

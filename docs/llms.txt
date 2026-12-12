@@ -76,6 +76,7 @@
 - [Module Resolution & @src/ Path Aliases](https://k-wrk.github.io/Orbita/runtime/modules/)
 - [REPL, Console (tinker), Watch & Tailwind](https://k-wrk.github.io/Orbita/runtime/dx/)
 - [Test Runner (ob test)](https://k-wrk.github.io/Orbita/tooling/testing/)
+- [Queue Worker & Operations (ob worker, ob queue)](https://k-wrk.github.io/Orbita/tooling/worker-and-queue/)
 - [Formatting, Linting & LSP](https://k-wrk.github.io/Orbita/tooling/editor-and-quality/)
 - [Doctor & Routes (ob doctor, ob routes)](https://k-wrk.github.io/Orbita/tooling/doctor-and-routes/)
 - [Project Kit & Agent Skills (justfile, docker-compose, .agents/skills)](https://k-wrk.github.io/Orbita/tooling/project-kit/)
