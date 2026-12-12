@@ -1,0 +1,188 @@
+use super::*;
+
+// ============================================================================
+// Filter translation (ORM `where` -> BSON)
+// ============================================================================
+
+/// BSON query operators recognised inside a filter table.
+pub(super) const BSON_OPERATORS: &[&str] = &[
+    "$eq",
+    "$ne",
+    "$gt",
+    "$gte",
+    "$lt",
+    "$lte",
+    "$in",
+    "$nin",
+    "$exists",
+    "$regex",
+    "$not",
+    "$all",
+    "$size",
+    "$elemMatch",
+    "$type",
+    "$mod",
+    "$nor",
+];
+
+/// Logical operators that take an array of sub-filters.
+pub(super) const LOGICAL_OPERATORS: &[&str] = &["$and", "$or", "$nor"];
+
+/// Operators that execute code **on the MongoDB server**.
+///
+/// `$where` and `$function` run arbitrary JavaScript inside the database
+/// process; `$accumulator` and `$eval` are the aggregation-stage equivalents.
+/// If an application interpolates user input into a filter, any of these turns
+/// a query into remote code execution on the database host.
+///
+/// `ob:db` protects itself from the equivalent SQL injection with an
+/// identifier/operator allowlist (`validate_ident`, `validate_op`); this is the
+/// `ob:mongo` counterpart. The operators can be re-enabled explicitly with
+/// `mongo.connect(uri, { allow_server_side_js = true })` for applications that
+/// genuinely need them.
+pub(super) const SERVER_SIDE_JS_OPERATORS: &[&str] =
+    &["$where", "$function", "$accumulator", "$eval"];
+
+/// Operators allowed at the top level of a filter document.
+///
+/// Anything else starting with `$` is rejected: it is either a query operator
+/// that has no place in a filter (`$expr`, `$jsonSchema`, …) or one of the
+/// server-side JavaScript operators above.
+pub(super) const ALLOWED_FILTER_OPERATORS: &[&str] = &["$and", "$or", "$nor", "$text", "$comment"];
+
+/// Update operators accepted at the top level of an update document.
+pub(super) const ALLOWED_UPDATE_OPERATORS: &[&str] = &[
+    "$set",
+    "$unset",
+    "$inc",
+    "$mul",
+    "$min",
+    "$max",
+    "$rename",
+    "$currentDate",
+    "$setOnInsert",
+    "$push",
+    "$pushAll",
+    "$pull",
+    "$pop",
+    "$addToSet",
+    "$bit",
+];
+
+/// Aggregation stages accepted at the top level of a pipeline.
+pub(super) const ALLOWED_PIPELINE_STAGES: &[&str] = &[
+    "$match",
+    "$project",
+    "$addFields",
+    "$set",
+    "$unset",
+    "$group",
+    "$sort",
+    "$limit",
+    "$skip",
+    "$unwind",
+    "$replaceRoot",
+    "$replaceWith",
+    "$count",
+    "$lookup",
+    "$facet",
+    "$bucket",
+    "$bucketAuto",
+    "$sample",
+    "$sortByCount",
+    "$redact",
+    "$out",
+    "$merge",
+];
+
+/// Rejects server-side JavaScript operators anywhere inside a document.
+///
+/// The walk is recursive so an operator nested in `$and`, `$expr`, `$lookup`
+/// or an aggregation stage is caught too.
+pub(super) fn reject_server_side_js(
+    doc: &Document,
+    allow_server_side_js: bool,
+) -> Result<(), String> {
+    if allow_server_side_js {
+        return Ok(());
+    }
+    for (key, value) in doc {
+        if SERVER_SIDE_JS_OPERATORS.contains(&key.as_str()) {
+            return Err(format!(
+                "ob:mongo: operator '{key}' is not allowed — it executes code on the database server. \
+                 Use mongo.connect(uri, {{ allow_server_side_js = true }}) if this is intentional."
+            ));
+        }
+        match value {
+            Bson::Document(inner) => reject_server_side_js(inner, allow_server_side_js)?,
+            Bson::Array(items) => {
+                for item in items {
+                    if let Bson::Document(inner) = item {
+                        reject_server_side_js(inner, allow_server_side_js)?;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Validates a filter document: top-level operators are allowlisted and
+/// server-side JavaScript is rejected at any depth.
+pub(super) fn validate_filter(doc: &Document, allow_server_side_js: bool) -> Result<(), String> {
+    for key in doc.keys() {
+        if key.starts_with('$') && !ALLOWED_FILTER_OPERATORS.contains(&key.as_str()) {
+            return Err(format!(
+                "ob:mongo: operator '{key}' is not allowed in a filter. \
+                 Allowed: {}.",
+                ALLOWED_FILTER_OPERATORS.join(", ")
+            ));
+        }
+    }
+    reject_server_side_js(doc, allow_server_side_js)
+}
+
+/// Validates an update document: only known update operators at the top level.
+pub(super) fn validate_update(doc: &Document, allow_server_side_js: bool) -> Result<(), String> {
+    for key in doc.keys() {
+        if !ALLOWED_UPDATE_OPERATORS.contains(&key.as_str()) {
+            return Err(format!(
+                "ob:mongo: '{key}' is not a valid update operator. \
+                 Allowed: {}.",
+                ALLOWED_UPDATE_OPERATORS.join(", ")
+            ));
+        }
+    }
+    reject_server_side_js(doc, allow_server_side_js)
+}
+
+/// Validates an aggregation pipeline: known stages only, no server-side JavaScript.
+pub(super) fn validate_pipeline(
+    stages: &[Document],
+    allow_server_side_js: bool,
+) -> Result<(), String> {
+    for stage in stages {
+        for key in stage.keys() {
+            if !ALLOWED_PIPELINE_STAGES.contains(&key.as_str()) {
+                return Err(format!(
+                    "ob:mongo: '{key}' is not a valid aggregation stage. \
+                     Allowed: {}.",
+                    ALLOWED_PIPELINE_STAGES.join(", ")
+                ));
+            }
+        }
+        reject_server_side_js(stage, allow_server_side_js)?;
+    }
+    Ok(())
+}
+
+/// Validates a field name used in a sort or projection.
+pub(super) fn validate_field(name: &str) -> LuaResult<()> {
+    if name.is_empty() || name.contains('\0') {
+        return Err(mlua::Error::RuntimeError(format!(
+            "ob:mongo invalid field name '{name}'"
+        )));
+    }
+    Ok(())
+}
