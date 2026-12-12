@@ -166,15 +166,12 @@ fn page_for_site_path(path: &str) -> Option<PathBuf> {
     if trimmed.is_empty() {
         return Some(docs.join("index.md"));
     }
-    for candidate in [
+    [
         docs.join(format!("{trimmed}.md")),
         docs.join(trimmed).join("index.md"),
-    ] {
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    ]
+    .into_iter()
+    .find(|candidate| candidate.is_file())
 }
 
 #[test]
