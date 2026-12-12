@@ -138,7 +138,12 @@ impl Permissions {
             PermissionState::AllowList(allowed) => {
                 let extracted = extract_host(host_or_url);
                 let ok = allowed.iter().any(|entry| {
-                    let e = entry.trim().to_ascii_lowercase();
+                    // The entry may be a bare host (`api.example.com`), a
+                    // host:port (`127.0.0.1:5432`) or a full URL
+                    // (`postgres://user@host:5432/db`). All three are reduced
+                    // to the same authority so the comparison is meaningful
+                    // for every backend.
+                    let e = extract_host(entry.trim()).to_ascii_lowercase();
                     let h = extracted.to_ascii_lowercase();
                     h == e || h.starts_with(&format!("{e}:")) || h.ends_with(&format!(".{e}"))
                 });
@@ -211,12 +216,29 @@ fn normalize_path(path: &Path) -> PathBuf {
     }
 }
 
+/// Extracts the host (and optional port) from a URL, whatever the scheme.
+///
+/// Only `http://` and `https://` were handled before, which made the granular
+/// network allowlist unusable for every other backend: `mongodb://`, `postgres://`,
+/// `mysql://` and `redis://` all collapsed to the literal scheme prefix
+/// (`"mongodb:"`), so no host entry could ever match — and the entry
+/// `"mongodb:"` matched *every* MongoDB host.
 fn extract_host(input: &str) -> &str {
-    let without_scheme = input
-        .strip_prefix("https://")
-        .or_else(|| input.strip_prefix("http://"))
-        .unwrap_or(input);
-    without_scheme.split('/').next().unwrap_or(without_scheme)
+    let without_scheme = match input.find("://") {
+        Some(idx) => &input[idx + 3..],
+        None => input,
+    };
+    // Drop any userinfo (`user:password@`), so credentials never take part in
+    // the comparison and are not echoed into the allowlist.
+    let without_userinfo = match without_scheme.rfind('@') {
+        Some(idx) => &without_scheme[idx + 1..],
+        None => without_scheme,
+    };
+    // Keep the authority (host[:port]) but drop path, query and fragment.
+    without_userinfo
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or(without_userinfo)
 }
 
 #[cfg(test)]
@@ -231,6 +253,46 @@ mod tests {
         assert!(p.check_net("https://example.com").is_err());
         assert!(p.check_env("HOME").is_err());
         assert!(p.check_run("ls").is_err());
+    }
+
+    #[test]
+    fn net_allowlist_works_for_every_backend_scheme() {
+        let mk = |net: &[&str]| Permissions {
+            allow_read: PermissionState::Denied,
+            allow_write: PermissionState::Denied,
+            allow_net: PermissionState::AllowList(net.iter().map(|s| s.to_string()).collect()),
+            allow_env: PermissionState::Denied,
+            allow_run: PermissionState::Denied,
+        };
+
+        // A full URL, a bare host and a host:port are all valid entries.
+        assert!(mk(&["mongodb://127.0.0.1:27017"])
+            .check_net("mongodb://127.0.0.1:27017")
+            .is_ok());
+        assert!(mk(&["postgres://u:p@h:5432/db"])
+            .check_net("postgres://u:p@h:5432/db")
+            .is_ok());
+        assert!(mk(&["redis://127.0.0.1:6379"])
+            .check_net("redis://127.0.0.1:6379")
+            .is_ok());
+        assert!(mk(&["api.github.com"])
+            .check_net("https://api.github.com/repos")
+            .is_ok());
+        assert!(mk(&["127.0.0.1:8080"])
+            .check_net("http://127.0.0.1:8080/health")
+            .is_ok());
+
+        // A different host is still refused.
+        assert!(mk(&["api.github.com"]).check_net("https://evil.com").is_err());
+        assert!(mk(&["127.0.0.1"])
+            .check_net("mongodb://evil.example.com:27017/db")
+            .is_err());
+        assert!(mk(&["db.internal"])
+            .check_net("postgres://u:p@other.internal:5432/db")
+            .is_err());
+
+        // The bare scheme prefix must never grant a host.
+        assert!(mk(&["mongodb:"]).check_net("mongodb://evil.example.com:27017/db").is_err());
     }
 
     #[test]
@@ -250,3 +312,4 @@ mod tests {
         assert!(p.check_env("SECRET").is_err());
     }
 }
+
