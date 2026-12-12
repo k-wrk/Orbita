@@ -107,6 +107,9 @@ print(issue.id, issue.status) --> 1, "open"
 -- Fetch a single record by primary key (returns nil if not found)
 local found = Issues:find(1)
 
+-- Fetch the first row matching a table of exact matches (nil if none)
+local urgent = Issues:find_by({ priority = "high", status = "open" })
+
 -- Fetch all rows in the table
 local all_issues = Issues:all()
 

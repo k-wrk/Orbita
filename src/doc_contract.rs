@@ -63,4 +63,119 @@ mod tests {
         }
         assert!(missing.is_empty(), "{}", missing.join("\n"));
     }
+
+    /// Everything documented for the data and service modules must exist in the implementation:
+    /// `(doc file, source path, names)`. Each name must appear in the doc AND as a string literal
+    /// in the source, so the list cannot rot silently in either direction.
+    const MODULE_CONTRACTS: &[(&str, &str, &[&str])] = &[
+        (
+            "docs/stdlib/cache.md",
+            "src/runtime/cache",
+            &[
+                "get",
+                "set",
+                "has",
+                "delete",
+                "delete_prefix",
+                "clear",
+                "remember",
+                "configure",
+                "stats",
+                "use",
+                "driver",
+                "path",
+                "url",
+                "max_entries",
+            ],
+        ),
+        (
+            "docs/stdlib/storage.md",
+            "src/runtime/storage.rs",
+            &[
+                "put",
+                "get",
+                "delete",
+                "exists",
+                "content_type",
+                "root",
+                "bucket",
+                "region",
+                "endpoint",
+                "force_path_style",
+                "driver",
+                "default",
+            ],
+        ),
+        (
+            "docs/stdlib/mail.md",
+            "src/runtime/mail.rs",
+            &["driver", "host", "port", "encryption", "from", "send"],
+        ),
+        (
+            "docs/stdlib/db.md",
+            "src/runtime/db",
+            &[
+                "integer",
+                "text",
+                "real",
+                "boolean",
+                "datetime",
+                "blob",
+                "primary_key",
+                "auto_increment",
+                "not_null",
+                "unique",
+                "default",
+                "default_now",
+                "where",
+                "select",
+                "order_by",
+                "limit",
+                "offset",
+                "join",
+                "left_join",
+                "where_like",
+                "where_or_like",
+                "first",
+                "all",
+                "count",
+                "create",
+                "find",
+                "find_by",
+                "destroy",
+                "toggle",
+                "exists",
+                "update",
+                "delete",
+            ],
+        ),
+    ];
+
+    #[test]
+    fn documented_module_apis_are_implemented() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut problems = Vec::new();
+        for (doc, src, names) in MODULE_CONTRACTS {
+            let docs = std::fs::read_to_string(root.join(doc)).unwrap();
+            let path = root.join(src);
+            let code = if path.is_dir() {
+                read_dir_sources(&path)
+            } else {
+                std::fs::read_to_string(&path).unwrap()
+            };
+            for name in *names {
+                if !docs.contains(name) {
+                    problems.push(format!(
+                        "{doc}: contract lists `{name}` but the doc no longer mentions it"
+                    ));
+                }
+                if !code.contains(&format!("\"{name}\"")) {
+                    problems.push(format!(
+                        "{src}: `{name}` is documented in {doc} but never used as a name"
+                    ));
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
 }

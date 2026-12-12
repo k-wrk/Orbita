@@ -179,3 +179,18 @@ print(string.format(
     cache.driver(), st.size or 0, st.hits or 0, st.misses or 0
 ))
 ```
+
+---
+
+## Bounding Memory (`cache.configure`)
+
+The in-memory layer keeps at most `max_entries` keys and evicts the least recently used one when
+it is full. Change the limit at startup if your working set is larger (or smaller):
+
+```lua
+local cache = require("ob:cache")
+cache.configure({ max_entries = 50000 })   -- values below 1 are raised to 1
+```
+
+Lowering the limit evicts the oldest entries immediately.
+
