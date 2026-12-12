@@ -192,7 +192,7 @@ impl QueueRuntime {
     /// Dispatches every schedule whose tick has not been claimed yet. Across all workers each
     /// tick is claimed once, because the claim is a lock held until the tick ends.
     pub(super) fn run_schedules(&self, lua: &Lua) -> LuaResult<usize> {
-        let Some(store) = self.driver.store() else {
+        let Some(store) = self.store() else {
             return Ok(0);
         };
         let schedules = self
@@ -303,7 +303,6 @@ pub fn install(lua: &Lua, t: &Table, ctx: &RuntimeContext) -> LuaResult<()> {
             lua.create_function(move |lua, (job, next, payload): (Table, Function, Value)| {
                 let rt = runtime(lua, &c)?;
                 let store = rt
-                    .driver
                     .store()
                     .ok_or_else(|| rt_err("without_overlapping needs a store ([queue] store)"))?;
                 let lock = format!("overlap:{}", render(&key, &payload));
@@ -328,7 +327,6 @@ pub fn install(lua: &Lua, t: &Table, ctx: &RuntimeContext) -> LuaResult<()> {
                 move |lua, (_job, next, _payload): (Table, Function, Value)| {
                     let rt = runtime(lua, &c)?;
                     let store = rt
-                        .driver
                         .store()
                         .ok_or_else(|| rt_err("rate_limit needs a store ([queue] store)"))?;
                     if store.hit(lua, &format!("rate:{name}"), per)? > max {

@@ -1,12 +1,12 @@
 use super::*;
 
-pub(super) fn sha256_hex(data: &[u8]) -> String {
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
     let mut h = Sha256::new();
     h.update(data);
     hex::encode(h.finalize())
 }
 
-pub(super) fn utc_amz_timestamps() -> (String, String) {
+pub(crate) fn utc_amz_timestamps() -> (String, String) {
     // Pure-Rust UTC date formatting (Howard Hinnant civil_from_days algorithm)
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -11,10 +11,14 @@ mod admin;
 mod database;
 mod driver;
 mod flow;
+mod http_bridge;
 mod job;
 mod metrics;
 mod redis_driver;
 mod redis_scripts;
+mod sqs;
+#[cfg(test)]
+mod sqs_mock;
 mod testing;
 pub mod worker;
 
@@ -59,6 +63,8 @@ pub struct QueueRuntime {
     defs: Mutex<HashMap<String, Definition>>,
     project: std::path::PathBuf,
     schedules: Mutex<Vec<flow::Schedule>>,
+    /// `[queue] store`, for drivers that cannot hold locks and counters themselves.
+    extra_store: Option<Arc<dyn driver::Store>>,
 }
 
 fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
@@ -68,6 +74,15 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
     let cfg = crate::config::AppConfig::load(&ctx.project_dir).queue;
     let driver: Arc<dyn Driver> = match cfg.driver.as_str() {
         "sync" => Arc::new(SyncDriver),
+        "sqs" => Arc::new(sqs::SqsDriver::open(sqs::SqsConfig {
+            region: cfg.sqs_region.clone(),
+            endpoint: cfg.sqs_endpoint.clone(),
+            prefix: if cfg.prefix.is_empty() {
+                "orbita-".into()
+            } else {
+                cfg.prefix.clone()
+            },
+        })?),
         "redis" => {
             let all = crate::config::AppConfig::load(&ctx.project_dir);
             let url = [
@@ -99,18 +114,56 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
         }
         other => {
             return Err(rt_err(format!(
-                "unknown queue driver \"{other}\" ([queue] driver); available: database, redis, sync"
+                "unknown queue driver \"{other}\" ([queue] driver); available: database, redis, sqs, sync"
             )));
         }
     };
+    let driver_store = driver.store();
     let rt = Arc::new(QueueRuntime {
         driver,
         defs: Mutex::new(HashMap::new()),
         project: ctx.project_dir.clone(),
         schedules: Mutex::new(Vec::new()),
+        extra_store: configured_store(lua, ctx, &cfg, driver_store.is_none())?,
     });
     lua.set_app_data(rt.clone());
     Ok(rt)
+}
+
+/// The store named in `[queue] store`, when the driver has none of its own.
+fn configured_store(
+    lua: &Lua,
+    ctx: &RuntimeContext,
+    cfg: &crate::queue_config::QueueConfig,
+    needed: bool,
+) -> LuaResult<Option<Arc<dyn driver::Store>>> {
+    if !needed {
+        return Ok(None);
+    }
+    Ok(match cfg.store.as_str() {
+        "" => None,
+        "database" => {
+            let access = crate::runtime::db::default_access(lua, ctx)?;
+            database::DatabaseDriver::open(access)?.store()
+        }
+        "redis" => {
+            let all = crate::config::AppConfig::load(&ctx.project_dir);
+            let url = [
+                cfg.redis_url.as_str(),
+                all.cache.url.as_str(),
+                "redis://127.0.0.1/",
+            ]
+            .into_iter()
+            .find(|u| !u.is_empty())
+            .unwrap_or_default();
+            Some(redis_driver::RedisStore::open(url, &cfg.prefix)? as Arc<dyn driver::Store>)
+        }
+        other => {
+            return Err(rt_err(format!(
+                "unknown [queue] store \"{other}\"; available: database, redis"
+            )));
+        }
+    })
 }
 
 /// A runtime on a driver chosen by the caller (the 0.9.5 `queue.open(path)`).
@@ -120,6 +173,7 @@ fn runtime_on(driver: Arc<dyn Driver>, project: std::path::PathBuf) -> Arc<Queue
         defs: Mutex::new(HashMap::new()),
         project,
         schedules: Mutex::new(Vec::new()),
+        extra_store: None,
     })
 }
 
@@ -166,6 +220,11 @@ impl Driver for SyncDriver {
 }
 
 impl QueueRuntime {
+    /// Locks and counters: the driver's own, or the configured store.
+    fn store(&self) -> Option<Arc<dyn driver::Store>> {
+        self.driver.store().or_else(|| self.extra_store.clone())
+    }
+
     fn definition(&self, name: &str) -> Option<Definition> {
         self.defs.lock().ok()?.get(name).cloned()
     }
@@ -318,7 +377,7 @@ impl QueueRuntime {
             return Ok(Some(id));
         }
         if let Some(key) = &job.unique_key {
-            let store = self.driver.store().ok_or_else(|| {
+            let store = self.store().ok_or_else(|| {
                 rt_err(format!(
                     "unique_key needs a store and the \"{}\" driver has none; set [queue] store",
                     self.driver.name()
@@ -337,7 +396,7 @@ impl QueueRuntime {
             job.id = Some(id.clone());
             let (driver, sent) = (self.driver.clone(), job.clone());
             let (store, key) = (
-                self.driver.store(),
+                self.store(),
                 job.unique_key
                     .clone()
                     .map(|k| flow::unique_lock(&job.name, &k)),
@@ -363,7 +422,7 @@ impl QueueRuntime {
     }
 
     fn release_unique(&self, lua: &Lua, job: &Job) {
-        if let (Some(key), Some(store)) = (&job.unique_key, self.driver.store()) {
+        if let (Some(key), Some(store)) = (&job.unique_key, self.store()) {
             let _ = store.release(lua, &flow::unique_lock(&job.name, key));
         }
     }

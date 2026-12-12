@@ -20,6 +20,7 @@ use config::*;
 use disk::*;
 use local::*;
 pub use s3::*;
+pub(crate) use s3::{sha256_hex, utc_amz_timestamps};
 
 pub fn build_storage_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     let (def_name, initial_disks) = load_default_disks(&ctx);

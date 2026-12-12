@@ -45,6 +45,23 @@ async fn run_each(tag: &str, src: &str) {
     }
 }
 
+/// [`run_each`], and also on SQS (the in-process stand-in) with the locks in the database.
+async fn run_each_with_sqs(tag: &str, src: &str) {
+    run_each(tag, src).await;
+    let mock = super::sqs_mock::MockSqs::start();
+    let dir = project(&format!("{tag}-sqs"));
+    let config = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+    std::fs::write(
+        dir.join("config.toml"),
+        format!(
+            "{config}\n[queue]\ndriver = \"sqs\"\nstore = \"database\"\nsqs_endpoint = \"{}\"\nprefix = \"t-\"\n",
+            mock.endpoint
+        ),
+    )
+    .unwrap();
+    run_in(&dir, src).await;
+}
+
 async fn run_in(dir: &Path, src: &str) {
     let rt = OrbRuntime::new(dir.to_path_buf(), Permissions::allow_all(), None, vec![]).unwrap();
     rt.eval_source(src, "@queue_test").await.unwrap();
@@ -225,7 +242,15 @@ async fn fake_records_dispatches_and_the_helpers_check_them() {
 }
 
 /// The rules every `database` backend must obey, run against a fresh driver from `make`.
-fn conformance(make: impl Fn() -> Arc<dyn Driver> + Send + Sync + 'static) {
+///
+/// `strict` drivers refuse the acknowledgement of a worker that lost its lease; SQS and RabbitMQ
+/// leave that to the broker, which does not. `exact_stats` drivers can tell a delayed job from a
+/// running one.
+fn conformance(
+    make: impl Fn() -> Arc<dyn Driver> + Send + Sync + 'static,
+    strict: bool,
+    exact_stats: bool,
+) {
     let make = Arc::new(make);
     let first = make();
     let lua = mlua::Lua::new();
@@ -283,7 +308,9 @@ fn conformance(make: impl Fn() -> Arc<dyn Driver> + Send + Sync + 'static) {
     let two = first.reserve(&lua, &q, 1, Some(60)).unwrap();
     assert_eq!(two.len(), 1, "redelivered");
     assert_eq!(two[0].attempts, 2);
-    assert!(first.ack(&lua, &one[0], None).is_err(), "late ack refused");
+    if strict {
+        assert!(first.ack(&lua, &one[0], None).is_err(), "late ack refused");
+    }
     first.ack(&lua, &two[0], None).unwrap();
 
     // 3. A job that dies on its last attempt is failed, never delivered again.
@@ -303,7 +330,9 @@ fn conformance(make: impl Fn() -> Arc<dyn Driver> + Send + Sync + 'static) {
     let j = first.reserve(&lua, &q, 1, Some(60)).unwrap().remove(0);
     first.release(&lua, &j, 3600, "later").unwrap();
     assert!(first.reserve(&lua, &q, 1, Some(60)).unwrap().is_empty());
-    assert_eq!(first.stats(&lua, None).unwrap().pending, 1);
+    if exact_stats {
+        assert_eq!(first.stats(&lua, None).unwrap().pending, 1);
+    }
 
     // 5. Queues are served in the order the caller names them.
     first.reset_for_tests(&lua).unwrap();
@@ -326,15 +355,50 @@ fn redis_obeys_the_driver_rules() {
     let Ok(url) = std::env::var("ORBITA_TEST_REDIS_URL") else {
         return;
     };
-    conformance(move || {
-        Arc::new(super::redis_driver::RedisDriver::open(&url, "orbita_test", 3600, 3600).unwrap())
-    });
+    conformance(
+        move || {
+            Arc::new(
+                super::redis_driver::RedisDriver::open(&url, "orbita_test", 3600, 3600).unwrap(),
+            )
+        },
+        true,
+        true,
+    );
+}
+
+fn sqs_at(endpoint: &str) -> Arc<dyn Driver> {
+    Arc::new(
+        super::sqs::SqsDriver::open(super::sqs::SqsConfig {
+            region: "us-east-1".into(),
+            endpoint: endpoint.into(),
+            prefix: "orbita-test-".into(),
+        })
+        .unwrap(),
+    )
+}
+
+/// SQS's JSON protocol against the in-process stand-in (`sqs_mock`).
+#[test]
+fn sqs_obeys_the_driver_rules_against_the_stand_in() {
+    let mock = super::sqs_mock::MockSqs::start();
+    let endpoint = mock.endpoint.clone();
+    conformance(move || sqs_at(&endpoint), false, false);
+}
+
+/// `ORBITA_TEST_SQS_ENDPOINT=http://127.0.0.1:9324 cargo test` runs the same rules against a
+/// real SQS-compatible service.
+#[test]
+fn sqs_obeys_the_driver_rules_against_a_real_service() {
+    let Ok(endpoint) = std::env::var("ORBITA_TEST_SQS_ENDPOINT") else {
+        return;
+    };
+    conformance(move || sqs_at(&endpoint), false, false);
 }
 
 #[test]
 fn sqlite_obeys_the_database_driver_rules() {
     let dir = project("conformance");
-    conformance(move || driver_at(&dir));
+    conformance(move || driver_at(&dir), true, true);
 }
 
 /// `ORBITA_TEST_PG_URL=postgres://user@127.0.0.1:5432/orbita_test cargo test`
@@ -343,7 +407,7 @@ fn postgres_obeys_the_database_driver_rules() {
     let Ok(url) = std::env::var("ORBITA_TEST_PG_URL") else {
         return;
     };
-    conformance(move || driver_for(&url));
+    conformance(move || driver_for(&url), true, true);
 }
 
 /// `ORBITA_TEST_MYSQL_URL=mysql://root@127.0.0.1:3306/orbita_test cargo test`
@@ -352,7 +416,7 @@ fn mysql_obeys_the_database_driver_rules() {
     let Ok(url) = std::env::var("ORBITA_TEST_MYSQL_URL") else {
         return;
     };
-    conformance(move || driver_for(&url));
+    conformance(move || driver_for(&url), true, true);
 }
 
 #[tokio::test]
@@ -377,7 +441,7 @@ async fn the_sync_driver_runs_the_job_inside_dispatch() {
 
 #[tokio::test]
 async fn a_unique_job_is_queued_once_until_it_finishes() {
-    run_each(
+    run_each_with_sqs(
         "unique",
         r#"
         local queue = require("ob:queue")
@@ -407,7 +471,7 @@ async fn a_unique_job_is_queued_once_until_it_finishes() {
 
 #[tokio::test]
 async fn a_chain_runs_in_order_and_stops_at_the_first_failure() {
-    run_each(
+    run_each_with_sqs(
         "chain",
         r#"
         local queue = require("ob:queue")
@@ -471,7 +535,7 @@ async fn rate_limit_and_overlap_middleware_put_jobs_back_without_a_failure() {
 
 #[tokio::test]
 async fn a_schedule_dispatches_once_per_tick_even_with_two_workers() {
-    run_each(
+    run_each_with_sqs(
         "schedule",
         r#"
         local queue = require("ob:queue")
@@ -481,6 +545,32 @@ async fn a_schedule_dispatches_once_per_tick_even_with_two_workers() {
         queue.work({ stop_when_empty = true, sleep_ms = 10 })
         queue.work({ stop_when_empty = true, sleep_ms = 10 })
         assert(runs == 1, "ran " .. runs)
+    "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn sqs_refuses_a_delay_longer_than_fifteen_minutes_and_names_the_limit() {
+    let mock = super::sqs_mock::MockSqs::start();
+    let dir = project("sqs-limit");
+    std::fs::write(
+        dir.join("config.toml"),
+        format!(
+            "[queue]\ndriver = \"sqs\"\nsqs_endpoint = \"{}\"\nprefix = \"t-\"\n",
+            mock.endpoint
+        ),
+    )
+    .unwrap();
+    run_in(
+        &dir,
+        r#"
+        local queue = require("ob:queue")
+        assert(queue.dispatch("x", {}, { delay = "10m" }) ~= nil)
+        local ok, err = pcall(queue.dispatch, "x", {}, { delay = "1h" })
+        assert(not ok and tostring(err):find("more than 900 seconds"), tostring(err))
+        local ok2, err2 = pcall(queue.dispatch, "x", {}, { unique_key = "k" })
+        assert(not ok2 and tostring(err2):find("store"), tostring(err2))
     "#,
     )
     .await;

@@ -56,6 +56,19 @@ pub struct RedisStore {
     prefix: String,
 }
 
+impl RedisStore {
+    /// Only the locks and counters, for a driver that has none of its own (SQS).
+    pub fn open(url: &str, prefix: &str) -> LuaResult<Arc<Self>> {
+        let client = redis::Client::open(url).map_err(|e| rt("connect", e))?;
+        Ok(Arc::new(Self {
+            conn: Arc::new(Mutex::new(
+                client.get_connection().map_err(|e| rt("connect", e))?,
+            )),
+            prefix: if prefix.is_empty() { "orbita" } else { prefix }.to_string(),
+        }))
+    }
+}
+
 impl RedisDriver {
     pub fn open(url: &str, prefix: &str, keep_done: u64, keep_failed: u64) -> LuaResult<Self> {
         let client = redis::Client::open(url).map_err(|e| rt("connect", e))?;
