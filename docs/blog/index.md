@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.4: Column types](v0.9.4.md)** *(2026-12-12)*
+  Dates, decimals, JSON and UUIDs read and write as text on PostgreSQL and MySQL.
 - **[Orbita v0.9.3: Distribution & tooling](v0.9.3.md)** *(2026-12-12)*
   `ob test --filter`, Linux ARM64 binaries with checksums, and the MSRV checked in CI.
 - **[Orbita v0.9.2: Operability](v0.9.2.md)** *(2026-12-12)*

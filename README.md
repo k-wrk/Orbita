@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://k-wrk.github.io/Orbita/"><img src="https://img.shields.io/badge/docs-k--wrk.github.io%2FOrbita-1d4ed8?style=flat-square" alt="Documentation" /></a>
-    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.3"><img src="https://img.shields.io/badge/version-v0.9.3-f59e0b?style=flat-square" alt="Version v0.7.0" /></a>
+    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.4"><img src="https://img.shields.io/badge/version-v0.9.4-f59e0b?style=flat-square" alt="Version v0.7.0" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/ci.yml?label=ci&style=flat-square" alt="CI Workflow" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/docs.yml?label=docs&style=flat-square" alt="Docs Workflow" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache-2.0 License" /></a>
@@ -163,6 +163,7 @@ Orbita is heading to **v1.0.0**. Every release is summarised in
 | **0.9.1** | English & safe defaults — English messages, `ob g locale`, secret checked at boot, tests off the dev database, surface snapshot |
 | **0.9.2** | Operability — request ids, migration lock, SIGTERM drain, the operating contract, PostgreSQL/MySQL fixes |
 | **0.9.3** | Distribution & tooling — `ob test --filter`, Linux ARM64 and checksums, MSRV in CI |
+| **0.9.4** | Column types — dates, decimals, JSON and UUIDs read and write on PostgreSQL and MySQL |
 | **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |
 
 Until 1.0, a minor version may change public APIs; a patch release never does. Breaking
