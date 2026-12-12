@@ -1,7 +1,6 @@
 //! Layout guard: no Rust source file may grow past the size budget.
 //!
-//! `EXCEPTIONS` only ever shrinks: when a file is split, delete its entry. See
-//! `REFACTOR_PLAN.md` and `docs/architecture.md`.
+//! `EXCEPTIONS` only ever shrinks: when a file is split, delete its entry.
 
 use std::path::Path;
 
