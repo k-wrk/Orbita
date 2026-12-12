@@ -15,6 +15,8 @@ pub struct Capabilities {
     pub failed: bool,
     pub prune: bool,
     pub pause: bool,
+    /// A job nobody acknowledged in time is delivered again (a lease or visibility timeout).
+    pub leases: bool,
     /// Longest `delay` in seconds the driver supports; `None` = unlimited.
     pub delay_max: Option<u64>,
 }

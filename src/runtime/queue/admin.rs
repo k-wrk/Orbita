@@ -148,6 +148,7 @@ pub fn command(lua: &Lua, args: &[String]) -> anyhow::Result<()> {
     let queue_arg = arg(1);
 
     match arg(0).unwrap_or("stats") {
+        "check-driver" => super::check::run(lua, rt.driver.clone())?,
         "stats" => {
             let queues: Vec<String> = match queue_arg {
                 Some(q) => vec![q.to_string()],

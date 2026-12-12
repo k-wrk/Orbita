@@ -295,6 +295,7 @@ impl Driver for SqsDriver {
             delay: true,
             stats: true,
             failed: true,
+            leases: true,
             delay_max: Some(MAX_DELAY),
             ..Capabilities::default()
         }

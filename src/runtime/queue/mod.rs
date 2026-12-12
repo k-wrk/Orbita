@@ -8,11 +8,13 @@
 //! so a handler must be safe to run twice.
 
 mod admin;
+mod check;
 mod database;
 mod driver;
 mod flow;
 mod http_bridge;
 mod job;
+mod lua_driver;
 mod metrics;
 mod rabbitmq;
 mod redis_driver;
@@ -121,11 +123,7 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
             };
             Arc::new(database::DatabaseDriver::open(access)?)
         }
-        other => {
-            return Err(rt_err(format!(
-                "unknown queue driver \"{other}\" ([queue] driver); available: database, redis, sqs, rabbitmq, sync"
-            )));
-        }
+        other => custom_driver(lua, &cfg, other)?,
     };
     let driver_store = driver.store();
     let rt = Arc::new(QueueRuntime {
@@ -137,6 +135,41 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
     });
     lua.set_app_data(rt.clone());
     Ok(rt)
+}
+
+/// Custom drivers registered in this Lua state with `queue.register_driver`.
+#[derive(Default)]
+struct CustomDrivers(Mutex<HashMap<String, mlua::Table>>);
+
+/// A driver written in Lua: `[queue] driver_module` is `require`d so that it can call
+/// `queue.register_driver(name, {...})`, then the registered `name` is used.
+fn custom_driver(
+    lua: &Lua,
+    cfg: &crate::queue_config::QueueConfig,
+    name: &str,
+) -> LuaResult<Arc<dyn Driver>> {
+    let find = |lua: &Lua| {
+        lua.app_data_ref::<CustomDrivers>()
+            .and_then(|c| c.0.lock().ok().and_then(|m| m.get(name).cloned()))
+    };
+    if find(lua).is_none() && !cfg.driver_module.is_empty() {
+        let require: mlua::Function = lua.globals().get("require")?;
+        require.call::<Value>(cfg.driver_module.as_str())?;
+    }
+    match find(lua) {
+        Some(api) => Ok(Arc::new(lua_driver::LuaDriver::new(name, api)?)),
+        None => Err(rt_err(format!(
+            "unknown queue driver \"{name}\" ([queue] driver); available: database, redis, sqs, rabbitmq, sync{}",
+            if cfg.driver_module.is_empty() {
+                ", or one registered by a module named in [queue] driver_module".to_string()
+            } else {
+                format!(
+                    " (the module \"{}\" did not call queue.register_driver(\"{name}\", ...))",
+                    cfg.driver_module
+                )
+            }
+        ))),
+    }
 }
 
 /// The store named in `[queue] store`, when the driver has none of its own.
@@ -522,6 +555,24 @@ impl UserData for LegacyQueue {
 
 pub fn build_queue_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     let t = lua.create_table()?;
+
+    // queue.register_driver(name, api)
+    t.set(
+        "register_driver",
+        lua.create_function(|lua, (name, api): (String, Table)| {
+            // Fail at registration, not at the first job, on a driver missing a required function.
+            lua_driver::LuaDriver::new(&name, api.clone())?;
+            if lua.app_data_ref::<CustomDrivers>().is_none() {
+                lua.set_app_data(CustomDrivers::default());
+            }
+            let reg = lua.app_data_ref::<CustomDrivers>().expect("just set");
+            reg.0
+                .lock()
+                .map_err(|_| rt_err("driver registry poisoned"))?
+                .insert(name, api);
+            Ok(())
+        })?,
+    )?;
 
     // queue.define(name, opts, handler)
     let c = ctx.clone();

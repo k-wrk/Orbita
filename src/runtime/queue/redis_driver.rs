@@ -338,6 +338,7 @@ impl Driver for RedisDriver {
             failed: true,
             prune: true,
             pause: true,
+            leases: true,
             delay_max: None,
         }
     }

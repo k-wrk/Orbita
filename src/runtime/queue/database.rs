@@ -234,6 +234,7 @@ impl Driver for DatabaseDriver {
             failed: true,
             prune: true,
             pause: true,
+            leases: true,
             delay_max: None,
         }
     }

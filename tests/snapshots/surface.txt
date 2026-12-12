@@ -197,6 +197,7 @@ ob:queue.pause function
 ob:queue.paused function
 ob:queue.prune function
 ob:queue.pushed function
+ob:queue.register_driver function
 ob:queue.release function
 ob:queue.restore function
 ob:queue.resume function
