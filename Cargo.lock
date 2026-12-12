@@ -2071,7 +2071,7 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "socket2 0.5.10",
  "tar",
  "thiserror 2.0.21",
