@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server; `--json` for tooling.
 - `orbita` library crate (`src/lib.rs`); `ob` is now a thin binary over it.
 - `fuzz/`: eight `cargo-fuzz` targets with seed corpora, and a CI smoke job.
-- Tests: 128 unit tests, 12 end-to-end CLI tests (`tests/cli.rs`), regression tests for the
+- Tests: 139 unit tests, 18 end-to-end CLI tests (`tests/cli.rs`), regression tests for the
   audit findings, contract tests that fail the build when a documented option or API is not
   implemented, and a CI coverage floor. Dependabot and a weekly `cargo audit` run.
 - Documentation: `SECURITY.md`, `CONTRIBUTING.md`, `ARCHITECTURE.md`, a deploy checklist
