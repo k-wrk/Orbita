@@ -62,7 +62,7 @@ Instead of hunting through dozens of third-party packages for routing, SQL pools
 
 Every TypeLua script also has access to the read-only global `ob` table without calling `require`:
 
-- `ob.version` — Current Orbita runtime version string (e.g. `"0.6.0"`).
+- `ob.version` — Current Orbita runtime version string (e.g. `"0.7.0"`).
 - `ob.args` — 1-indexed array of extra CLI arguments passed after `--`.
 - `ob.class(base?)` — Ergonomic OOP class factory with `init` constructors and single inheritance.
 - `ob.jsx` / `ob_jsx` — VNode helper used internally by `.luax` files.
