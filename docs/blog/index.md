@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.8.0: Operating It](v0.8.0.md)** *(2026-12-12)*
+  Health endpoints, `ob config show` with config validation, `ob test --database --reset`, `ob db prepare`, RFC 7807 `problem+json` errors with `ctx:problem`, and a PostgreSQL fix. Two breaking changes.
 - **[Orbita v0.7.0: the Developer Kit](v0.7.0.md)** *(2026-12-12)*
   `ob g model` (model + migration + test), `ob db migrate --generate` (migrations from your models), a project kit in every scaffold (`justfile`, `docker-compose.yml`, `infra/dev.sh`, ADRs), four agent skills, and every guide bundled into `ob docs` / `ob search`.
 - **[Orbita v0.6.0 — Foundations: `ob doctor`, `ob routes`, Security Hardening & Fuzzing](v0.6.0.md)** *(2026-12-12)*
