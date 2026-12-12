@@ -128,82 +128,6 @@ pub(super) fn open_orb_db(
     }
 }
 
-pub(super) fn db_query_uses_writer(sql: &str) -> bool {
-    let trimmed = sql.trim_start();
-    let upper: String = trimmed
-        .chars()
-        .take(16)
-        .map(|c| c.to_ascii_uppercase())
-        .collect();
-    if upper.starts_with("PRAGMA")
-        || upper.starts_with("INSERT")
-        || upper.starts_with("UPDATE")
-        || upper.starts_with("DELETE")
-        || upper.starts_with("CREATE")
-        || upper.starts_with("DROP")
-        || upper.starts_with("ALTER")
-        || upper.starts_with("BEGIN")
-        || upper.starts_with("COMMIT")
-        || upper.starts_with("ROLLBACK")
-    {
-        return true;
-    }
-    let lower = sql.to_ascii_lowercase();
-    lower.contains("last_insert_rowid") || lower.contains("changes()")
-}
-
-pub(super) fn run_db_cached_query(
-    lua: &Lua,
-    conn: &Connection,
-    sql: &str,
-    params: &[SqlValue],
-) -> LuaResult<Table> {
-    let mut stmt = conn
-        .prepare_cached(sql)
-        .map_err(|e| mlua::Error::RuntimeError(format!("ob:db prepare: {e} (SQL: {sql})")))?;
-    let col_count = stmt.column_count();
-    let mut col_keys: Vec<mlua::String> = Vec::with_capacity(col_count);
-    for i in 0..col_count {
-        let name = stmt.column_name(i).unwrap_or("");
-        col_keys.push(lua.create_string(name)?);
-    }
-
-    let mut rows = stmt
-        .query(rusqlite::params_from_iter(params.iter()))
-        .map_err(|e| mlua::Error::RuntimeError(format!("ob:db query: {e}")))?;
-
-    let result = lua.create_table()?;
-    let mut idx = 1usize;
-    while let Some(row) = rows
-        .next()
-        .map_err(|e| mlua::Error::RuntimeError(format!("ob:db row: {e}")))?
-    {
-        let row_tbl = lua.create_table_with_capacity(0, col_count)?;
-        for (i, col_key) in col_keys.iter().enumerate() {
-            let val = row
-                .get_ref(i)
-                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-            let lua_val = match val {
-                rusqlite::types::ValueRef::Null => Value::Nil,
-                rusqlite::types::ValueRef::Integer(n) => {
-                    if let Ok(i32_val) = i32::try_from(n) {
-                        Value::Integer(i32_val)
-                    } else {
-                        Value::Number(n as f64)
-                    }
-                }
-                rusqlite::types::ValueRef::Real(f) => Value::Number(f),
-                rusqlite::types::ValueRef::Text(b) => Value::String(lua.create_string(b)?),
-                rusqlite::types::ValueRef::Blob(b) => Value::String(lua.create_string(b)?),
-            };
-            row_tbl.raw_set(col_key.clone(), lua_val)?;
-        }
-        result.raw_set(idx, row_tbl)?;
-        idx += 1;
-    }
-    Ok(result)
-}
-
 pub(super) fn sql_value_to_mysql(v: &SqlValue) -> mysql::Value {
     match v {
         SqlValue::Null => mysql::Value::NULL,
@@ -409,13 +333,15 @@ impl OrbDb {
             } => {
                 if !readers.is_empty()
                     && !self.in_tx.load(Ordering::Relaxed)
-                    && !db_query_uses_writer(sql)
+                    && !crate::runtime::sqlite_core::uses_writer(sql)
                 {
                     let idx = reader_idx.fetch_add(1, Ordering::Relaxed) % readers.len();
                     let guard = readers[idx].lock().map_err(|_| {
                         mlua::Error::RuntimeError("ob:db reader lock poisoned".into())
                     })?;
-                    return run_db_cached_query(lua, &guard, sql, params);
+                    return crate::runtime::sqlite_core::run_cached_query(
+                        lua, &guard, sql, params, "ob:db",
+                    );
                 }
                 let guard = conn
                     .lock()
@@ -423,7 +349,7 @@ impl OrbDb {
                 let c = guard.as_ref().ok_or_else(|| {
                     mlua::Error::RuntimeError("ob:db connection is closed".into())
                 })?;
-                run_db_cached_query(lua, c, sql, params)
+                crate::runtime::sqlite_core::run_cached_query(lua, c, sql, params, "ob:db")
             }
             DbBackend::Postgres { driver } => {
                 let pg_sql = rewrite_pg_placeholders(sql);

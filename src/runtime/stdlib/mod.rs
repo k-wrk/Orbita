@@ -24,7 +24,7 @@ use mlua::{
     Function, Lua, LuaSerdeExt, MultiValue, Result as LuaResult, Table, UserData, UserDataMethods,
     Value,
 };
-use rusqlite::{Connection, types::Value as SqlValue};
+use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 
