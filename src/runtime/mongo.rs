@@ -2140,6 +2140,24 @@ pub fn build_mongo_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 
 #[cfg(test)]
 mod tests {
+    /// Server-side JS operators must be rejected at any nesting depth.
+    #[test]
+    fn filter_rejects_server_side_js_at_any_depth() {
+        for op in ["$where", "$function", "$accumulator", "$eval"] {
+            let mut d = mongodb::bson::doc! { op: "this.a == 1" };
+            for depth in 0..8 {
+                assert!(
+                    validate_filter(&d, false).is_err(),
+                    "{op} accepted at depth {depth}"
+                );
+                d = mongodb::bson::doc! { "$and": [ d ] };
+            }
+            let nested = mongodb::bson::doc! { "a": { "b": [ { op: 1 } ] } };
+            assert!(validate_filter(&nested, false).is_err(), "{op} nested in a field");
+        }
+        assert!(validate_filter(&mongodb::bson::doc! { "age": { "$gt": 3 } }, false).is_ok());
+    }
+
     use super::*;
     use mlua::Lua;
 

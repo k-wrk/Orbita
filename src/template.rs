@@ -593,6 +593,25 @@ fn lua_string_literal(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Fuzz-style smoke test: the compiler must return Ok/Err for any input, never panic.
+    #[test]
+    fn compile_template_never_panics_on_random_input() {
+        let alphabet: &[&str] = &[
+            "{{", "}}", "{{{", "}}}", "@if", "@for", "@empty", "@end", "(", ")", "<", ">", "/>",
+            "<slot />", ":a=\"", "\"", "'", "\\", "\n", "x", " ", "é", "\0", "<script>", "@",
+        ];
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+        for _ in 0..3000 {
+            let mut src = String::new();
+            for _ in 0..(1 + (state % 40)) {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                src.push_str(alphabet[(state >> 33) as usize % alphabet.len()]);
+            }
+            let _ = std::panic::catch_unwind(|| compile_template(&src))
+                .unwrap_or_else(|_| panic!("compile_template panicked on {src:?}"));
+        }
+    }
+
     use super::*;
 
     #[test]
