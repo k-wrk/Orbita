@@ -6,3 +6,14 @@
 /storage/.app_secret
 .env
 config.local.toml
+
+# Working documents and local-only material (kept on disk, not versioned)
+/ACTION_PLAN.md
+/REFACTOR_PLAN.md
+/ROADMAP.md
+/SECURITY.md
+/SECURITY_AUDIT.md
+/UPGRADE.md
+/ARCHITECTURE.md
+/benches/
+/editors/vscode-orbita/

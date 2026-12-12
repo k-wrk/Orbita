@@ -58,13 +58,6 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "net", "io-util", "time", "sync", "signal"] }
 toml = "0.8"
 
-[dev-dependencies]
-criterion = "0.5"
-
-[[bench]]
-name = "runtime_bench"
-harness = false
-
 [profile.release]
 opt-level = 3
 lto = true
