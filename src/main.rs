@@ -2,6 +2,7 @@ mod bundler;
 mod cache;
 mod cli;
 mod config;
+mod doc_contract;
 mod docs_cli;
 mod error_fmt;
 mod fetcher;

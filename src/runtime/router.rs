@@ -1506,7 +1506,12 @@ th {{ color:#94a3b8; font-weight:600; }}
 
             // 2. Filesystem fallback (binary-safe)
             let full_path = ctx.project_dir.join(&asset_rel);
-            if full_path.is_file() {
+            // L-09/static: a symlink inside the static dir must not escape the project.
+            let inside_root = match (full_path.canonicalize(), ctx.project_dir.canonicalize()) {
+                (Ok(f), Ok(r)) => f.starts_with(r),
+                _ => false,
+            };
+            if inside_root && full_path.is_file() {
                 if let Ok(bytes) = std::fs::read(&full_path) {
                     let mtime = std::fs::metadata(&full_path)
                         .ok()
@@ -2293,30 +2298,70 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     t.set(
         "cors",
         lua.create_function(|lua, opts: Option<Table>| {
-            let origin = opts
-                .as_ref()
-                .and_then(|o| o.get::<String>("origin").ok())
-                .unwrap_or_else(|| "*".to_string());
-            let methods = opts
-                .as_ref()
-                .and_then(|o| o.get::<String>("methods").ok())
-                .unwrap_or_else(|| "GET, POST, PUT, PATCH, DELETE, OPTIONS".to_string());
-            let allow_headers = opts
-                .as_ref()
-                .and_then(|o| o.get::<String>("headers").ok())
-                .unwrap_or_else(|| "Content-Type, Authorization, X-CSRF-Token".to_string());
+            // Reject unknown options: a misspelt option must be an error, never a
+            // silently permissive default (audit class D-01).
+            const KNOWN: &[&str] = &[
+                "origin", "origins", "methods", "headers", "credentials", "path_prefix",
+            ];
+            if let Some(o) = opts.as_ref() {
+                for pair in o.pairs::<Value, Value>() {
+                    if let (Value::String(k), _) = pair? {
+                        let k = k.to_string_lossy();
+                        if !KNOWN.contains(&k.as_str()) {
+                            return Err(mlua::Error::RuntimeError(format!(
+                                "router.cors: unknown option '{k}' (known: {})",
+                                KNOWN.join(", ")
+                            )));
+                        }
+                    }
+                }
+            }
+            // String ("a, b") or list ({ "a", "b" }).
+            let list_or_string = |o: &Table, key: &str| -> LuaResult<Option<Vec<String>>> {
+                match o.get::<Value>(key)? {
+                    Value::Nil => Ok(None),
+                    Value::String(s) => Ok(Some(vec![s.to_str()?.to_string()])),
+                    Value::Table(t) => {
+                        let mut v = Vec::new();
+                        for item in t.sequence_values::<String>() {
+                            v.push(item?);
+                        }
+                        Ok(Some(v))
+                    }
+                    _ => Err(mlua::Error::RuntimeError(format!(
+                        "router.cors: option '{key}' must be a string or a list of strings"
+                    ))),
+                }
+            };
+            let mut origin = "*".to_string();
+            let mut allowed_origins: Vec<String> = Vec::new();
+            let mut methods = "GET, POST, PUT, PATCH, DELETE, OPTIONS".to_string();
+            let mut allow_headers = "Content-Type, Authorization, X-CSRF-Token".to_string();
+            if let Some(o) = opts.as_ref() {
+                if let Some(v) = list_or_string(o, "origin")? {
+                    origin = v.join(", ");
+                }
+                if let Some(v) = list_or_string(o, "origins")? {
+                    allowed_origins = v;
+                }
+                if let Some(v) = list_or_string(o, "methods")? {
+                    methods = v.join(", ");
+                }
+                if let Some(v) = list_or_string(o, "headers")? {
+                    allow_headers = v.join(", ");
+                }
+            }
             let credentials = opts
                 .as_ref()
                 .and_then(|o| o.get::<bool>("credentials").ok())
                 .unwrap_or(false);
-            // Restrict the CORS headers to a path prefix (the API surface),
-            // so that browser pages served by the same app do not get
-            // cross-origin access to themselves.
             let path_prefix = opts
                 .as_ref()
                 .and_then(|o| o.get::<String>("path_prefix").ok());
 
-            if credentials && origin == "*" {
+            if credentials && (origin == "*" && allowed_origins.is_empty()
+                || allowed_origins.iter().any(|o| o == "*"))
+            {
                 return Err(mlua::Error::RuntimeError(
                     "router.cors: credentials=true cannot be combined with origin='*'".into(),
                 ));
@@ -2332,11 +2377,28 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     return next.call::<Value>(());
                 }
 
+                // With an `origins` allowlist the request Origin is echoed only when listed.
+                let allow_origin: Option<String> = if allowed_origins.is_empty() {
+                    Some(origin.clone())
+                } else {
+                    let req_origin = ctx
+                        .get::<Table>("headers")
+                        .ok()
+                        .and_then(|h| h.get::<String>("origin").ok())
+                        .unwrap_or_default();
+                    allowed_origins
+                        .iter()
+                        .find(|o| **o == req_origin || o.as_str() == "*")
+                        .map(|o| if o == "*" { "*".to_string() } else { req_origin.clone() })
+                };
+
                 if method == "OPTIONS" {
                     let resp = build_text_response(lua, "", 204, "text/plain; charset=utf-8")?;
                     if let Value::Table(ref tbl) = resp {
                         let hdrs = ensure_response_headers(lua, tbl)?;
-                        hdrs.set("Access-Control-Allow-Origin", origin.as_str())?;
+                        if let Some(ref ao) = allow_origin {
+                            hdrs.set("Access-Control-Allow-Origin", ao.as_str())?;
+                        }
                         hdrs.set("Access-Control-Allow-Methods", methods.as_str())?;
                         hdrs.set("Access-Control-Allow-Headers", allow_headers.as_str())?;
                         if credentials {
@@ -2353,7 +2415,9 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                 let res = next.call::<Value>(())?;
                 if let Value::Table(ref tbl) = res {
                     let hdrs = ensure_response_headers(lua, tbl)?;
-                    hdrs.set("Access-Control-Allow-Origin", origin.as_str())?;
+                    if let Some(ref ao) = allow_origin {
+                        hdrs.set("Access-Control-Allow-Origin", ao.as_str())?;
+                    }
                     if credentials {
                         hdrs.set("Access-Control-Allow-Credentials", "true")?;
                     }
@@ -3981,6 +4045,27 @@ mod tests {
         rt.eval_source(script, "@router_integration_test")
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn cors_origins_allowlist_is_enforced() {
+        use crate::permissions::Permissions;
+        use crate::runtime::OrbRuntime;
+        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
+            .unwrap();
+        let script = r#"
+            local router = require("ob:router")
+            local app = router.new()
+                :use(router.cors({ origins = { "https://app.example.com" }, methods = { "GET", "POST" } }))
+                :get("/x", function(ctx) return ctx:text("ok") end)
+            local ok = app:handle({ method = "GET", path = "/x", query = {}, headers = { origin = "https://app.example.com" } })
+            assert(ok.headers["Access-Control-Allow-Origin"] == "https://app.example.com")
+            local bad = app:handle({ method = "GET", path = "/x", query = {}, headers = { origin = "https://evil.test" } })
+            assert(bad.headers["Access-Control-Allow-Origin"] == nil)
+            assert(not pcall(router.cors, { origns = { "x" } }))
+            assert(not pcall(router.cors, { origins = { "*" }, credentials = true }))
+        "#;
+        rt.eval_source(script, "@cors_origins").await.unwrap();
     }
 
     #[tokio::test]
