@@ -1,5 +1,6 @@
 pub mod build;
 pub mod cache;
+pub mod config;
 pub mod db;
 pub mod deps;
 pub mod doctor;

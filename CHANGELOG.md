@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`ob config show [--json]`** prints the resolved configuration (files merged, placeholders
+  filled, environment overrides applied) with secrets and URL credentials masked.
 - **`ob test --database <url>` and `--reset`.** Run the suite against SQLite, PostgreSQL or MySQL
   (credentials are never printed). `--reset` drops every table and re-applies the migrations before
   each test file; it needs `--database` and is refused in production. Validated on SQLite; the
@@ -32,6 +34,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `router.rate_limit` (use `window`).
 - **`ob db prepare [--no-seed]`** opens the database, applies pending migrations and runs the seed
   script only when this run initialised the database. Safe to run repeatedly.
+
+### Changed
+
+- **BREAKING: invalid configuration now stops the app.** `ob run`, `ob test`, `ob routes`,
+  `ob db ...`, `ob console` and `ob cmd` refuse to start when a built-in section has an unknown
+  key (`[mail] hots`), a value of the wrong type (`[server] port = "abc"`), or a config file is not
+  valid TOML, and list every problem. Before, these silently fell back to defaults (a type error
+  discarded the whole file). Custom sections are still allowed. `ob doctor` reports them in
+  `config schema`. To migrate, run `ob config show`, fix what it names, and remove misspelt keys.
 
 ### Fixed
 

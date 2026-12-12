@@ -174,6 +174,12 @@ pub enum Commands {
         strict: bool,
     },
 
+    /// Inspect the configuration the application will actually use
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommands,
+    },
+
     /// Print the routing table (method, path, kind, source). Runs the entry point without serving.
     Routes {
         /// Entry file to run (default: src/main.tyl, src/main.lua or src/server.tyl)
@@ -373,6 +379,17 @@ pub enum GenerateKind {
     Command {
         /// Command name (e.g. users:prune or report_daily)
         name: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ConfigCommands {
+    /// Print the fully resolved configuration (files merged, `${VAR:default}` filled in,
+    /// environment overrides applied). Secrets and URL credentials are masked.
+    Show {
+        /// Print JSON instead of TOML
+        #[arg(long)]
+        json: bool,
     },
 }
 

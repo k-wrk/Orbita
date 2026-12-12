@@ -142,6 +142,7 @@ app:run()
 | `ob docs [topic]` / `ob search <query>` | Built-in offline documentation reference |
 | `ob tailwind [args...]` | Zero-Node standalone Tailwind CSS v4 CLI |
 | `ob fmt` / `ob lint` / `ob lsp` | Formatter, linter, and Language Server |
+| `ob config show [--json]` | Prints the resolved configuration with secrets masked |
 | `ob doctor [--json] [--strict]` | Checks config, production secrets, database, migrations and lockfile drift |
 | `ob routes [file] [--json]` | Prints the routing table without serving |
 

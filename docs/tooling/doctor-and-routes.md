@@ -14,12 +14,13 @@ ob doctor --strict   # warnings also fail the command
 ```text
 [ok  ] ob.toml       valid, 2 dependencies
 [ok  ] config        config.toml parses cleanly
+[ok  ] config schema no unknown keys, types are valid
 [ok  ] environment   APP_ENV = production
 [FAIL] production secret  APP_SECRET is missing or shorter than 32 characters
 [warn] migrations    1 pending (003_add_index.sql); run `ob db migrate`
 [ok  ] port          127.0.0.1:3000 is free
 
-6 check(s): 1 failed, 1 warning(s).
+7 check(s): 1 failed, 1 warning(s).
 ```
 
 Exit status is `1` when any check fails (and, with `--strict`, when any check warns), so

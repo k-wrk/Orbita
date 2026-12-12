@@ -130,6 +130,47 @@ pass = "sandbox-pass"
 
 ---
 
+## Validation & `ob config show`
+
+Orbita checks your config files before it starts the app (`ob run`, `ob test`, `ob routes`,
+`ob db ...`, `ob console`, `ob cmd`). It stops, listing every problem, when it finds:
+
+- an **unknown key inside a built-in section**: `[mail] hots = "..."` is rejected with
+  `unknown key `hots` in [mail] (did you mean `host`?)`;
+- a **value of the wrong type**: `[server] port = "abc"`;
+- a **file that is not valid TOML**.
+
+Your own sections (`[features]`, `[billing]`, read with `config.get`) are always allowed. A custom
+section whose name is one typo away from a built-in one (`[databse]`) only produces a warning.
+Before this check, a mistake like these fell back to defaults without a word.
+
+`ob doctor` reports the same problems in its `config schema` line instead of refusing to run.
+
+To see what the application will actually use:
+
+```bash
+ob config show           # TOML
+ob config show --json    # for scripts
+```
+
+```toml
+# Orbita resolved configuration (APP_ENV=development). Secrets are masked.
+
+[app]
+env = "development"
+secret = "***"
+
+[database]
+path = "postgres://db.internal:5432/app"
+```
+
+The output is the merge of `config.toml`, the active profile and `config.local.toml`, with
+`${VAR:default}` placeholders filled in and environment overrides (`HOST`, `PORT`, `DATABASE_URL`, ...)
+applied, so it matches what `ob:config` returns at runtime. Values under keys containing `secret`,
+`pass`, `token`, `key` or `credential` are shown as `***`, and credentials inside URLs are removed.
+
+---
+
 ## Reading Configuration in TypeLua (`ob:config`)
 
 Import `ob:config` anywhere in your routes, services, or CLI commands:

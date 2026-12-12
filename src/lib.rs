@@ -17,6 +17,7 @@ pub mod bundler;
 pub mod cli;
 pub mod commands;
 pub mod config;
+pub mod config_check;
 pub mod deprecation;
 pub mod doc_contract;
 pub mod docs_cli;

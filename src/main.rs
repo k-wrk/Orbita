@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use clap::Parser;
 
 use orbita::cli::{CacheCommands, Cli, Commands};
-use orbita::commands::{build, cache, db, deps, doctor, exec, generate, init, routes};
+use orbita::commands::{build, cache, config, db, deps, doctor, exec, generate, init, routes};
 use orbita::runtime::OrbRuntime;
 use orbita::{bundler, docs_cli, error_fmt, fmt_lint, lsp, repl, tailwind};
 
@@ -42,7 +42,22 @@ async fn run() -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    match Cli::parse().command {
+    let command = Cli::parse().command;
+    // Commands that start the application refuse a configuration that would silently fall back
+    // to defaults. `doctor` and `config show` report instead of refusing.
+    if matches!(
+        command,
+        Commands::Run { .. }
+            | Commands::Test { .. }
+            | Commands::Db { .. }
+            | Commands::Routes { .. }
+            | Commands::Console { .. }
+            | Commands::Cmd { .. }
+    ) {
+        orbita::config_check::enforce(&cwd)?;
+    }
+
+    match command {
         Commands::Init {
             name,
             web,
@@ -64,6 +79,7 @@ async fn run() -> Result<ExitCode> {
         } => {
             return exec::run_target(&cwd, target, watch, perms, args).await;
         }
+        Commands::Config { command } => config::config(&cwd, command)?,
         Commands::Doctor { json, strict } => return doctor::doctor(&cwd, json, strict).await,
         Commands::Routes { file, json, perms } => routes::routes(&cwd, file, json, perms).await?,
         Commands::Eval { code, perms } => exec::eval(&cwd, code, perms).await?,

@@ -57,6 +57,7 @@ pub fn run_checks(project_dir: &Path) -> Vec<Check> {
     let mut out = Vec::new();
     out.extend(check_manifest(project_dir));
     out.extend(check_config_files(project_dir));
+    out.extend(check_config_schema(project_dir));
     let cfg = AppConfig::load(project_dir);
     out.push(Check::ok(
         "environment",
@@ -169,6 +170,32 @@ fn check_config_files(dir: &Path) -> Vec<Check> {
         "config",
         format!("{} parse(s) cleanly", found.join(", ")),
     )]
+}
+
+/// Unknown keys in built-in sections and wrongly typed values: `ob run` refuses these.
+fn check_config_schema(dir: &Path) -> Vec<Check> {
+    let report = crate::config_check::validate(dir);
+    let mut out = Vec::new();
+    // Syntax errors are already reported by `check_config_files`.
+    let errors: Vec<&String> = report
+        .errors
+        .iter()
+        .filter(|e| !e.contains("invalid TOML"))
+        .collect();
+    if !errors.is_empty() {
+        let joined: Vec<&str> = errors.iter().map(|e| e.as_str()).collect();
+        out.push(Check::fail("config schema", joined.join("; ")));
+    }
+    for w in report.warnings {
+        out.push(Check::warn("config schema", w));
+    }
+    if out.is_empty() {
+        out.push(Check::ok(
+            "config schema",
+            "no unknown keys, types are valid",
+        ));
+    }
+    out
 }
 
 fn check_entry_point(dir: &Path) -> Vec<Check> {

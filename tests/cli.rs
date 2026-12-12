@@ -879,3 +879,99 @@ fn test_database_urls_are_printed_without_credentials() {
     );
     assert!(!out.contains("s3cret"), "{out}");
 }
+
+#[test]
+fn an_unknown_key_in_a_built_in_section_stops_the_app_and_is_named() {
+    let p = Project::new("config-unknown-key");
+    p.ok(&["init", "--api"]);
+    replace_in(
+        &p,
+        "config.toml",
+        "[mail]\n",
+        "[mail]\nhots = \"smtp.example.com\"\n",
+    );
+
+    for args in [
+        &["run", "src/main.tyl"][..],
+        &["test"],
+        &["routes"],
+        &["db", "status"],
+    ] {
+        let out = p.ob(args);
+        let text = plain(&out);
+        assert!(
+            !out.status.success(),
+            "`ob {}` should refuse:\n{text}",
+            args.join(" ")
+        );
+        assert!(text.contains("unknown key `hots` in [mail]"), "{text}");
+        assert!(text.contains("did you mean `host`?"), "{text}");
+    }
+    // `doctor` reports it instead of refusing to start.
+    let doc = p.ob(&["doctor"]);
+    assert!(!doc.status.success());
+    assert!(plain(&doc).contains("config schema"), "{}", plain(&doc));
+}
+
+#[test]
+fn custom_sections_and_fresh_scaffolds_pass_validation() {
+    for kind in ["--web", "--api", "--cli"] {
+        let p = Project::new(&format!("config-ok{kind}"));
+        p.ok(&["init", kind]);
+        p.ok(&["config", "show"]);
+    }
+    let p = Project::new("config-custom");
+    p.ok(&["init", "--api"]);
+    let mut cfg = std::fs::read_to_string(p.dir.join("config.toml")).unwrap();
+    cfg.push_str("\n[features]\nbeta_dashboard = true\n");
+    std::fs::write(p.dir.join("config.toml"), cfg).unwrap();
+    assert!(p.ok(&["config", "show"]).contains("beta_dashboard = true"));
+    p.ok(&["doctor"]);
+}
+
+#[test]
+fn config_show_resolves_overrides_and_masks_secrets() {
+    let p = Project::new("config-show");
+    p.ok(&["init", "--api"]);
+    p.write(
+        "config.local.toml",
+        "[app]\nsecret = \"local-secret-value-0123456789\"\n[mail]\npass = \"smtp-pass\"\n",
+    );
+    let out = run_with_env(
+        &p,
+        &["config", "show"],
+        &[
+            ("PORT", "4321"),
+            (
+                "DATABASE_URL",
+                "postgres://user:s3cret@db.internal:5432/app",
+            ),
+        ],
+    );
+    let text = plain(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(
+        text.contains("port = 4321"),
+        "env override missing:\n{text}"
+    );
+    assert!(text.contains("postgres://db.internal:5432/app"), "{text}");
+    for leaked in ["local-secret-value", "smtp-pass", "s3cret"] {
+        assert!(!text.contains(leaked), "{leaked} leaked:\n{text}");
+    }
+    assert!(text.contains("secret = \"***\""), "{text}");
+
+    let json = run_with_env(&p, &["config", "show", "--json"], &[]);
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(v["app"]["secret"], "***");
+    assert!(v["server"]["port"].is_number());
+}
+
+#[test]
+fn a_wrongly_typed_value_fails_loudly_instead_of_resetting_the_config() {
+    let p = Project::new("config-bad-type");
+    p.ok(&["init", "--api"]);
+    replace_in(&p, "config.toml", "port = 3000", "port = \"abc\"");
+    let out = p.ob(&["routes"]);
+    assert!(!out.status.success());
+    assert!(plain(&out).contains("invalid value"), "{}", plain(&out));
+}
