@@ -157,7 +157,22 @@ pub fn compile_single_executable(
         let mut seen_embeds = std::collections::HashSet::new();
         for pattern in patterns {
             let matched_files = resolve_embed_pattern(&abs_project, &pattern);
+            // L-08: an embed pattern must not pull files from outside the project root
+            // into a distributable binary (`../secrets/*`, absolute paths, symlinks).
+            let root_canon = abs_project.canonicalize().unwrap_or_else(|_| abs_project.clone());
             for matched in matched_files {
+                let inside = matched
+                    .canonicalize()
+                    .map(|c| c.starts_with(&root_canon))
+                    .unwrap_or(false);
+                if !inside {
+                    eprintln!(
+                        "warning: [embed] pattern '{}' matched '{}' outside the project root; skipped",
+                        pattern,
+                        matched.display()
+                    );
+                    continue;
+                }
                 if matched.is_file() {
                     let rel = matched
                         .strip_prefix(&abs_project)

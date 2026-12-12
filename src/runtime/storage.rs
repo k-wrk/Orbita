@@ -57,6 +57,23 @@ fn safe_join(root: &Path, key: &str) -> Result<PathBuf, String> {
             }
         }
     }
+    // L-09: a symlink planted inside the root must not lead outside it. Resolve the
+    // deepest existing ancestor and require it to stay under the canonical root.
+    if let Ok(canon_root) = root.canonicalize() {
+        let mut probe = out.as_path();
+        loop {
+            if let Ok(real) = probe.canonicalize() {
+                if !real.starts_with(&canon_root) {
+                    return Err(format!("ob:storage path '{key}' escapes the storage root"));
+                }
+                break;
+            }
+            match probe.parent() {
+                Some(p) => probe = p,
+                None => break,
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -572,7 +589,8 @@ impl UserData for StorageDisk {
                         Value::Integer(n) if n > 0 => Some(n as u64),
                         _ => None,
                     })
-                    .unwrap_or(900);
+                    .unwrap_or(900)
+                    .min(604_800); // L-10: AWS SigV4 allows at most 7 days
                 let method = opts
                     .as_ref()
                     .and_then(|o| o.get::<String>("method").ok())
@@ -778,4 +796,26 @@ pub fn build_storage_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> 
     )?;
 
     Ok(t)
+}
+
+#[cfg(test)]
+mod safe_join_tests {
+    use super::safe_join;
+
+    #[test]
+    fn rejects_parent_dir_and_symlink_escape() {
+        let base = std::env::temp_dir().join(format!("ob-sj-{}", std::process::id()));
+        let root = base.join("root");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        assert!(safe_join(&root, "../x").is_err());
+        assert!(safe_join(&root, "a/b.txt").is_ok());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+            assert!(safe_join(&root, "link/secret.txt").is_err());
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

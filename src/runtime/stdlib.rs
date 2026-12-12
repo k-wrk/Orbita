@@ -298,6 +298,8 @@ fn shared_http_client() -> Result<&'static reqwest::Client, mlua::Error> {
             .tcp_nodelay(true)
             .pool_max_idle_per_host(64)
             .pool_idle_timeout(Duration::from_secs(60))
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60))
             .redirect(fetch_redirect_policy())
             .build()
             .map_err(|e| format!("http.fetch: {e}"))
@@ -518,10 +520,28 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                         resp_headers.set(k.as_str(), vs)?;
                     }
                 }
-                let body_text = resp
-                    .text()
+                // L-01: bounded read — a hostile server must not exhaust memory.
+                const FETCH_MAX_BODY: usize = 10 * 1024 * 1024;
+                if resp.content_length().is_some_and(|l| l as usize > FETCH_MAX_BODY) {
+                    return Err(mlua::Error::RuntimeError(format!(
+                        "http.fetch('{url}'): response exceeds {FETCH_MAX_BODY} bytes"
+                    )));
+                }
+                let mut resp = resp;
+                let mut buf: Vec<u8> = Vec::new();
+                while let Some(chunk) = resp
+                    .chunk()
                     .await
-                    .map_err(|e| mlua::Error::RuntimeError(format!("http.fetch body: {e}")))?;
+                    .map_err(|e| mlua::Error::RuntimeError(format!("http.fetch body: {e}")))?
+                {
+                    if buf.len() + chunk.len() > FETCH_MAX_BODY {
+                        return Err(mlua::Error::RuntimeError(format!(
+                            "http.fetch('{url}'): response exceeds {FETCH_MAX_BODY} bytes"
+                        )));
+                    }
+                    buf.extend_from_slice(&chunk);
+                }
+                let body_text = String::from_utf8_lossy(&buf).into_owned();
 
                 let out = lua.create_table()?;
                 out.set("status", status)?;

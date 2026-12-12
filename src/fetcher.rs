@@ -76,6 +76,9 @@ impl FetchedPackage {
 }
 
 /// Cliente HTTP reutilizável para downloads em streaming do GitHub.
+/// Upper bound for one downloaded package tarball.
+const MAX_PACKAGE_BYTES: u64 = 256 * 1024 * 1024;
+
 #[derive(Clone)]
 pub struct Fetcher {
     client: Client,
@@ -86,6 +89,18 @@ impl Fetcher {
     pub fn new() -> Result<Self, FetchError> {
         let client = Client::builder()
             .user_agent(concat!("ob/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .timeout(std::time::Duration::from_secs(300))
+            // L-05: never follow a redirect that downgrades https to http.
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 10 {
+                    attempt.error("too many redirects")
+                } else if attempt.url().scheme() != "https" {
+                    attempt.error("refusing redirect to a non-https URL")
+                } else {
+                    attempt.follow()
+                }
+            }))
             .build()
             .map_err(FetchError::ClientInit)?;
 
@@ -170,6 +185,16 @@ impl Fetcher {
                     source,
                 })?;
             downloaded_bytes += chunk.len() as u64;
+            // L-04: cap the package size so a hostile or broken server cannot fill the disk.
+            if downloaded_bytes > MAX_PACKAGE_BYTES {
+                return Err(FetchError::Extract {
+                    spec: spec_str.clone(),
+                    source: std::io::Error::other(format!(
+                        "download exceeds the {} MiB limit",
+                        MAX_PACKAGE_BYTES / (1024 * 1024)
+                    )),
+                });
+            }
         }
         file.flush().await.map_err(|source| FetchError::Extract {
             spec: spec_str.clone(),
