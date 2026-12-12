@@ -41,6 +41,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   comments (UTF-8 fixtures in test code and the `pt-BR` catalogue are exempt).
 - `ob:i18n` starts in the locale configured in `[app] locale` instead of always `en`.
 
+- **`ob test` runs under the `test` environment** when `APP_ENV` is not set, so `config.test.toml`
+  applies without remembering a flag. It outranks `[app].env` of the files (usually
+  `${APP_ENV:development}`); an explicit `APP_ENV` or `ORBITA_ENV` still wins. `ob init --api` and
+  `--web` now write a `config.test.toml` with an in-memory database, so the scaffold's tests no
+  longer write to `storage/app.db`. Projects that use a database but have no `config.test.toml` get
+  one warning naming the database the tests will use. Existing projects: add the file.
+- **BREAKING (flag): `ob test --reset` only accepts a database whose name contains `test`**
+  (`orbita_test`, `suite_test.db`, `:memory:`). `storage/app.db` or `postgres://.../orbita` are
+  refused before anything is touched, because `--reset` drops every table.
+
 ### Added
 
 - **`ob g locale <language>`** publishes a message catalogue into `locales/<language>.toml` and

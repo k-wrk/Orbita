@@ -68,6 +68,12 @@ include = ["public/**"]
     )?;
 
     write_if_missing(
+        &project_dir.join("config.test.toml"),
+        include_str!("../../templates/init_web_project/config.test.toml"),
+        &mut created,
+    )?;
+
+    write_if_missing(
         &project_dir.join("src/main.tyl"),
         include_str!("../../templates/init_web_project/src/main.tyl"),
         &mut created,
@@ -255,6 +261,12 @@ include = ["src/**", "migrations/**"]
     write_if_missing(
         &project_dir.join("config.local.example.toml"),
         include_str!("../../templates/init_api_project/config.local.example.toml"),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("config.test.toml"),
+        include_str!("../../templates/init_api_project/config.test.toml"),
         &mut created,
     )?;
 

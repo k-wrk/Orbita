@@ -57,6 +57,12 @@ pub async fn test(
     reset: bool,
     perms: PermissionFlags,
 ) -> Result<ExitCode> {
+    // Tests run under the `test` profile unless the environment says otherwise, so a project's
+    // config.test.toml applies without anyone remembering to set APP_ENV.
+    crate::config::set_profile_default(Some(crate::test_isolation::TEST_PROFILE.to_string()));
+    for warning in crate::test_isolation::isolation_warnings(cwd, database.is_some()) {
+        eprintln!("warning: {warning}");
+    }
     if let Some(url) = &database {
         if url.trim().is_empty() {
             anyhow::bail!(
@@ -67,6 +73,9 @@ pub async fn test(
             anyhow::bail!(
                 "--reset drops every table in the target database and is refused when APP_ENV is production"
             );
+        }
+        if reset {
+            crate::test_isolation::check_reset_target(url)?;
         }
         crate::config::set_database_override(Some(url.clone()));
         println!(

@@ -1006,7 +1006,7 @@ fn two_suites_project(name: &str) -> Project {
 #[test]
 fn test_database_reset_gives_every_suite_a_clean_schema() {
     let p = two_suites_project("test-reset");
-    let target = "storage/suite.db";
+    let target = "storage/suite_test.db";
 
     // Without a reset the second suite sees the first one's row.
     let dirty = p.ob(&["test", "--database", target]);
@@ -1015,7 +1015,10 @@ fn test_database_reset_gives_every_suite_a_clean_schema() {
         !dirty.status.success(),
         "second suite should fail without --reset:\n{text}"
     );
-    assert!(text.contains("Using database: storage/suite.db"), "{text}");
+    assert!(
+        text.contains("Using database: storage/suite_test.db"),
+        "{text}"
+    );
 
     let clean = p.ob(&["test", "--database", target, "--reset"]);
     let text = plain(&clean);
@@ -1036,7 +1039,7 @@ fn test_reset_needs_an_explicit_database_and_refuses_production() {
 
     let prod = run_with_env(
         &p,
-        &["test", "--database", "storage/suite.db", "--reset"],
+        &["test", "--database", "storage/suite_test.db", "--reset"],
         &[
             ("APP_ENV", "production"),
             ("APP_SECRET", "x".repeat(40).as_str()),
@@ -1045,9 +1048,99 @@ fn test_reset_needs_an_explicit_database_and_refuses_production() {
     assert!(!prod.status.success());
     assert!(plain(&prod).contains("production"), "{}", plain(&prod));
     assert!(
-        !p.exists("storage/suite.db"),
+        !p.exists("storage/suite_test.db"),
         "nothing may be touched when refused"
     );
+}
+
+#[test]
+fn reset_only_runs_against_a_database_named_for_tests() {
+    let p = two_suites_project("test-reset-name");
+    let out = p.ob(&["test", "--database", "storage/app.db", "--reset"]);
+    let text = plain(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(
+        text.contains("does not look like a test database"),
+        "{text}"
+    );
+    // Refused before touching anything.
+    assert!(!text.contains("reset: dropped"), "{text}");
+
+    let url = p.ob(&[
+        "test",
+        "--database",
+        "postgres://u:hunter2@127.0.0.1:1/orbita",
+        "--reset",
+    ]);
+    let text = plain(&url);
+    assert!(
+        text.contains("does not look like a test database"),
+        "{text}"
+    );
+    assert!(!text.contains("hunter2"), "{text}");
+}
+
+/// Rows in `items` of the project's development database (a fresh scaffold ships migrations).
+fn dev_items(p: &Project) -> Option<i64> {
+    let db = p.dir.join("storage/app.db");
+    if !db.is_file() {
+        return None;
+    }
+    let conn = rusqlite::Connection::open(db).ok()?;
+    conn.query_row("SELECT COUNT(*) FROM items", [], |r| r.get(0))
+        .ok()
+}
+
+#[test]
+fn ob_test_leaves_the_development_database_alone() {
+    // With the scaffold's config.test.toml: the suite passes and storage/app.db is not written.
+    let p = Project::new("isolated");
+    p.ok(&["init", "--api"]);
+    assert!(p.exists("config.test.toml"));
+    let out = p.ok(&["test"]);
+    assert!(out.contains("0 failed"), "{out}");
+    assert!(!out.contains("warning: tests will use"), "{out}");
+    assert_eq!(
+        dev_items(&p),
+        None,
+        "tests must not create or fill storage/app.db"
+    );
+
+    // An explicit APP_ENV wins: `development` has no profile file here, so the dev database is used.
+    let dev = run_with_env(&p, &["test"], &[("APP_ENV", "development")]);
+    assert!(dev.status.success(), "{}", plain(&dev));
+    assert!(
+        dev_items(&p).is_some(),
+        "APP_ENV=development must reach the dev database"
+    );
+}
+
+#[test]
+fn ob_test_warns_when_it_would_write_to_a_real_database() {
+    let p = Project::new("not-isolated");
+    p.ok(&["init", "--api"]);
+    std::fs::remove_file(p.dir.join("config.test.toml")).unwrap();
+    let out = p.ob(&["test"]);
+    let text = plain(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(
+        text.contains("warning: tests will use the database 'storage/app.db'"),
+        "{text}"
+    );
+    assert!(text.contains("config.test.toml"), "{text}");
+
+    // `--database` is an explicit choice: no warning.
+    let chosen = p.ob(&["test", "--database", ":memory:"]);
+    assert!(
+        !plain(&chosen).contains("warning: tests will use"),
+        "{}",
+        plain(&chosen)
+    );
+
+    // A project that does not use a database is not nagged.
+    let cli = Project::new("not-isolated-cli");
+    cli.ok(&["init", "--cli"]);
+    assert!(!plain(&cli.ob(&["test", "--allow-read=."])).contains("warning: tests will use"));
 }
 
 #[test]

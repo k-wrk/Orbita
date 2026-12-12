@@ -230,7 +230,8 @@ pub enum Commands {
         database: Option<String>,
 
         /// Before each test file, drop every table in the `--database` target and re-apply the
-        /// migrations. Needs `--database`, and refuses to run when `APP_ENV` is production.
+        /// migrations. Needs `--database` naming a test database (its name contains `test`), and
+        /// refuses to run when `APP_ENV` is production.
         #[arg(long, requires = "database")]
         reset: bool,
 

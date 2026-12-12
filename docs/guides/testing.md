@@ -67,6 +67,18 @@ on `status`, `code` and `title`, not on message text.
 
 Sign a token in the test and send it. See [Authentication](authentication.md#5-test-it).
 
+Tests do not touch your development data. `ob test` runs under the `test` environment (unless you
+set `APP_ENV` yourself), so `config.test.toml` applies, and the scaffold's one puts the tests on an
+in-memory database:
+
+```toml title="config.test.toml"
+[database]
+url = ":memory:"
+```
+
+For MongoDB give the tests their own database (`[mongo] url = "mongodb://127.0.0.1:27017/app_test"`).
+A project without `config.test.toml` gets a warning that names the database the tests are about to use.
+
 ## 5. Test against the database you deploy on
 
 SQLite behaves differently from PostgreSQL and MySQL (types, `ALTER`, locking). Before a release,
@@ -77,8 +89,8 @@ ob test --database postgres://user:pass@127.0.0.1:5432/app_test --reset
 ```
 
 `--reset` drops every table and re-applies the migrations before each test file, so suites never see
-each other's rows. It needs `--database` and refuses to run in production. Credentials are never
-printed. Use a database that exists only for tests: `--reset` deletes its tables.
+each other's rows. It needs `--database`, refuses to run in production, and only accepts a database
+whose name contains `test` (`app_test`, `suite_test.db`). Credentials are never printed.
 
 ## 6. Check the rest before you push
 

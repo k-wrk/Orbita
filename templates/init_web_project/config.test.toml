@@ -1,0 +1,11 @@
+# Applied when APP_ENV=test, which `ob test` sets for you.
+#
+# Tests run on a throwaway in-memory database, so they never write to storage/app.db.
+# `ob test --database <url>` still overrides this, for a run against a real server.
+
+[database]
+url = ":memory:"
+
+# Using MongoDB? Give the tests their own database:
+# [mongo]
+# url = "mongodb://127.0.0.1:27017/myapp_test"

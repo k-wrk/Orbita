@@ -329,12 +329,26 @@ pub fn load_dotenv_map(project_dir: &Path) -> HashMap<String, String> {
     HashMap::new()
 }
 
-/// Looks up an environment variable with precedence: OS env var -> `.env` file (if present).
 static DATABASE_OVERRIDE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// Forces `[database].path` for this process, above env vars and files (`ob test --database`).
 pub fn set_database_override(url: Option<String>) {
     *DATABASE_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = url;
+}
+
+static PROFILE_DEFAULT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The environment profile to use when neither `APP_ENV` nor `ORBITA_ENV` is set. It outranks
+/// `[app].env` of the files, whose usual value is `${APP_ENV:development}`. `ob test` sets `test`.
+pub fn set_profile_default(profile: Option<String>) {
+    *PROFILE_DEFAULT.lock().unwrap_or_else(|e| e.into_inner()) = profile;
+}
+
+fn profile_default() -> Option<String> {
+    PROFILE_DEFAULT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }
 
 /// `postgres://user:secret@host/db` becomes `postgres://host/db`: safe to print.
@@ -348,6 +362,7 @@ pub fn redact_database_url(url: &str) -> String {
     }
 }
 
+/// Looks up an environment variable with precedence: OS env var -> `.env` file (if present).
 pub fn lookup_env(key: &str, dotenv: &HashMap<String, String>) -> Option<String> {
     if let Ok(val) = std::env::var(key)
         && !val.trim().is_empty()
@@ -494,6 +509,7 @@ impl AppConfig {
 
         let active_profile = lookup_env("APP_ENV", &dotenv)
             .or_else(|| lookup_env("ORBITA_ENV", &dotenv))
+            .or_else(profile_default)
             .or_else(|| env_from_toml.filter(|s| !s.trim().is_empty()))
             .unwrap_or_else(default_app_env);
 
@@ -524,8 +540,9 @@ impl AppConfig {
         let mut cfg = merged.try_into::<AppConfig>().unwrap_or_default();
 
         // 5. Explicit environment variable overrides (OS env -> .env)
-        if let Some(v) =
-            lookup_env("APP_ENV", &dotenv).or_else(|| lookup_env("ORBITA_ENV", &dotenv))
+        if let Some(v) = lookup_env("APP_ENV", &dotenv)
+            .or_else(|| lookup_env("ORBITA_ENV", &dotenv))
+            .or_else(profile_default)
         {
             cfg.app.env = v;
         }

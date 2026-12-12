@@ -91,11 +91,22 @@ end)
 
 ## Isolating Databases in Tests (`config.test.toml`)
 
-Create a `config.test.toml` profile pointing `[database].url = ":memory:"` and run:
+`ob test` runs under the `test` environment unless `APP_ENV` is already set, so a
+`config.test.toml` next to `config.toml` applies on its own. `ob init --api` and `--web` write one:
+
+```toml
+[database]
+url = ":memory:"
+```
 
 ```bash
-APP_ENV=test ob test
+ob test                    # uses config.test.toml
+APP_ENV=staging ob test    # an explicit APP_ENV is respected
 ```
+
+For MongoDB, give the profile its own database, for example `[mongo] url = "mongodb://127.0.0.1:27017/app_test"`.
+When a project uses a database but has no `config.test.toml`, `ob test` prints one warning naming the
+database it is about to use.
 
 Your tests run completely in RAM with zero disk state left behind! For deeper patterns (mail fakes, storage fakes, fixtures), see the **[Testing Deep Dive](../guides/testing-guide.md)**.
 
@@ -109,7 +120,7 @@ SQLite in memory is fast, but production may run PostgreSQL or MySQL, and the tw
 ```bash
 ob test --database postgres://orbita:orbita@127.0.0.1:5433/orbita_test
 ob test --database mysql://root:root@127.0.0.1:3306/orbita_test
-ob test --database storage/suite.db          # a SQLite file works too
+ob test --database storage/suite_test.db     # a SQLite file works too
 ```
 
 `--database` overrides `DATABASE_URL`, `ORBITA_DB` and `config.toml` for this run. The URL is printed
@@ -131,6 +142,8 @@ Safeguards, because this deletes data:
 - `--reset` is only accepted together with `--database`, so it can never wipe the database your
   config points at by accident.
 - It is refused when `APP_ENV` is `production`.
+- It only accepts a database whose name contains `test` (`orbita_test`, `suite_test.db`); anything
+  else, such as `storage/app.db` or `postgres://.../orbita`, is refused before anything is touched.
 - Point it at a database made for tests. `just up` starts one on port 5433 (`docker-compose.yml`);
   create a separate `orbita_test` database there rather than resetting the development one.
 - An in-memory SQLite target is left alone: every connection already has its own.

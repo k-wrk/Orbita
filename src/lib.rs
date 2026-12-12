@@ -43,5 +43,6 @@ pub mod schema_diff;
 pub mod spec;
 pub mod tailwind;
 pub mod template;
+pub mod test_isolation;
 pub mod test_runner;
 pub mod watch;
