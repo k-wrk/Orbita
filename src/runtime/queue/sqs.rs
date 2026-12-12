@@ -265,6 +265,23 @@ impl SqsDriver {
         Ok(url)
     }
 
+    /// The `-failed` queues to look at: `default`'s and those of every queue this process has used
+    /// (SQS lists queues by prefix, but listing needs a permission many policies leave out).
+    fn failed_urls(&self) -> LuaResult<Vec<String>> {
+        let first = self.url("default", true)?;
+        let mut urls = vec![first];
+        let known = self.urls.lock().map_err(|_| rt("urls", "lock poisoned"))?;
+        for (name, url) in known.iter() {
+            if name.starts_with(&self.cfg.prefix)
+                && name.ends_with("-failed")
+                && !urls.contains(url)
+            {
+                urls.push(url.clone());
+            }
+        }
+        Ok(urls)
+    }
+
     fn send(&self, queue: &str, failed: bool, job: &Job, delay: u64) -> LuaResult<String> {
         let body = serde_json::to_string(job).map_err(|e| rt("job", e))?;
         let r = self.ok(
@@ -452,37 +469,44 @@ impl Driver for SqsDriver {
 
     fn failed(&self, _lua: &Lua, limit: usize) -> LuaResult<Vec<JobStatus>> {
         let mut out = Vec::new();
-        let r = self.ok(
-            "ReceiveMessage",
-            &json!({
-                "QueueUrl": self.url("default", true)?,
-                "MaxNumberOfMessages": limit.clamp(1, 10),
-                "VisibilityTimeout": 0,
-                "WaitTimeSeconds": 0,
-            }),
-        )?;
-        for m in r["Messages"].as_array().into_iter().flatten() {
-            let Ok(job) = serde_json::from_str::<Job>(m["Body"].as_str().unwrap_or("{}")) else {
-                continue;
-            };
-            let err = job
-                .context
-                .as_deref()
-                .and_then(|c| serde_json::from_str::<Json>(c).ok())
-                .and_then(|c| c["error"].as_str().map(String::from));
-            out.push(JobStatus {
-                id: JobId::Str(m["MessageId"].as_str().unwrap_or_default().to_string()),
-                name: job.name,
-                queue: job.queue,
-                status: "failed".into(),
-                attempts: job.tries,
-                tries: job.tries,
-                created_at: job.created_at,
-                started_at: None,
-                finished_at: None,
-                last_error: err,
-                result: None,
-            });
+        for url in self.failed_urls()? {
+            let want = limit.saturating_sub(out.len());
+            if want == 0 {
+                break;
+            }
+            let r = self.ok(
+                "ReceiveMessage",
+                &json!({
+                    "QueueUrl": url,
+                    "MaxNumberOfMessages": want.clamp(1, 10),
+                    "VisibilityTimeout": 0,
+                    "WaitTimeSeconds": 0,
+                }),
+            )?;
+            for m in r["Messages"].as_array().into_iter().flatten() {
+                let Ok(job) = serde_json::from_str::<Job>(m["Body"].as_str().unwrap_or("{}"))
+                else {
+                    continue;
+                };
+                let err = job
+                    .context
+                    .as_deref()
+                    .and_then(|c| serde_json::from_str::<Json>(c).ok())
+                    .and_then(|c| c["error"].as_str().map(String::from));
+                out.push(JobStatus {
+                    id: JobId::Str(m["MessageId"].as_str().unwrap_or_default().to_string()),
+                    name: job.name,
+                    queue: job.queue,
+                    status: "failed".into(),
+                    attempts: job.tries,
+                    tries: job.tries,
+                    created_at: job.created_at,
+                    started_at: None,
+                    finished_at: None,
+                    last_error: err,
+                    result: None,
+                });
+            }
         }
         Ok(out)
     }
@@ -495,40 +519,50 @@ impl Driver for SqsDriver {
                 "retrying one job (use `retry all`)",
             ));
         }
-        let url = self.url("default", true)?;
         let mut moved = 0;
-        loop {
-            let r = self.ok(
+        for url in self.failed_urls()? {
+            loop {
+                let r = self.ok(
                 "ReceiveMessage",
                 &json!({ "QueueUrl": url, "MaxNumberOfMessages": 10, "VisibilityTimeout": 60, "WaitTimeSeconds": 0 }),
             )?;
-            let messages = r["Messages"].as_array().cloned().unwrap_or_default();
-            if messages.is_empty() {
-                return Ok(moved);
-            }
-            for m in messages {
-                if let Ok(mut job) = serde_json::from_str::<Job>(m["Body"].as_str().unwrap_or("{}"))
-                {
-                    job.attempts = 0;
-                    job.reservation = None;
-                    self.send(&job.queue, false, &job, 0)?;
-                    moved += 1;
+                let messages = r["Messages"].as_array().cloned().unwrap_or_default();
+                if messages.is_empty() {
+                    break;
                 }
-                self.ok(
-                    "DeleteMessage",
-                    &json!({ "QueueUrl": url, "ReceiptHandle": m["ReceiptHandle"] }),
-                )?;
+                for m in messages {
+                    if let Ok(mut job) =
+                        serde_json::from_str::<Job>(m["Body"].as_str().unwrap_or("{}"))
+                    {
+                        job.attempts = 0;
+                        job.reservation = None;
+                        self.send(&job.queue, false, &job, 0)?;
+                        moved += 1;
+                    }
+                    self.ok(
+                        "DeleteMessage",
+                        &json!({ "QueueUrl": url, "ReceiptHandle": m["ReceiptHandle"] }),
+                    )?;
+                }
             }
         }
+        Ok(moved)
     }
 
     fn flush(&self, _lua: &Lua) -> LuaResult<usize> {
-        let stats = self.stats(_lua, Some("default"))?;
-        self.ok(
-            "PurgeQueue",
-            &json!({ "QueueUrl": self.url("default", true)? }),
-        )?;
-        Ok(stats.failed as usize)
+        let mut removed = 0;
+        for url in self.failed_urls()? {
+            let left = self.ok(
+                "GetQueueAttributes",
+                &json!({ "QueueUrl": url, "AttributeNames": ["ApproximateNumberOfMessages"] }),
+            )?;
+            removed += left["Attributes"]["ApproximateNumberOfMessages"]
+                .as_str()
+                .and_then(|n| n.parse::<usize>().ok())
+                .unwrap_or(0);
+            self.ok("PurgeQueue", &json!({ "QueueUrl": url }))?;
+        }
+        Ok(removed)
     }
 
     #[cfg(test)]

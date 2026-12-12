@@ -79,6 +79,20 @@ pub(super) async fn run_each_with_sqs(tag: &str, src: &str) {
     )
     .unwrap();
     run_in(&dir, src).await;
+    // The same on a real SQS-compatible service (`ORBITA_TEST_SQS_ENDPOINT=http://127.0.0.1:9324`).
+    if let Ok(endpoint) = std::env::var("ORBITA_TEST_SQS_ENDPOINT") {
+        let dir = project(&format!("{tag}-sqs-real"));
+        let config = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+        std::fs::write(
+            dir.join("config.toml"),
+            format!(
+                "{config}\n[queue]\ndriver = \"sqs\"\nstore = \"database\"\nsqs_endpoint = \"{endpoint}\"\nprefix = \"t{}-\"\n",
+                crate::runtime::request_id::generate()
+            ),
+        )
+        .unwrap();
+        run_in(&dir, src).await;
+    }
 }
 
 pub(super) async fn run_in(dir: &Path, src: &str) {
