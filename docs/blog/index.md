@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.0: Stabilisation](v0.9.0.md)** *(2026-12-12)*
+  A `jwt_sign` expiry bug fixed, task guides from `ob init` to production, documentation checked in tests, one list of deprecations, and the experimental `ob:admin`. No breaking changes.
 - **[Orbita v0.8.0: Operating It](v0.8.0.md)** *(2026-12-12)*
   Health endpoints, `ob config show` with config validation, `ob test --database --reset`, `ob db prepare`, RFC 7807 `problem+json` errors with `ctx:problem`, and a PostgreSQL fix. Two breaking changes.
 - **[Orbita v0.7.0: the Developer Kit](v0.7.0.md)** *(2026-12-12)*
