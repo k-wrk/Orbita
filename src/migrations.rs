@@ -196,6 +196,38 @@ impl MigrationDb {
         Ok(out)
     }
 
+    fn drop_tables(&mut self, tables: &[String]) -> Result<()> {
+        if tables.is_empty() {
+            return Ok(());
+        }
+        match self {
+            Self::Sqlite(conn) => {
+                for t in tables {
+                    conn.execute_batch(&format!(
+                        "DROP TABLE IF EXISTS \"{}\";",
+                        t.replace('"', "\"\"")
+                    ))?;
+                }
+            }
+            Self::Postgres(client) => {
+                for t in tables {
+                    client.batch_execute(&format!(
+                        "DROP TABLE IF EXISTS \"{}\" CASCADE;",
+                        t.replace('"', "\"\"")
+                    ))?;
+                }
+            }
+            Self::Mysql(conn) => {
+                conn.query_drop("SET FOREIGN_KEY_CHECKS = 0")?;
+                for t in tables {
+                    conn.query_drop(format!("DROP TABLE IF EXISTS `{}`", t.replace('`', "``")))?;
+                }
+                conn.query_drop("SET FOREIGN_KEY_CHECKS = 1")?;
+            }
+        }
+        Ok(())
+    }
+
     fn ensure_table(&mut self) -> Result<()> {
         match self {
             Self::Sqlite(conn) => {
@@ -366,6 +398,22 @@ pub fn live_schema(project_dir: &Path) -> Result<(DbDialect, BTreeMap<String, Ve
     let dialect = DbDialect::from_target(&AppConfig::load(project_dir).database.path);
     let mut db = MigrationDb::open(project_dir)?;
     Ok((dialect, db.live_schema()?))
+}
+
+/// Drops every table in the configured database and re-applies the migrations. Returns
+/// `(tables dropped, migrations applied)`. An in-memory SQLite database is left alone: each
+/// connection has its own, so there is nothing shared to reset.
+pub fn reset_database(project_dir: &Path) -> Result<(usize, usize)> {
+    let target = AppConfig::load(project_dir).database.path;
+    if target == ":memory:" {
+        return Ok((0, 0));
+    }
+    let mut db = MigrationDb::open(project_dir)?;
+    let tables: Vec<String> = db.live_schema()?.into_keys().collect();
+    db.drop_tables(&tables)?;
+    drop(db);
+    let applied = run_migrations(project_dir)?.len();
+    Ok((tables.len(), applied))
 }
 
 /// Executa todas as migrations pendentes em `migrations/*.sql` dentro de transação.

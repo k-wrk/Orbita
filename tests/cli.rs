@@ -794,3 +794,88 @@ print("closed", s2, b2.status, b2.checks.database.status, b2.checks.database.err
         "{out}"
     );
 }
+
+const ONE_ROW_TEST: &str = r#"local db = require("ob:db").default()
+describe("notes", function()
+    test("starts empty, then holds exactly one row", function()
+        db:exec("INSERT INTO notes (title) VALUES ('a')")
+        local rows = db:query("SELECT COUNT(*) AS c FROM notes")
+        expect(rows[1].c).to_be(1)
+    end)
+end)
+"#;
+
+fn two_suites_project(name: &str) -> Project {
+    let p = Project::new(name);
+    p.ok(&["init", "--api"]);
+    // The scaffold's own test would also use the target database; keep only ours.
+    let _ = std::fs::remove_file(p.dir.join("src/apps/items/items_test.tyl"));
+    add_notes_migration(&p, "create_notes", "notes");
+    p.write("src/a_test.tyl", ONE_ROW_TEST);
+    p.write("src/b_test.tyl", ONE_ROW_TEST);
+    p
+}
+
+#[test]
+fn test_database_reset_gives_every_suite_a_clean_schema() {
+    let p = two_suites_project("test-reset");
+    let target = "storage/suite.db";
+
+    // Without a reset the second suite sees the first one's row.
+    let dirty = p.ob(&["test", "--database", target]);
+    let text = plain(&dirty);
+    assert!(
+        !dirty.status.success(),
+        "second suite should fail without --reset:\n{text}"
+    );
+    assert!(text.contains("Using database: storage/suite.db"), "{text}");
+
+    let clean = p.ob(&["test", "--database", target, "--reset"]);
+    let text = plain(&clean);
+    assert!(clean.status.success(), "{text}");
+    assert!(
+        text.contains("reset: dropped") && text.contains("applied 1 migration"),
+        "{text}"
+    );
+    assert!(text.contains("2 passed, 0 failed"), "{text}");
+}
+
+#[test]
+fn test_reset_needs_an_explicit_database_and_refuses_production() {
+    let p = two_suites_project("test-reset-guards");
+    let no_db = p.ob(&["test", "--reset"]);
+    assert!(!no_db.status.success());
+    assert!(plain(&no_db).contains("--database"), "{}", plain(&no_db));
+
+    let prod = run_with_env(
+        &p,
+        &["test", "--database", "storage/suite.db", "--reset"],
+        &[
+            ("APP_ENV", "production"),
+            ("APP_SECRET", "x".repeat(40).as_str()),
+        ],
+    );
+    assert!(!prod.status.success());
+    assert!(plain(&prod).contains("production"), "{}", plain(&prod));
+    assert!(
+        !p.exists("storage/suite.db"),
+        "nothing may be touched when refused"
+    );
+}
+
+#[test]
+fn test_database_urls_are_printed_without_credentials() {
+    let p = Project::new("test-redact");
+    p.ok(&["init", "--api"]);
+    let _ = std::fs::remove_file(p.dir.join("src/apps/items/items_test.tyl"));
+    let out = p.ok(&[
+        "test",
+        "--database",
+        "postgres://user:s3cret@127.0.0.1:1/app",
+    ]);
+    assert!(
+        out.contains("Using database: postgres://127.0.0.1:1/app"),
+        "{out}"
+    );
+    assert!(!out.contains("s3cret"), "{out}");
+}

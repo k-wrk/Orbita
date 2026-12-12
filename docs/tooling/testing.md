@@ -96,3 +96,39 @@ APP_ENV=test ob test
 ```
 
 Your tests run completely in RAM with zero disk state left behind! For deeper patterns (mail fakes, storage fakes, fixtures), see the **[Testing Deep Dive](../guides/testing-guide.md)**.
+
+---
+
+## Running the Suite Against a Real Database (`--database`, `--reset`)
+
+SQLite in memory is fast, but production may run PostgreSQL or MySQL, and the two differ (types,
+`AUTOINCREMENT`, constraints). Run the same suite against the real engine:
+
+```bash
+ob test --database postgres://orbita:orbita@127.0.0.1:5433/orbita_test
+ob test --database mysql://root:root@127.0.0.1:3306/orbita_test
+ob test --database storage/suite.db          # a SQLite file works too
+```
+
+`--database` overrides `DATABASE_URL`, `ORBITA_DB` and `config.toml` for this run. The URL is printed
+without credentials (`Using database: postgres://127.0.0.1:5433/orbita_test`).
+
+Suites share that database, so state leaks from one file to the next. Add `--reset` to give every
+test file a clean schema:
+
+```bash
+ob test --database postgres://orbita:orbita@127.0.0.1:5433/orbita_test --reset
+```
+
+Before each file, `--reset` **drops every table** in the target (including the migration ledger and
+the cache and queue tables) and re-applies `migrations/`. Tests that create their own tables with
+`conn:create_tables(...)` keep working, because the models run when each file loads.
+
+Safeguards, because this deletes data:
+
+- `--reset` is only accepted together with `--database`, so it can never wipe the database your
+  config points at by accident.
+- It is refused when `APP_ENV` is `production`.
+- Point it at a database made for tests. `just up` starts one on port 5433 (`docker-compose.yml`);
+  create a separate `orbita_test` database there rather than resetting the development one.
+- An in-memory SQLite target is left alone: every connection already has its own.

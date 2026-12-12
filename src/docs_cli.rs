@@ -207,7 +207,7 @@ local msg = i18n.t("errors.required", { field = "email" })
 - `ob init [name] [--web | --api | --cli | --agent-init]`
 - `ob g app|route|component|migration|model|auth|command <target>` (`ob g model Post title:string:required`)
 - `ob run [--watch] [--allow-net --allow-read=. --allow-write=storage] <file|script>`
-- `ob test [path]`
+- `ob test [path] [--database URL [--reset]]` (run against SQLite / Postgres / MySQL; --reset drops all tables before each file)
 - `ob db migrate [--generate [--name N]] | rollback [--steps N] | seed [path] | status | prepare [--no-seed]`
 - `ob cmd [name] [args...]` (custom commands in src/commands/)
 - `ob console` / `ob tinker` (project-aware REPL)

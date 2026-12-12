@@ -330,6 +330,24 @@ pub fn load_dotenv_map(project_dir: &Path) -> HashMap<String, String> {
 }
 
 /// Looks up an environment variable with precedence: OS env var -> `.env` file (if present).
+static DATABASE_OVERRIDE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Forces `[database].path` for this process, above env vars and files (`ob test --database`).
+pub fn set_database_override(url: Option<String>) {
+    *DATABASE_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = url;
+}
+
+/// `postgres://user:secret@host/db` becomes `postgres://host/db`: safe to print.
+pub fn redact_database_url(url: &str) -> String {
+    match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let host_and_path = rest.rsplit_once('@').map_or(rest, |(_, h)| h);
+            format!("{scheme}://{host_and_path}")
+        }
+        None => url.to_string(),
+    }
+}
+
 pub fn lookup_env(key: &str, dotenv: &HashMap<String, String>) -> Option<String> {
     if let Ok(val) = std::env::var(key)
         && !val.trim().is_empty()
@@ -533,6 +551,13 @@ impl AppConfig {
         {
             cfg.database.path = db;
         }
+        if let Some(forced) = DATABASE_OVERRIDE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+        {
+            cfg.database.path = forced;
+        }
         if let Some(url) =
             lookup_env("MONGODB_URL", &dotenv).or_else(|| lookup_env("ORBITA_MONGO", &dotenv))
         {
@@ -693,5 +718,28 @@ pass = "smtp-local-pass"
         assert_eq!(cfg_env.mail.port, 2525);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod redact_tests {
+    use super::redact_database_url;
+
+    #[test]
+    fn credentials_are_removed_from_printed_urls() {
+        assert_eq!(
+            redact_database_url("postgres://user:s3cret@db.example.com:5432/app"),
+            "postgres://db.example.com:5432/app"
+        );
+        assert_eq!(
+            redact_database_url("mysql://127.0.0.1/app"),
+            "mysql://127.0.0.1/app"
+        );
+        assert_eq!(redact_database_url("storage/test.db"), "storage/test.db");
+        // An `@` in the password must not leak the tail of it.
+        assert_eq!(
+            redact_database_url("postgres://u:p@ss@h/db"),
+            "postgres://h/db"
+        );
     }
 }

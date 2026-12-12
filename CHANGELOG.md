@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`ob test --database <url>` and `--reset`.** Run the suite against SQLite, PostgreSQL or MySQL
+  (credentials are never printed). `--reset` drops every table and re-applies the migrations before
+  each test file; it needs `--database` and is refused in production. Validated on SQLite; the
+  PostgreSQL and MySQL drop statements have not been run against a real server yet.
 - **Built-in health endpoints.** Every app answers `GET /_orbita/health` (liveness) and
   `GET /_orbita/ready` (readiness: database, queue and cache, 503 when one is down) with no code;
   `?verbose=1` lists each subsystem. They are served before middleware and user routes. The

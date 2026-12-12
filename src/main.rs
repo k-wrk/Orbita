@@ -67,7 +67,12 @@ async fn run() -> Result<ExitCode> {
         Commands::Doctor { json, strict } => return doctor::doctor(&cwd, json, strict).await,
         Commands::Routes { file, json, perms } => routes::routes(&cwd, file, json, perms).await?,
         Commands::Eval { code, perms } => exec::eval(&cwd, code, perms).await?,
-        Commands::Test { path, perms } => return exec::test(&cwd, path, perms).await,
+        Commands::Test {
+            path,
+            database,
+            reset,
+            perms,
+        } => return exec::test(&cwd, path, database, reset, perms).await,
         Commands::Repl { perms } => repl::run_repl(&cwd, perms.resolve_with_manifest(&cwd)).await?,
         Commands::Console { perms } => exec::console(&cwd, perms).await?,
         Commands::Cmd { name, perms, args } => exec::custom(&cwd, name, perms, args).await?,

@@ -218,6 +218,16 @@ pub enum Commands {
         /// Specific test file or directory (optional)
         path: Option<PathBuf>,
 
+        /// Run against this database instead of the configured one: a SQLite path,
+        /// `postgres://...` or `mysql://...`. Overrides `DATABASE_URL` and `config.toml`.
+        #[arg(long, value_name = "URL")]
+        database: Option<String>,
+
+        /// Before each test file, drop every table in the `--database` target and re-apply the
+        /// migrations. Needs `--database`, and refuses to run when `APP_ENV` is production.
+        #[arg(long, requires = "database")]
+        reset: bool,
+
         #[command(flatten)]
         perms: PermissionFlags,
     },

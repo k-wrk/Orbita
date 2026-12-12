@@ -137,7 +137,7 @@ app:run()
 | `ob docs ob:mongo` | MongoDB document store & ORM reference |
 | `ob cmd [name] [args...]` | Run custom project commands from `src/commands/` |
 | `ob console` (`ob tinker`) | Project-aware interactive REPL |
-| `ob test [path]` | Run `*_test.tyl` / `*_test.lua` test suites |
+| `ob test [path] [--database URL [--reset]]` | Run `*_test.tyl` / `*_test.lua` suites, optionally against a real PostgreSQL/MySQL with a clean schema per file |
 | `ob build <entry> --compile [-o dist/app]` | Compile into a single standalone executable |
 | `ob docs [topic]` / `ob search <query>` | Built-in offline documentation reference |
 | `ob tailwind [args...]` | Zero-Node standalone Tailwind CSS v4 CLI |

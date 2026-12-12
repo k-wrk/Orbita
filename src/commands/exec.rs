@@ -50,9 +50,37 @@ pub async fn eval(cwd: &Path, code: String, perms: PermissionFlags) -> Result<()
     Ok(())
 }
 
-pub async fn test(cwd: &Path, path: Option<PathBuf>, perms: PermissionFlags) -> Result<ExitCode> {
-    let passed =
-        test_runner::run_tests(cwd, path.as_deref(), perms.resolve_with_manifest(cwd)).await?;
+pub async fn test(
+    cwd: &Path,
+    path: Option<PathBuf>,
+    database: Option<String>,
+    reset: bool,
+    perms: PermissionFlags,
+) -> Result<ExitCode> {
+    if let Some(url) = &database {
+        if url.trim().is_empty() {
+            anyhow::bail!(
+                "--database needs a value (a SQLite path, postgres://... or mysql://...)"
+            );
+        }
+        if reset && crate::config::AppConfig::load(cwd).is_prod() {
+            anyhow::bail!(
+                "--reset drops every table in the target database and is refused when APP_ENV is production"
+            );
+        }
+        crate::config::set_database_override(Some(url.clone()));
+        println!(
+            "Using database: {}",
+            crate::config::redact_database_url(url)
+        );
+    }
+    let passed = test_runner::run_tests(
+        cwd,
+        path.as_deref(),
+        perms.resolve_with_manifest(cwd),
+        reset,
+    )
+    .await?;
     if !passed {
         return Ok(ExitCode::from(1));
     }

@@ -113,6 +113,7 @@ pub async fn run_tests(
     project_dir: &Path,
     target: Option<&Path>,
     permissions: Permissions,
+    reset: bool,
 ) -> Result<bool> {
     let started = Instant::now();
     let files = discover_test_files(project_dir, target)?;
@@ -130,6 +131,11 @@ pub async fn run_tests(
     for file in &files {
         let rel = file.strip_prefix(project_dir).unwrap_or(file);
         println!("\n{}", rel.display());
+
+        if reset {
+            let (dropped, applied) = crate::migrations::reset_database(project_dir)?;
+            println!("  (reset: dropped {dropped} table(s), applied {applied} migration(s))");
+        }
 
         let rt = OrbRuntime::new(
             project_dir.to_path_buf(),
