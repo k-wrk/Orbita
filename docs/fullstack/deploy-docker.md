@@ -64,6 +64,7 @@ config.local.toml
 .env
 storage/*.db
 storage/*.db-*
+storage/*.migrate.lock
 ```
 
 ---

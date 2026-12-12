@@ -961,6 +961,63 @@ fn every_request_has_an_id_that_reaches_the_response_the_problem_and_the_logs() 
 }
 
 #[test]
+fn simultaneous_migrations_apply_each_migration_once() {
+    // Two deploys starting together used to both read "nothing applied" and both apply it. The
+    // migration is slow on purpose (two million rows) so the processes really overlap.
+    let p = Project::new("migrate-race");
+    p.ok(&["init", "--api"]);
+    let out = p.ok(&["g", "migration", "slow_table"]);
+    let file = out
+        .split_whitespace()
+        .find(|w| w.ends_with("slow_table.sql"))
+        .unwrap()
+        .to_string();
+    std::fs::write(
+        p.dir.join(&file),
+        "-- +migrate Up\nCREATE TABLE slow (n INTEGER);\n\
+         WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000000)\n\
+         INSERT INTO slow SELECT x FROM c;\n\n-- +migrate Down\nDROP TABLE slow;\n",
+    )
+    .unwrap();
+
+    let children: Vec<std::process::Child> = (0..4)
+        .map(|_| {
+            Command::new(env!("CARGO_BIN_EXE_ob"))
+                .args(["db", "migrate"])
+                .current_dir(&p.dir)
+                .env("NO_COLOR", "1")
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let mut applied_by = 0;
+    for child in children {
+        let out = child.wait_with_output().unwrap();
+        let text = plain(&out);
+        assert!(out.status.success(), "a concurrent migrate failed:\n{text}");
+        if text.contains("Applied 1 migration") && text.contains("slow_table.sql") {
+            applied_by += 1;
+        }
+    }
+    assert_eq!(applied_by, 1, "exactly one process applies it");
+
+    let conn = rusqlite::Connection::open(p.dir.join("storage/app.db")).unwrap();
+    let rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM slow", [], |r| r.get(0))
+        .unwrap();
+    let ledger: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM _orbita_migrations WHERE name LIKE '%slow_table%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!((rows, ledger), (2_000_000, 1));
+}
+
+#[test]
 fn deprecation_warnings_print_once_and_can_be_silenced() {
     let p = Project::new("deprecation");
     p.write(

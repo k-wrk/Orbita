@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `problem+json` document (including `ctx:problem` and the framework's own errors), and a field
   of every `ob:log` line written while the request runs (`context.request_id`). A well-formed W3C
   `traceparent` header is logged the same way as `context.trace_id`.
+- **Migration lock.** `ob db migrate`, `rollback`, `prepare` and `ob test --reset` take a lock
+  before they read which migrations are applied, so two instances that start together (a rolling
+  deploy, a scaled-out release job) apply each migration once: the second waits, then finds the work
+  done. PostgreSQL uses an advisory lock, MySQL `GET_LOCK`, SQLite an exclusive lock on
+  `<database>.migrate.lock` next to the database file (scaffolds ignore it in `.gitignore`). The wait
+  is bounded by `ORBITA_MIGRATION_LOCK_TIMEOUT` seconds (120 by default) and prints one line while it
+  waits. A crashed instance never holds it: the server drops the lock with the connection and the
+  operating system drops the file lock with the process.
 
 ## [0.9.1] - 2026-12-12
 

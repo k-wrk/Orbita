@@ -33,6 +33,7 @@ pub mod lockfile;
 pub mod lsp;
 pub mod luax;
 pub mod manifest;
+pub mod migration_lock;
 pub mod migrations;
 pub mod permissions;
 pub mod pkg_cache;

@@ -22,7 +22,7 @@ pub fn init_web_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 
     write_if_missing(
         &project_dir.join(".gitignore"),
-        ".ob/\ndist/\n.env\nconfig.local.toml\nstorage/*.db\nstorage/*.db-*\nstorage/.app_secret\n.DS_Store\n",
+        ".ob/\ndist/\n.env\nconfig.local.toml\nstorage/*.db\nstorage/*.db-*\nstorage/*.migrate.lock\nstorage/.app_secret\n.DS_Store\n",
         &mut created,
     )?;
 
@@ -220,7 +220,7 @@ pub fn init_api_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 
     write_if_missing(
         &project_dir.join(".gitignore"),
-        ".ob/\ndist/\n.env\nconfig.local.toml\nstorage/*.db\nstorage/*.db-*\nstorage/.app_secret\n.DS_Store\n",
+        ".ob/\ndist/\n.env\nconfig.local.toml\nstorage/*.db\nstorage/*.db-*\nstorage/*.migrate.lock\nstorage/.app_secret\n.DS_Store\n",
         &mut created,
     )?;
 

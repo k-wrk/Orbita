@@ -112,6 +112,63 @@ enum MigrationDb {
 }
 
 impl MigrationDb {
+    /// Takes the cross-instance migration lock (see `migration_lock`). For SQLite the lock is the
+    /// returned file, held for as long as it lives; PostgreSQL and MySQL tie it to this session.
+    fn acquire_lock(&mut self, project_dir: &Path) -> Result<Option<fs::File>> {
+        use crate::migration_lock as lock;
+        let timeout = lock::timeout();
+        match self {
+            Self::Postgres(client) => {
+                lock::wait_for(timeout, || {
+                    let row = client
+                        .query_one("SELECT pg_try_advisory_lock($1)", &[&lock::PG_LOCK_KEY])?;
+                    Ok(row.get::<_, bool>(0))
+                })?;
+                Ok(None)
+            }
+            Self::Mysql(conn) => {
+                lock::wait_for(timeout, || {
+                    let got: Option<Option<i64>> =
+                        conn.exec_first("SELECT GET_LOCK(?, 0)", (lock::MYSQL_LOCK_NAME,))?;
+                    Ok(got.flatten() == Some(1))
+                })?;
+                Ok(None)
+            }
+            Self::Sqlite(_) => {
+                let target = AppConfig::load(project_dir).database.path;
+                if target == ":memory:" {
+                    return Ok(None);
+                }
+                let path = if Path::new(&target).is_absolute() {
+                    PathBuf::from(&target)
+                } else {
+                    project_dir.join(&target)
+                };
+                Ok(Some(lock::lock_file(&path, timeout)?))
+            }
+        }
+    }
+
+    /// Gives the PostgreSQL or MySQL lock back at once instead of waiting for the connection to
+    /// close. Best effort: the server releases it with the session anyway.
+    fn release_lock(&mut self) {
+        match self {
+            Self::Postgres(client) => {
+                let _ = client.execute(
+                    "SELECT pg_advisory_unlock($1)",
+                    &[&crate::migration_lock::PG_LOCK_KEY],
+                );
+            }
+            Self::Mysql(conn) => {
+                let _ = conn.exec_drop(
+                    "SELECT RELEASE_LOCK(?)",
+                    (crate::migration_lock::MYSQL_LOCK_NAME,),
+                );
+            }
+            Self::Sqlite(_) => {}
+        }
+    }
+
     fn open(project_dir: &Path) -> Result<Self> {
         let cfg = AppConfig::load(project_dir);
         let target = cfg.database.path;
@@ -400,6 +457,16 @@ pub fn live_schema(project_dir: &Path) -> Result<(DbDialect, BTreeMap<String, Ve
     Ok((dialect, db.live_schema()?))
 }
 
+/// Opens the database, takes the migration lock, runs `work`, and gives the lock back.
+fn locked<T>(project_dir: &Path, work: impl FnOnce(&mut MigrationDb) -> Result<T>) -> Result<T> {
+    let mut db = MigrationDb::open(project_dir)?;
+    let file_lock = db.acquire_lock(project_dir)?;
+    let out = work(&mut db);
+    db.release_lock();
+    drop(file_lock);
+    out
+}
+
 /// Drops every table in the configured database and re-applies the migrations. Returns
 /// `(tables dropped, migrations applied)`. An in-memory SQLite database is left alone: each
 /// connection has its own, so there is nothing shared to reset.
@@ -408,67 +475,73 @@ pub fn reset_database(project_dir: &Path) -> Result<(usize, usize)> {
     if target == ":memory:" {
         return Ok((0, 0));
     }
-    let mut db = MigrationDb::open(project_dir)?;
-    let tables: Vec<String> = db.live_schema()?.into_keys().collect();
-    db.drop_tables(&tables)?;
-    drop(db);
+    let tables = locked(project_dir, |db| {
+        let tables: Vec<String> = db.live_schema()?.into_keys().collect();
+        db.drop_tables(&tables)?;
+        Ok(tables)
+    })?;
     let applied = run_migrations(project_dir)?.len();
     Ok((tables.len(), applied))
 }
 
 /// Runs every pending migration in `migrations/*.sql` inside a transaction.
+///
+/// Only one instance migrates at a time (see `migration_lock`): a second one waits, then finds the
+/// work done.
 pub fn run_migrations(project_dir: &Path) -> Result<Vec<String>> {
-    let mut db = MigrationDb::open(project_dir)?;
-    db.ensure_table()?;
+    locked(project_dir, |db| {
+        db.ensure_table()?;
 
-    let applied: HashSet<String> = db.load_applied_ordered()?.into_iter().collect();
-    let files = list_migration_files(&migrations_dir(project_dir))?;
-    let mut newly_applied = Vec::new();
+        let applied: HashSet<String> = db.load_applied_ordered()?.into_iter().collect();
+        let files = list_migration_files(&migrations_dir(project_dir))?;
+        let mut newly_applied = Vec::new();
 
-    for (name, path) in files {
-        if applied.contains(&name) {
-            continue;
+        for (name, path) in files {
+            if applied.contains(&name) {
+                continue;
+            }
+            let raw = fs::read_to_string(&path)
+                .with_context(|| format!("failed to read migration '{}'", path.display()))?;
+            let (up_sql, _) = split_up_down_sql(&raw);
+            db.apply_one(&name, &up_sql)?;
+            newly_applied.push(name);
         }
-        let raw = fs::read_to_string(&path)
-            .with_context(|| format!("failed to read migration '{}'", path.display()))?;
-        let (up_sql, _) = split_up_down_sql(&raw);
-        db.apply_one(&name, &up_sql)?;
-        newly_applied.push(name);
-    }
 
-    Ok(newly_applied)
+        Ok(newly_applied)
+    })
 }
 
 /// Rolls back the last `steps` applied migrations using the `-- +migrate Down` section.
 pub fn rollback_migrations(project_dir: &Path, steps: usize) -> Result<Vec<String>> {
-    let mut db = MigrationDb::open(project_dir)?;
-    db.ensure_table()?;
+    locked(project_dir, |db| {
+        db.ensure_table()?;
 
-    let applied = db.load_applied_ordered()?;
-    if applied.is_empty() || steps == 0 {
-        return Ok(Vec::new());
-    }
+        let applied = db.load_applied_ordered()?;
+        if applied.is_empty() || steps == 0 {
+            return Ok(Vec::new());
+        }
 
-    let dir = migrations_dir(project_dir);
-    let mut rolled_back = Vec::new();
+        let dir = migrations_dir(project_dir);
+        let mut rolled_back = Vec::new();
 
-    for name in applied.into_iter().rev().take(steps) {
-        let path = dir.join(&name);
-        let raw = fs::read_to_string(&path).with_context(|| {
-            format!(
-                "cannot rollback '{name}': migration file '{}' not found",
-                path.display()
-            )
-        })?;
-        let (_, down_sql) = split_up_down_sql(&raw);
-        let down = down_sql.ok_or_else(|| {
-            anyhow::anyhow!("migration '{name}' has no '-- +migrate Down' section to roll back")
-        })?;
-        db.rollback_one(&name, &down)?;
-        rolled_back.push(name);
-    }
+        for name in applied.into_iter().rev().take(steps) {
+            let path = dir.join(&name);
+            let raw = fs::read_to_string(&path).with_context(|| {
+                format!(
+                    "cannot rollback '{name}': migration file '{}' not found",
+                    path.display()
+                )
+            })?;
+            let (_, down_sql) = split_up_down_sql(&raw);
+            let down = down_sql.ok_or_else(|| {
+                anyhow::anyhow!("migration '{name}' has no '-- +migrate Down' section to roll back")
+            })?;
+            db.rollback_one(&name, &down)?;
+            rolled_back.push(name);
+        }
 
-    Ok(rolled_back)
+        Ok(rolled_back)
+    })
 }
 
 /// Returns the status of every migration (`applied` vs `pending`).
