@@ -46,8 +46,54 @@ pub fn rewrite_pg_placeholders(sql: &str) -> String {
     let mut chars = sql.chars().peekable();
     let mut in_quote: Option<char> = None;
     let mut idx = 1usize;
+    // Set while inside a `--` line comment or a `/* */` block comment.
+    let mut in_line_comment = false;
+    let mut in_block_comment = false;
+    // The tag of a dollar-quoted string (`$$…$$` or `$tag$…$tag$`), if any.
+    let mut dollar_tag: Option<String> = None;
 
     while let Some(ch) = chars.next() {
+        // --- comments -------------------------------------------------
+        if in_line_comment {
+            out.push(ch);
+            if ch == '\n' {
+                in_line_comment = false;
+            }
+            continue;
+        }
+        if in_block_comment {
+            out.push(ch);
+            if ch == '*' && chars.peek() == Some(&'/') {
+                out.push(chars.next().unwrap());
+                in_block_comment = false;
+            }
+            continue;
+        }
+
+        // --- dollar-quoted strings ------------------------------------
+        if dollar_tag.is_some() {
+            out.push(ch);
+            if ch == '$' {
+                // The opening `$` was already consumed; the rest of the
+                // closing delimiter must match `tag`.
+                let tag = dollar_tag.take().unwrap_or_default();
+                let mut candidate = String::new();
+                for c in chars.by_ref() {
+                    candidate.push(c);
+                    if candidate.len() == tag.len() {
+                        break;
+                    }
+                }
+                out.push_str(&candidate);
+                if candidate != tag {
+                    // Not the closing delimiter after all — keep reading.
+                    dollar_tag = Some(tag);
+                }
+            }
+            continue;
+        }
+
+        // --- quoted strings -------------------------------------------
         if let Some(q) = in_quote {
             out.push(ch);
             if ch == q {
@@ -59,10 +105,42 @@ pub fn rewrite_pg_placeholders(sql: &str) -> String {
             }
             continue;
         }
+
         match ch {
             '\'' | '"' => {
                 in_quote = Some(ch);
                 out.push(ch);
+            }
+            '-' if chars.peek() == Some(&'-') => {
+                out.push(ch);
+                out.push(chars.next().unwrap());
+                in_line_comment = true;
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                out.push(ch);
+                out.push(chars.next().unwrap());
+                in_block_comment = true;
+            }
+            '$' => {
+                // A dollar-quoted string starts with `$$` or `$tag$`.
+                let mut delim = String::from("$");
+                for c in chars.by_ref() {
+                    delim.push(c);
+                    if c == '$' {
+                        break;
+                    }
+                    if !c.is_ascii_alphanumeric() && c != '_' {
+                        // Not a dollar quote: emit what we consumed and carry on.
+                        break;
+                    }
+                }
+                out.push_str(&delim);
+                if delim.len() >= 2 && delim.ends_with('$') {
+                    // Store the delimiter without its leading `$`, so that the
+                    // closing delimiter can be matched against what follows
+                    // the `$` we consume when closing.
+                    dollar_tag = Some(delim[1..].to_string());
+                }
             }
             '?' => {
                 out.push('$');
@@ -217,6 +295,11 @@ impl UserData for ColumnBuilder {
             Ok(ud)
         });
         methods.add_function("default", |_, (ud, val): (AnyUserData, Value)| {
+            // A column default is embedded as a SQL literal, so only scalar
+            // values are accepted. Any other type used to be rendered with
+            // its Lua debug representation (`table: 0x7f...`), producing a
+            // literal that is at best meaningless and at worst an injection
+            // vector.
             let sql = match val {
                 Value::Integer(n) => n.to_string(),
                 Value::Number(f) => f.to_string(),
@@ -226,7 +309,11 @@ impl UserData for ColumnBuilder {
                     format!("'{escaped}'")
                 }
                 Value::Nil => "NULL".to_string(),
-                other => format!("'{other:?}'"),
+                other => {
+                    return Err(mlua::Error::RuntimeError(format!(
+                        "ob:db default() accepts a string, number, boolean or nil (got {other:?})"
+                    )));
+                }
             };
             ud.borrow::<ColumnBuilder>()?
                 .spec
@@ -262,14 +349,348 @@ enum DbBackend {
         reader_idx: Arc<AtomicUsize>,
     },
     Postgres {
-        clients: Vec<Mutex<Option<postgres::Client>>>,
-        rr: AtomicUsize,
+        driver: Arc<PgDriver>,
     },
     Mysql {
         pool: Arc<Mutex<Option<mysql::Pool>>>,
         tx_conn: Arc<Mutex<Option<mysql::PooledConn>>>,
     },
 }
+
+// ============================================================================
+// PostgreSQL driver thread
+// ============================================================================
+//
+// The `postgres` crate's synchronous API drives its own tokio runtime: every
+// method (`execute`, `query`, `query_one`, ...) funnels into
+// `Connection::block_on`, which calls `Runtime::block_on` on that private
+// runtime. Calling it from a thread that is already inside another runtime
+// aborts the process with:
+//
+//   > Cannot start a runtime from within a runtime.
+//
+// Orbita's runtime *is* a tokio runtime (`#[tokio::main]` in `main.rs`, plus
+// hyper for the HTTP server), so every PostgreSQL statement issued from Lua
+// would panic. We therefore run the whole PostgreSQL pool on a dedicated OS
+// thread that is *not* inside any runtime, and hand work to it over a
+// channel. The same approach is used by `ob:mongo`.
+
+type PgParams = Vec<SqlValue>;
+
+/// Number of PostgreSQL connections in the pool.
+const PG_POOL_SIZE: usize = 4;
+
+/// How long a caller waits for the driver thread to answer.
+const PG_QUERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Server-side statement timeout, so a runaway query is cancelled by
+/// PostgreSQL instead of holding a driver thread forever.
+const PG_STATEMENT_TIMEOUT_MS: u64 = 30_000;
+
+enum PgCmd {
+    Execute {
+        sql: String,
+        params: PgParams,
+        reply: std::sync::mpsc::Sender<Result<u64, String>>,
+    },
+    Query {
+        sql: String,
+        params: PgParams,
+        reply: std::sync::mpsc::Sender<Result<Vec<postgres::Row>, String>>,
+    },
+    QueryOne {
+        sql: String,
+        params: PgParams,
+        reply: std::sync::mpsc::Sender<Result<Option<postgres::Row>, String>>,
+    },
+    /// Checks that the connection is alive; used to validate a new pool.
+    Ping {
+        reply: std::sync::mpsc::Sender<Result<(), String>>,
+    },
+    Shutdown,
+}
+
+/// One PostgreSQL connection, driven by its own OS thread.
+///
+/// A thread per connection (rather than one thread for the whole pool) is what
+/// keeps the pool concurrent: a slow query occupies only its own connection
+/// and never blocks the others.
+struct PgConn {
+    tx: std::sync::mpsc::Sender<PgCmd>,
+    join: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl PgConn {
+    fn spawn(
+        target: &str,
+        index: usize,
+        connect_error: Arc<Mutex<Option<String>>>,
+    ) -> Result<Self, String> {
+        let (tx, rx) = std::sync::mpsc::channel::<PgCmd>();
+        let target = target.to_string();
+        let join = std::thread::Builder::new()
+            .name(format!("orbita-postgres-{index}"))
+            .spawn(move || pg_driver_loop(target, rx, connect_error))
+            .map_err(|e| format!("ob:db postgres spawn driver thread: {e}"))?;
+        Ok(Self {
+            tx,
+            join: Mutex::new(Some(join)),
+        })
+    }
+}
+
+impl Drop for PgConn {
+    fn drop(&mut self) {
+        let _ = self.tx.send(PgCmd::Shutdown);
+        if let Some(h) = self.join.lock().unwrap().take() {
+            let _ = h.join();
+        }
+    }
+}
+
+/// The PostgreSQL pool: N connections, each on its own thread, plus a
+/// round-robin selector.
+struct PgDriver {
+    conns: Vec<PgConn>,
+    rr: AtomicUsize,
+    timeout: std::time::Duration,
+    connect_error: Arc<Mutex<Option<String>>>,
+}
+
+impl PgDriver {
+    fn spawn(target: &str, size: usize) -> Result<Self, String> {
+        let connect_error = Arc::new(Mutex::new(None));
+        let mut conns = Vec::with_capacity(size);
+        for i in 0..size {
+            conns.push(PgConn::spawn(target, i, connect_error.clone())?);
+        }
+        let driver = Self {
+            conns,
+            rr: AtomicUsize::new(0),
+            timeout: PG_QUERY_TIMEOUT,
+            connect_error,
+        };
+
+        // Validate the connection eagerly. The driver threads connect in the
+        // background, so without this a bad host, port, password or TLS mode
+        // would only surface on the first query — and the real reason would be
+        // buried in stderr.
+        driver.ping()?;
+
+        Ok(driver)
+    }
+
+    /// Checks that the pool can serve a statement, failing with the real
+    /// connection error when it cannot.
+    fn ping(&self) -> Result<(), String> {
+        let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+        let slot = self.slot(false);
+        if self
+            .conns
+            .get(slot)
+            .ok_or_else(|| "ob:db postgres: no connection available".to_string())?
+            .tx
+            .send(PgCmd::Ping { reply: reply_tx })
+            .is_err()
+        {
+            return Err(self.connect_reason());
+        }
+        match reply_rx.recv_timeout(self.timeout) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(e),
+            Err(_) => Err(self.connect_reason()),
+        }
+    }
+
+    /// The reason the driver thread could not connect, if known.
+    fn connect_reason(&self) -> String {
+        self.connect_error
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+            .unwrap_or_else(|| {
+                "ob:db postgres: could not reach the server — check the host, port, credentials and sslmode"
+                    .to_string()
+            })
+    }
+
+    /// Picks the connection for a statement. During a transaction every
+    /// statement must land on the same connection, so slot 0 is used.
+    fn slot(&self, in_tx: bool) -> usize {
+        if in_tx || self.conns.is_empty() {
+            return 0;
+        }
+        self.rr.fetch_add(1, Ordering::Relaxed) % self.conns.len()
+    }
+
+    fn send(&self, slot: usize, cmd: PgCmd) -> Result<(), String> {
+        self.conns
+            .get(slot)
+            .ok_or_else(|| "ob:db postgres: no connection available".to_string())?
+            .tx
+            .send(cmd)
+            .map_err(|_| "ob:db connection is closed".to_string())
+    }
+
+    /// Waits for a reply, giving up after the configured timeout so a wedged
+    /// driver thread cannot hang the caller forever.
+    fn wait<T>(&self, rx: std::sync::mpsc::Receiver<Result<T, String>>) -> Result<T, String> {
+        rx.recv_timeout(self.timeout)
+            .map_err(|e| format!("ob:db postgres: request failed: {e}"))?
+    }
+}
+
+/// Formats a `postgres::Error` with its full source chain.
+///
+/// The crate's own `Display` is terse ("db error", "error connecting to
+/// server"); the useful detail — the SQLSTATE, the message from the server —
+/// lives in the error's `source`.
+fn describe_pg_error(err: &postgres::Error) -> String {
+    let mut out = err.to_string();
+    let mut source = std::error::Error::source(err);
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !text.is_empty() && !out.contains(&text) {
+            out.push_str(": ");
+            out.push_str(&text);
+        }
+        source = cause.source();
+    }
+    out
+}
+
+/// Connects to PostgreSQL, honouring the `sslmode` parameter of the URL.
+///
+/// * `disable` — plaintext (the historical behaviour of this driver).
+/// * `prefer`  — try TLS, fall back to plaintext when the server refuses it.
+/// * `require` / `verify-ca` / `verify-full` — TLS is mandatory; the
+///   connection fails rather than silently downgrading to plaintext.
+fn connect_postgres(target: &str) -> Result<postgres::Client, String> {
+    use crate::runtime::pg_tls::SslMode;
+
+    let mode = SslMode::from_url(target);
+    // The `postgres` crate only understands `disable|prefer|require`; the
+    // stricter modes are enforced by the connector, so they are passed down as
+    // `require` (TLS mandatory).
+    let url = crate::runtime::pg_tls::rewrite_sslmode(target, mode);
+
+    if !mode.is_encrypted() {
+        return postgres::Client::connect(&url, postgres::NoTls).map_err(|e| {
+            format!("ob:db postgres connect (no TLS): {}", describe_pg_error(&e))
+        });
+    }
+
+    match mode {
+        SslMode::Prefer => {
+            let tls = crate::runtime::pg_tls::RustlsConnect::new(mode)
+                .map_err(|e| format!("ob:db postgres connect: {e}"))?;
+            match postgres::Client::connect(&url, tls) {
+                Ok(client) => Ok(client),
+                Err(tls_err) => {
+                    eprintln!(
+                        "ob:db postgres: TLS connection failed ({tls_err}); retrying without TLS. \
+                         The credentials and the data will travel unencrypted."
+                    );
+                    let plain = crate::runtime::pg_tls::rewrite_sslmode(target, SslMode::Disable);
+                    postgres::Client::connect(&plain, postgres::NoTls).map_err(|e| {
+                        format!(
+                            "ob:db postgres connect (no TLS): {}",
+                            describe_pg_error(&e)
+                        )
+                    })
+                }
+            }
+        }
+        _ => {
+            let tls = crate::runtime::pg_tls::RustlsConnect::new(mode)
+                .map_err(|e| format!("ob:db postgres connect: {e}"))?;
+            postgres::Client::connect(&url, tls).map_err(|e| {
+                format!(
+                    "ob:db postgres connect (TLS required): {}",
+                    describe_pg_error(&e)
+                )
+            })
+        }
+    }
+}
+
+fn pg_driver_loop(
+    target: String,
+    rx: std::sync::mpsc::Receiver<PgCmd>,
+    connect_error: Arc<Mutex<Option<String>>>,
+) {
+    // This thread is intentionally NOT inside a tokio runtime: the `postgres`
+    // crate needs the calling thread to be runtime-free so its internal
+    // `block_on` calls are legal.
+    let mut client = match connect_postgres(&target) {
+        Ok(c) => c,
+        Err(e) => {
+            // Keep the reason so the caller can report it instead of only
+            // writing it to stderr.
+            if let Ok(mut slot) = connect_error.lock() {
+                *slot = Some(e.clone());
+            }
+            eprintln!("ob:db postgres connect failed: {e}");
+            return;
+        }
+    };
+
+    // Bound how long a single statement may run, so a runaway query is
+    // cancelled by the server instead of wedging this thread.
+    let _ = client.execute(
+        &format!("SET statement_timeout = {PG_STATEMENT_TIMEOUT_MS}"),
+        &[],
+    );
+
+    while let Ok(cmd) = rx.recv() {
+        match cmd {
+            PgCmd::Execute {
+                sql,
+                params,
+                reply,
+            } => {
+                let boxed = pg_params_box(&params);
+                let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
+                    boxed.iter().map(|b| b.as_ref()).collect();
+                let r = client
+                    .execute(sql.as_str(), &refs)
+                    .map_err(|e| e.to_string());
+                let _ = reply.send(r);
+            }
+            PgCmd::Query {
+                sql,
+                params,
+                reply,
+            } => {
+                let boxed = pg_params_box(&params);
+                let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
+                    boxed.iter().map(|b| b.as_ref()).collect();
+                let r = client
+                    .query(sql.as_str(), &refs)
+                    .map_err(|e| e.to_string());
+                let _ = reply.send(r);
+            }
+            PgCmd::QueryOne {
+                sql,
+                params,
+                reply,
+            } => {
+                let boxed = pg_params_box(&params);
+                let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
+                    boxed.iter().map(|b| b.as_ref()).collect();
+                let r = client
+                    .query_opt(sql.as_str(), &refs)
+                    .map_err(|e| e.to_string());
+                let _ = reply.send(r);
+            }
+            PgCmd::Ping { reply } => {
+                let _ = reply.send(Ok(()));
+            }
+            PgCmd::Shutdown => break,
+        }
+    }
+}
+
 
 #[derive(Clone)]
 struct OrbDb {
@@ -313,24 +734,26 @@ fn db_open_with_pool(target: &str, conn: Connection) -> OrbDb {
 }
 
 fn open_orb_db(target: &str, perms: &crate::permissions::Permissions) -> LuaResult<OrbDb> {
+    // MongoDB is a document store, not a SQL engine: it has no `exec`/`query`,
+    // no `CREATE TABLE` and no `.sql` migrations. It lives in its own module
+    // (`ob:mongo`) instead of being forced into this SQL layer.
+    let lower = target.trim().to_ascii_lowercase();
+    if lower.starts_with("mongodb://") || lower.starts_with("mongodb+srv://") {
+        return Err(mlua::Error::RuntimeError(format!(
+            "ob:db does not support MongoDB. Use require(\"ob:mongo\").connect(\"{target}\") instead."
+        )));
+    }
+
     match DbDialect::from_target(target) {
         DbDialect::Postgres => {
             perms
                 .check_net(target)
                 .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-            let primary = postgres::Client::connect(target, postgres::NoTls).map_err(|e| {
-                mlua::Error::RuntimeError(format!("ob:db postgres connect: {e}"))
-            })?;
-            let mut clients = vec![Mutex::new(Some(primary))];
-            for _ in 0..3 {
-                if let Ok(extra) = postgres::Client::connect(target, postgres::NoTls) {
-                    clients.push(Mutex::new(Some(extra)));
-                }
-            }
+            let driver = PgDriver::spawn(target, PG_POOL_SIZE)
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:db postgres connect: {e}")))?;
             Ok(OrbDb {
                 backend: Arc::new(DbBackend::Postgres {
-                    clients,
-                    rr: AtomicUsize::new(0),
+                    driver: Arc::new(driver),
                 }),
                 dialect: DbDialect::Postgres,
                 in_tx: Arc::new(AtomicBool::new(false)),
@@ -561,25 +984,24 @@ impl OrbDb {
                         mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})"))
                     })
             }
-            DbBackend::Postgres { clients, rr } => {
+            DbBackend::Postgres { driver } => {
                 let pg_sql = rewrite_pg_placeholders(sql);
-                let boxed = pg_params_box(params);
-                let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
-                    boxed.iter().map(|b| b.as_ref()).collect();
-                let slot = if self.in_tx.load(Ordering::Relaxed) {
-                    0
-                } else {
-                    rr.fetch_add(1, Ordering::Relaxed) % clients.len()
-                };
-                let mut guard = clients[slot]
-                    .lock()
-                    .map_err(|_| mlua::Error::RuntimeError("ob:db postgres lock poisoned".into()))?;
-                let c = guard
-                    .as_mut()
-                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
-                let n = c.execute(&pg_sql, &refs).map_err(|e| {
-                    mlua::Error::RuntimeError(format!("ob:db postgres exec: {e} (SQL: {pg_sql})"))
-                })?;
+                let in_tx = self.in_tx.load(Ordering::Relaxed);
+                let slot = driver.slot(in_tx);
+                let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+                driver
+                    .send(
+                        slot,
+                        PgCmd::Execute {
+                            sql: pg_sql.clone(),
+                            params: params.to_vec(),
+                            reply: reply_tx,
+                        },
+                    )
+                    .map_err(mlua::Error::RuntimeError)?;
+                let n = driver.wait(reply_rx).map_err(mlua::Error::RuntimeError).map_err(
+                    |e| mlua::Error::RuntimeError(format!("ob:db postgres exec: {e} (SQL: {pg_sql})")),
+                )?;
                 Ok(n as usize)
             }
             DbBackend::Mysql { pool, tx_conn } => {
@@ -634,25 +1056,29 @@ impl OrbDb {
                     })?;
                 Ok(c.last_insert_rowid())
             }
-            DbBackend::Postgres { clients, rr } => {
+            DbBackend::Postgres { driver } => {
                 let pg_sql = format!("{} RETURNING {pk_col}", rewrite_pg_placeholders(sql));
-                let boxed = pg_params_box(params);
-                let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
-                    boxed.iter().map(|b| b.as_ref()).collect();
-                let slot = if self.in_tx.load(Ordering::Relaxed) {
-                    0
-                } else {
-                    rr.fetch_add(1, Ordering::Relaxed) % clients.len()
-                };
-                let mut guard = clients[slot]
-                    .lock()
-                    .map_err(|_| mlua::Error::RuntimeError("ob:db postgres lock poisoned".into()))?;
-                let c = guard
-                    .as_mut()
-                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
-                let row = c.query_one(&pg_sql, &refs).map_err(|e| {
-                    mlua::Error::RuntimeError(format!("ob:db postgres insert: {e} (SQL: {pg_sql})"))
+                let in_tx = self.in_tx.load(Ordering::Relaxed);
+                let slot = driver.slot(in_tx);
+                let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+                driver
+                    .send(
+                        slot,
+                        PgCmd::QueryOne {
+                            sql: pg_sql.clone(),
+                            params: params.to_vec(),
+                            reply: reply_tx,
+                        },
+                    )
+                    .map_err(mlua::Error::RuntimeError)?;
+                let row = driver.wait(reply_rx).map_err(mlua::Error::RuntimeError).map_err(|e| {
+                    mlua::Error::RuntimeError(format!(
+                        "ob:db postgres insert: {e} (SQL: {pg_sql})"
+                    ))
                 })?;
+                let Some(row) = row else {
+                    return Ok(0);
+                };
                 if let Ok(id) = row.try_get::<_, i64>(0) {
                     Ok(id)
                 } else if let Ok(id) = row.try_get::<_, i32>(0) {
@@ -716,24 +1142,25 @@ impl OrbDb {
                     .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
                 run_db_cached_query(lua, c, sql, params)
             }
-            DbBackend::Postgres { clients, rr } => {
+            DbBackend::Postgres { driver } => {
                 let pg_sql = rewrite_pg_placeholders(sql);
-                let boxed = pg_params_box(params);
-                let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
-                    boxed.iter().map(|b| b.as_ref()).collect();
-                let slot = if self.in_tx.load(Ordering::Relaxed) {
-                    0
-                } else {
-                    rr.fetch_add(1, Ordering::Relaxed) % clients.len()
-                };
-                let mut guard = clients[slot]
-                    .lock()
-                    .map_err(|_| mlua::Error::RuntimeError("ob:db postgres lock poisoned".into()))?;
-                let c = guard
-                    .as_mut()
-                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
-                let rows = c.query(&pg_sql, &refs).map_err(|e| {
-                    mlua::Error::RuntimeError(format!("ob:db postgres query: {e} (SQL: {pg_sql})"))
+                let in_tx = self.in_tx.load(Ordering::Relaxed);
+                let slot = driver.slot(in_tx);
+                let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+                driver
+                    .send(
+                        slot,
+                        PgCmd::Query {
+                            sql: pg_sql.clone(),
+                            params: params.to_vec(),
+                            reply: reply_tx,
+                        },
+                    )
+                    .map_err(mlua::Error::RuntimeError)?;
+                let rows = driver.wait(reply_rx).map_err(mlua::Error::RuntimeError).map_err(|e| {
+                    mlua::Error::RuntimeError(format!(
+                        "ob:db postgres query: {e} (SQL: {pg_sql})"
+                    ))
                 })?;
                 let result = lua.create_table()?;
                 for (row_idx, row) in rows.iter().enumerate() {
@@ -786,7 +1213,7 @@ impl OrbDb {
                     let cols = row.columns_ref().to_vec();
                     let row_tbl = lua.create_table_with_capacity(0, cols.len())?;
                     let vals = row.unwrap();
-                    for (col, val) in cols.iter().zip(vals.into_iter()) {
+                    for (col, val) in cols.iter().zip(vals) {
                         let name = col.name_str();
                         row_tbl.raw_set(name.as_ref(), mysql_val_to_lua(lua, val)?)?;
                     }
@@ -845,10 +1272,8 @@ impl OrbDb {
             DbBackend::Sqlite { conn, .. } => {
                 *conn.lock().unwrap() = None;
             }
-            DbBackend::Postgres { clients, .. } => {
-                for c in clients {
-                    *c.lock().unwrap() = None;
-                }
+            DbBackend::Postgres { .. } => {
+                // The driver thread is stopped when the backend is dropped.
             }
             DbBackend::Mysql { pool, tx_conn } => {
                 *tx_conn.lock().unwrap() = None;
@@ -1731,6 +2156,32 @@ mod tests {
             rewrite_pg_placeholders("SELECT * FROM users WHERE email = ? AND bio != 'what?' AND id = ?"),
             "SELECT * FROM users WHERE email = $1 AND bio != 'what?' AND id = $2"
         );
+
+        // A `?` inside a comment is not a placeholder.
+        assert_eq!(
+            rewrite_pg_placeholders("SELECT * FROM t -- ? not a placeholder\n WHERE b = ?"),
+            "SELECT * FROM t -- ? not a placeholder\n WHERE b = $1"
+        );
+        assert_eq!(
+            rewrite_pg_placeholders("SELECT * FROM t /* ? neither is this */ WHERE b = ?"),
+            "SELECT * FROM t /* ? neither is this */ WHERE b = $1"
+        );
+
+        // A `?` inside a dollar-quoted string is not a placeholder.
+        assert_eq!(
+            rewrite_pg_placeholders("SELECT $$a ?$$ FROM t WHERE b = ?"),
+            "SELECT $$a ?$$ FROM t WHERE b = $1"
+        );
+        assert_eq!(
+            rewrite_pg_placeholders("SELECT $tag$a ?$tag$ FROM t WHERE b = ?"),
+            "SELECT $tag$a ?$tag$ FROM t WHERE b = $1"
+        );
+
+        // A doubled quote keeps the string open, so the `?` after it stays literal.
+        assert_eq!(
+            rewrite_pg_placeholders("SELECT 'it''s a ?' FROM t WHERE b = ?"),
+            "SELECT 'it''s a ?' FROM t WHERE b = $1"
+        );
         assert_eq!(DbDialect::from_target("postgres://u:p@localhost/app"), DbDialect::Postgres);
         assert_eq!(DbDialect::from_target("postgresql://localhost/app"), DbDialect::Postgres);
         assert_eq!(DbDialect::from_target("mysql://u:p@localhost/app"), DbDialect::Mysql);
@@ -1840,3 +2291,4 @@ mod tests {
         rt.eval_source(script, "@ob_db_test").await.unwrap();
     }
 }
+
