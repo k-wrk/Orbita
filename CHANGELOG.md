@@ -25,8 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   filled, environment overrides applied) with secrets and URL credentials masked.
 - **`ob test --database <url>` and `--reset`.** Run the suite against SQLite, PostgreSQL or MySQL
   (credentials are never printed). `--reset` drops every table and re-applies the migrations before
-  each test file; it needs `--database` and is refused in production. Validated on SQLite; the
-  PostgreSQL and MySQL drop statements have not been run against a real server yet.
+  each test file; it needs `--database` and is refused in production. Validated on SQLite and
+  PostgreSQL 16; the MySQL drop statements have not been run against a real server yet.
 - **Built-in health endpoints.** Every app answers `GET /_orbita/health` (liveness) and
   `GET /_orbita/ready` (readiness: database, queue and cache, 503 when one is down) with no code;
   `?verbose=1` lists each subsystem. They are served before middleware and user routes. The
@@ -59,6 +59,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`ob db migrate`, `rollback`, `status`, `prepare`, `migrate --generate` and `ob test --reset`
+  panicked on PostgreSQL** ("Cannot start a runtime from within a runtime"): the synchronous
+  client was called from the async runtime. These commands now run on a blocking thread (found by
+  running them against PostgreSQL 16; SQLite was never affected).
 - **`router.rate_limit({ window_secs = N })` ignored `N`.** The alias was read through an `or_else`
   that never ran (a missing key is `nil`, not an error), so the default window applied. It now sets
   the window and `Retry-After`.

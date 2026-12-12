@@ -10,6 +10,12 @@ use crate::{migrations, permissions, schema_diff};
 
 use super::routes::resolve_entry;
 
+/// The PostgreSQL and MySQL clients are synchronous and start a runtime of their own, which panics
+/// on a thread that is driving async tasks. Every database call from a command goes through here.
+fn blocking<T>(f: impl FnOnce() -> T) -> T {
+    tokio::task::block_in_place(f)
+}
+
 pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
     match command {
         DbCommands::Migrate {
@@ -19,7 +25,7 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
             generate_from_models(cwd, name).await?;
         }
         DbCommands::Migrate { .. } => {
-            let applied = migrations::run_migrations(cwd)?;
+            let applied = blocking(|| migrations::run_migrations(cwd))?;
             if applied.is_empty() {
                 println!("Database is up to date (no pending migrations).");
             } else {
@@ -30,7 +36,7 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
             }
         }
         DbCommands::Rollback { steps } => {
-            let rolled = migrations::rollback_migrations(cwd, steps)?;
+            let rolled = blocking(|| migrations::rollback_migrations(cwd, steps))?;
             if rolled.is_empty() {
                 println!("Nothing to roll back.");
             } else {
@@ -53,7 +59,7 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
         }
         DbCommands::Prepare { no_seed } => prepare(cwd, no_seed).await?,
         DbCommands::Status => {
-            let list = migrations::migration_status(cwd)?;
+            let list = blocking(|| migrations::migration_status(cwd))?;
             if list.is_empty() {
                 println!("No migrations found in migrations/.");
             } else {
@@ -101,7 +107,7 @@ fn model_files(cwd: &Path) -> Vec<std::path::PathBuf> {
 /// `ob db migrate --generate`: loads the models without touching the database, diffs them
 /// against the live schema and writes the difference as a new migration. Nothing is applied.
 async fn generate_from_models(cwd: &Path, name: Option<String>) -> Result<()> {
-    let pending: Vec<_> = migrations::migration_status(cwd)?
+    let pending: Vec<_> = blocking(|| migrations::migration_status(cwd))?
         .into_iter()
         .filter(|m| !m.applied)
         .collect();
@@ -129,7 +135,7 @@ async fn generate_from_models(cwd: &Path, name: Option<String>) -> Result<()> {
         );
     }
 
-    let (dialect, live) = migrations::live_schema(cwd)?;
+    let (dialect, live) = blocking(|| migrations::live_schema(cwd))?;
     let plan = schema_diff::diff(&models, &live, dialect);
 
     for note in &plan.notes {
@@ -204,8 +210,10 @@ async fn run_seed(cwd: &Path, seed_file: &Path) -> Result<()> {
 /// `ob db prepare`: apply pending migrations and, when the database had none applied before
 /// (a fresh one), run the seed script. Running it again changes nothing.
 async fn prepare(cwd: &Path, no_seed: bool) -> Result<()> {
-    let was_fresh = !migrations::migration_status(cwd)?.iter().any(|m| m.applied);
-    let applied = migrations::run_migrations(cwd)?;
+    let was_fresh = !blocking(|| migrations::migration_status(cwd))?
+        .iter()
+        .any(|m| m.applied);
+    let applied = blocking(|| migrations::run_migrations(cwd))?;
     if applied.is_empty() {
         println!("Migrations: up to date.");
     } else {

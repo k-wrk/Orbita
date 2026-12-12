@@ -133,7 +133,12 @@ pub async fn run_tests(
         println!("\n{}", rel.display());
 
         if reset {
-            let (dropped, applied) = crate::migrations::reset_database(project_dir)?;
+            // The PostgreSQL and MySQL clients are synchronous and start their own runtime, which
+            // is not allowed on a thread that drives async tasks: run the reset on a blocking one.
+            let dir = project_dir.to_path_buf();
+            let (dropped, applied) =
+                tokio::task::spawn_blocking(move || crate::migrations::reset_database(&dir))
+                    .await??;
             println!("  (reset: dropped {dropped} table(s), applied {applied} migration(s))");
         }
 
