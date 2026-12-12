@@ -16,6 +16,7 @@ Reference pages tell you what a function does. These tell you **what to do next*
 | Run it well after launch | [Production Operations](production-operations.md) |
 | Return consistent errors | [Error Responses](error-responses.md) |
 | Handle a deprecation warning | [Deprecations](deprecations.md) |
+| Try a generated CRUD admin (experimental) | [Admin UI](admin.md) |
 
 ## Going deeper
 

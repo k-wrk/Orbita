@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`ob:admin` (experimental spike, DX-14)**: `admin.mount(app, { Items }, { guard = fn })` generates
+  list, create, edit and delete pages from the table schema. A `guard` is required, forms carry the
+  CSRF field, output is escaped and only the columns shown can be written. Not part of the stable
+  `ob:*` surface; the [Admin UI](docs/guides/admin.md) page records the findings and recommends
+  deciding after 1.0.
+- **`Table:columns()`, `Table:table_name()` and `Table:primary_key()`** expose a table's schema to
+  Lua (name, type, primary key, auto increment, `not_null`, `unique`, `default`, `references`).
 - **Task-oriented guides** under [Guides](docs/guides/index.md): [Your First API](docs/guides/first-api.md)
   takes you from `ob init` to a running production binary on one page, with every command run as
   written, and [Authentication](docs/guides/authentication.md), [Testing](docs/guides/testing.md)

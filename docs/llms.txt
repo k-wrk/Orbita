@@ -20,6 +20,7 @@
 - [Error Responses: Problem Details (RFC 7807) and ctx:problem](https://k-wrk.github.io/Orbita/guides/error-responses/)
 - [Problem Types](https://k-wrk.github.io/Orbita/problems/)
 - [Deprecations](https://k-wrk.github.io/Orbita/guides/deprecations/)
+- [Admin UI (experimental ob:admin)](https://k-wrk.github.io/Orbita/guides/admin/)
 
 ## TypeLua Language Guide
 - [Introduction](https://k-wrk.github.io/Orbita/typelua/)

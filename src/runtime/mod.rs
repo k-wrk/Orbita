@@ -1,3 +1,4 @@
+pub mod admin;
 #[cfg(test)]
 mod audit_regressions;
 pub mod auth;

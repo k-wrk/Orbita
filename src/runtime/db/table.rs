@@ -60,6 +60,35 @@ impl UserData for OrbTable {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_method("create_sql", |_, this, ()| Ok(this.build_create_sql()));
 
+        // Tasks:table_name() -> "tasks"; Tasks:primary_key() -> "id"
+        methods.add_method("table_name", |_, this, ()| Ok(this.name.clone()));
+        methods.add_method("primary_key", |_, this, ()| Ok(this.pk_col.clone()));
+
+        // Tasks:columns() -> { { name, type, primary_key, auto_increment, not_null, unique,
+        // default, references } ... }: primary key first, then alphabetical (a Lua table keeps no
+        // declaration order, so this is the one deterministic order). Lets tools (the admin, form
+        // builders, serializers) work from the schema instead of repeating it.
+        methods.add_method("columns", |lua, this, ()| {
+            let list = lua.create_table()?;
+            for (i, (name, spec)) in this.columns.iter().enumerate() {
+                let col = lua.create_table()?;
+                col.set("name", name.as_str())?;
+                col.set("type", spec.sql_type.as_str())?;
+                col.set("primary_key", spec.primary_key)?;
+                col.set("auto_increment", spec.auto_increment)?;
+                col.set("not_null", spec.not_null)?;
+                col.set("unique", spec.unique)?;
+                if let Some(d) = &spec.default_sql {
+                    col.set("default", d.as_str())?;
+                }
+                if let Some((t, c)) = &spec.references {
+                    col.set("references", format!("{t}.{c}"))?;
+                }
+                list.set(i + 1, col)?;
+            }
+            Ok(list)
+        });
+
         methods.add_method("create_table", |_, this, ()| {
             if collect::collecting() {
                 return Ok(());

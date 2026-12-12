@@ -134,6 +134,28 @@ Issues:destroy(issue.id)
 
 ---
 
+### Reading the Schema (`Table:columns()`)
+
+A table knows its own schema, so tools can work from it instead of repeating it:
+
+```lua
+for _, col in ipairs(Items:columns()) do
+    print(col.name, col.type, col.not_null)
+end
+-- id          INTEGER  false   (primary_key, auto_increment)
+-- created_at  DATETIME false
+-- name        TEXT     true
+-- price       REAL     false   (default "0")
+
+Items:table_name()   -- "items"
+Items:primary_key()  -- "id"
+```
+
+Each column has `name`, `type`, `primary_key`, `auto_increment`, `not_null`, `unique`, and, when
+set, `default` and `references` (`"table.column"`). The order is **primary key first, then
+alphabetical**: the schema is a Lua table, which keeps no declaration order. The experimental
+[Admin UI](../guides/admin.md) is built on this.
+
 ## Fluent Query Builder
 
 When you need filtering, searching, sorting, pagination, or `JOIN`s, call `:select(...)` or `:where(...)` on a table to enter the **Fluent Query Builder**. Every builder method returns the builder itself so you can chain clauses cleanly, and executes only when you call a terminal method (`:all()`, `:first()`, `:count()`, or `:exec()`).

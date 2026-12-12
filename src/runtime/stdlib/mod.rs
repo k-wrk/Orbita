@@ -100,6 +100,7 @@ pub fn load_builtin_module(
         "ob:auth" => crate::runtime::auth::build_auth_module(lua)?,
         "ob:i18n" => crate::runtime::i18n::build_i18n_module(lua, ctx.clone())?,
         "ob:cli" => crate::runtime::cli_mod::build_cli_module(lua, ctx.clone())?,
+        "ob:admin" => crate::runtime::admin::build_admin_module(lua)?,
         _ => return Ok(None),
     };
     Ok(Some(module))
