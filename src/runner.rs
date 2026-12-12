@@ -160,12 +160,57 @@ fn shell_escape(arg: &str) -> String {
 
 #[cfg(windows)]
 fn shell_escape(arg: &str) -> String {
+    windows_cmd_escape(arg)
+}
+
+/// Escape one argument for `cmd /C`. Besides quoting, every cmd metacharacter is
+/// caret-escaped so `&`, `|`, `<`, `>`, `^`, `%`, `!` and parentheses cannot start a
+/// second command or expand a variable.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_cmd_escape(arg: &str) -> String {
     if arg.is_empty() {
         return "\"\"".to_string();
     }
-    if arg.contains([' ', '\t', '"']) {
-        format!("\"{}\"", arg.replace('"', "\\\""))
-    } else {
-        arg.to_string()
+    let mut out = String::with_capacity(arg.len() + 2);
+    let needs_quotes = arg.contains([' ', '\t', '"']);
+    if needs_quotes {
+        out.push('"');
+    }
+    for c in arg.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '&' | '|' | '<' | '>' | '^' | '%' | '!' | '(' | ')' => {
+                out.push('^');
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+    }
+    if needs_quotes {
+        out.push('"');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_escape_neutralises_shell_metacharacters() {
+        assert_eq!(shell_escape("a; rm -rf /"), "'a; rm -rf /'");
+        assert_eq!(shell_escape("it's"), "'it'\\''s'");
+        assert_eq!(shell_escape("$(id)"), "'$(id)'");
+    }
+
+    #[test]
+    fn windows_escape_neutralises_cmd_metacharacters() {
+        for c in ['&', '|', '<', '>', '^', '%', '!'] {
+            let out = windows_cmd_escape(&format!("a{c}b"));
+            assert_eq!(out, format!("a^{c}b"));
+        }
+        assert_eq!(windows_cmd_escape("a b"), "\"a b\"");
+        assert_eq!(windows_cmd_escape(""), "\"\"");
     }
 }
