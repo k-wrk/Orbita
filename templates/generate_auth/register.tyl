@@ -1,0 +1,36 @@
+local crypto = require("ob:crypto")
+local Users = require("@src/apps/auth/model")
+local session = require("@src/apps/auth/middleware")
+
+return {
+    load = function(ctx)
+        return {}
+    end,
+
+    action = function(ctx)
+        local data, errs = ctx:validate({
+            name = "required|min:2|max:80",
+            email = "required|email",
+            password = "required|min:6",
+        })
+        if errs then
+            ctx:flash("error", "Please fill in all fields (password min 6 chars).")
+            return ctx:redirect("/auth/register", 303)
+        end
+
+        local email = string.lower(data.email)
+        if Users:find_by({ email = email }) then
+            ctx:flash("error", "Email already registered.")
+            return ctx:redirect("/auth/register", 303)
+        end
+
+        local user = Users:create({
+            name = data.name,
+            email = email,
+            password_hash = crypto.hash_password(data.password),
+        })
+        session.login(ctx, user.id)
+        ctx:flash("success", "Account created!")
+        return ctx:redirect("/", 303)
+    end,
+}

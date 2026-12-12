@@ -1,0 +1,15 @@
+local cli = require("ob:cli")
+
+describe("CLI commands", function()
+    test("parses flags and runs subcommand", function()
+        local app = cli.new("demo", "0.1.0")
+        local ran = false
+        app:command("ping", "Ping check", {
+            { name = "count", flag = "--count", type = "number", default = 1 },
+        }, function(args)
+            ran = args.count == 3
+        end)
+        app:run({ "ping", "--count=3" })
+        expect(ran).to_be(true)
+    end)
+end)

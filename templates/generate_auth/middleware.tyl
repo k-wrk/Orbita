@@ -1,0 +1,53 @@
+local auth = require("ob:auth")
+local cache = require("ob:cache")
+local crypto = require("ob:crypto")
+local Users = require("./model")
+
+local M = {}
+
+function M.login(ctx, user_id)
+    local sid = crypto.random_hex(32)
+    cache.set("session:" .. sid, { user_id = user_id }, 86400)
+    local signed = auth.sign_value(sid)
+    ctx:set_cookie("ob_sid", signed, {
+        http_only = true,
+        same_site = "Lax",
+        path = "/",
+    })
+end
+
+function M.logout(ctx)
+    local raw = ctx.cookies["ob_sid"]
+    local sid = raw and auth.verify_value(raw)
+    if sid then
+        cache.delete("session:" .. sid)
+    end
+    ctx:clear_cookie("ob_sid")
+end
+
+function M.attach_user()
+    return function(ctx, next)
+        local raw = ctx.cookies["ob_sid"]
+        local sid = raw and auth.verify_value(raw)
+        local sess = sid and cache.get("session:" .. sid)
+        if sess and sess.user_id then
+            ctx.user = Users:find(sess.user_id)
+        end
+        return next()
+    end
+end
+
+function M.require_auth()
+    return function(ctx, next)
+        if not ctx.user then
+            if string.sub(ctx.path, 1, 5) == "/api/" then
+                return ctx:json({ error = "Unauthorized" }, 401)
+            end
+            ctx:flash("error", "Please sign in to continue.")
+            return ctx:redirect("/auth/login", 303)
+        end
+        return next()
+    end
+end
+
+return M

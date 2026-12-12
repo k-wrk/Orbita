@@ -1,0 +1,5 @@
+local http = require("ob:http")
+local create_app = require("./app")
+
+local app = create_app()
+http.serve(app:handler())

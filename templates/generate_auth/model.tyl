@@ -1,0 +1,14 @@
+local db = require("ob:db")
+local conn = db.default()
+
+local Users = conn:table("users", {
+    id = db.integer():primary_key():auto_increment(),
+    name = db.text():not_null(),
+    email = db.text():not_null():unique(),
+    password_hash = db.text():not_null(),
+    created_at = db.datetime():default_now(),
+})
+
+conn:create_tables(Users)
+
+return Users

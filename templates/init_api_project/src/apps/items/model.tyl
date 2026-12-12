@@ -1,0 +1,13 @@
+local db = require("ob:db")
+local conn = db.default()
+
+local Items = conn:table("items", {
+    id = db.integer():primary_key():auto_increment(),
+    name = db.text():not_null(),
+    price = db.real():default(0),
+    created_at = db.datetime():default_now(),
+})
+
+conn:create_tables(Items)
+
+return Items

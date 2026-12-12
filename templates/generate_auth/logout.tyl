@@ -1,0 +1,9 @@
+local session = require("@src/apps/auth/middleware")
+
+return {
+    action = function(ctx)
+        session.logout(ctx)
+        ctx:flash("success", "Signed out.")
+        return ctx:redirect("/auth/login", 303)
+    end,
+}

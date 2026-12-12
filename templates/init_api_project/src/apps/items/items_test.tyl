@@ -1,0 +1,23 @@
+local create_app = require("@src/app")
+
+describe("API /api/v1/items", function()
+    test("GET /api/health returns 200 ok", function()
+        local app = create_app()
+        local res = app:handle({ method = "GET", path = "/api/health", headers = {} })
+        expect(res.status).to_be(200)
+    end)
+
+    test("POST + GET /api/v1/items creates and lists items", function()
+        local app = create_app()
+        local created = app:handle({
+            method = "POST",
+            path = "/api/v1/items",
+            headers = { ["content-type"] = "application/json" },
+            body = '{"name":"Orbita Pro","price":49.9}',
+        })
+        expect(created.status).to_be(201)
+
+        local list = app:handle({ method = "GET", path = "/api/v1/items", headers = {} })
+        expect(list.status).to_be(200)
+    end)
+end)

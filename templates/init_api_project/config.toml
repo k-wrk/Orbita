@@ -1,0 +1,25 @@
+[app]
+env    = "${APP_ENV:development}"
+secret = "${APP_SECRET:}"
+url    = "${APP_URL:http://127.0.0.1:3000}"
+
+[server]
+host = "${HOST:127.0.0.1}"
+port = 3000
+
+[database]
+url = "${DATABASE_URL:storage/app.db}"
+
+[cache]
+driver = "${CACHE_DRIVER:memory}"
+path   = "storage/cache.db"
+
+[mail]
+driver = "${MAIL_DRIVER:log}"
+host   = "${MAIL_HOST:127.0.0.1}"
+port   = 1025
+from   = "${MAIL_FROM:noreply@orbita.local}"
+
+[log]
+level  = "${LOG_LEVEL:info}"
+format = "${LOG_FORMAT:json}"

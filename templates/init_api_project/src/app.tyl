@@ -1,0 +1,28 @@
+local router = require("ob:router")
+local auth = require("ob:auth")
+local register_items = require("./apps/items/routes")
+
+local function create_app()
+    local app = router.new()
+        :use(router.security_headers())
+        :use(router.cors({ origin = "*" }))
+        :use(router.rate_limit({ max = 120, window = 60 }))
+
+    app:get("/api/health", function(ctx)
+        return ctx:json({ ok = true, service = "orbita-api" })
+    end)
+
+    -- Example JWT token endpoint (HS256 via ob:auth)
+    app:post("/api/v1/token", function(ctx)
+        local body = ctx:json_body() or {}
+        local sub = body.subject or "guest"
+        local token = auth.jwt_sign({ sub = sub, role = "api" }, nil, { ttl = 3600 })
+        return ctx:json({ token = token, token_type = "Bearer" })
+    end)
+
+    register_items(app)
+
+    return app
+end
+
+return create_app

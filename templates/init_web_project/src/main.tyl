@@ -1,0 +1,11 @@
+local http = require("ob:http")
+local router = require("ob:router")
+
+local app = router.new()
+    :static("/public", "public")
+    :use(router.security_headers())
+    :use(router.csrf())
+    :use(router.rate_limit({ max = 120, window = 60 }))
+    :mount("/", "src/apps/home/routes")
+
+http.serve(app:handler())

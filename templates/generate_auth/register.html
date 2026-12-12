@@ -1,0 +1,11 @@
+<section class="auth-card">
+  <h1>Create Account</h1>
+  <form method="POST" action="/auth/register">
+    <input type="hidden" name="_csrf" :value="csrf_token" />
+    <label>Name <input type="text" name="name" required minlength="2" /></label>
+    <label>Email <input type="email" name="email" required /></label>
+    <label>Password <input type="password" name="password" required minlength="6" /></label>
+    <button type="submit">Register</button>
+  </form>
+  <p>Already registered? <a href="/auth/login">Sign In</a></p>
+</section>

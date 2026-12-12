@@ -1,0 +1,14 @@
+return function(args, io)
+    local target = args._[1] or args.name or "world"
+    io.title("Greeting")
+    io.box("Orbita CLI", "Hello, " .. target .. "!\nPowered by TypeLua + ob:cli.")
+    io.table({ "Key", "Value" }, {
+        { "Target", target },
+        { "Shout", tostring(args.shout) },
+    })
+    if args.shout then
+        io.success(string.upper("HELLO " .. target .. "!"))
+    else
+        io.success("Completed cleanly.")
+    end
+end

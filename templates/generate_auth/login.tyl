@@ -1,0 +1,33 @@
+local crypto = require("ob:crypto")
+local Users = require("@src/apps/auth/model")
+local session = require("@src/apps/auth/middleware")
+
+return {
+    load = function(ctx)
+        if ctx.user then
+            return ctx:redirect("/", 303)
+        end
+        return {}
+    end,
+
+    action = function(ctx)
+        local data, errs = ctx:validate({
+            email = "required|email",
+            password = "required|min:6",
+        })
+        if errs then
+            ctx:flash("error", "Invalid credentials.")
+            return ctx:redirect("/auth/login", 303)
+        end
+
+        local user = Users:find_by({ email = string.lower(data.email) })
+        if not user or not crypto.verify_password(data.password, user.password_hash) then
+            ctx:flash("error", "Invalid email or password.")
+            return ctx:redirect("/auth/login", 303)
+        end
+
+        session.login(ctx, user.id)
+        ctx:flash("success", "Welcome back, " .. user.name .. "!")
+        return ctx:redirect("/", 303)
+    end,
+}

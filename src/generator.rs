@@ -59,103 +59,31 @@ include = ["public/**"]
 
     write_if_missing(
         &project_dir.join("config.toml"),
-        r#"[app]
-env    = "${APP_ENV:development}"
-secret = "${APP_SECRET:}"
-url    = "${APP_URL:http://127.0.0.1:3000}"
-locale = "en"
-
-[server]
-host = "${HOST:127.0.0.1}"
-port = 3000
-
-[database]
-url = "${DATABASE_URL:storage/app.db}"
-
-[cache]
-driver = "${CACHE_DRIVER:memory}"
-path   = "storage/cache.db"
-
-[mail]
-driver = "${MAIL_DRIVER:log}"
-host   = "${MAIL_HOST:127.0.0.1}"
-port   = 1025
-from   = "${MAIL_FROM:noreply@orbita.local}"
-
-[storage]
-driver = "local"
-root   = "storage/uploads"
-
-[log]
-level  = "${LOG_LEVEL:info}"
-format = "${LOG_FORMAT:pretty}"
-"#,
+        include_str!("../templates/init_web_project/config.toml"),
         &mut created,
     )?;
 
     write_if_missing(
         &project_dir.join("config.local.example.toml"),
-        r#"# Copy to config.local.toml (gitignored) for local overrides and secrets.
-# In production, prefer environment variables (APP_ENV=production, APP_SECRET=..., DATABASE_URL=...).
-
-[app]
-secret = "change-me-generate-with-openssl-rand-hex-32"
-
-[mail]
-user = ""
-pass = ""
-"#,
+        include_str!("../templates/init_web_project/config.local.example.toml"),
         &mut created,
     )?;
 
     write_if_missing(
         &project_dir.join("src/main.tyl"),
-        r#"local http = require("ob:http")
-local router = require("ob:router")
-
-local app = router.new()
-    :static("/public", "public")
-    :use(router.security_headers())
-    :use(router.csrf())
-    :use(router.rate_limit({ max = 120, window = 60 }))
-    :mount("/", "src/apps/home/routes")
-
-http.serve(app:handler())
-"#,
+        include_str!("../templates/init_web_project/src/main.tyl"),
         &mut created,
     )?;
 
     write_if_missing(
         &project_dir.join("public/styles.css"),
-        r#":root {
-  --blue: #2563eb;
-  --text: #1e293b;
-  --muted: #64748b;
-  --border: #e2e8f0;
-}
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  color: var(--text);
-  background: #ffffff;
-}
-.container {
-  max-width: 780px;
-  margin: 48px auto;
-  padding: 0 20px;
-}
-"#,
+        include_str!("../templates/init_web_project/public/styles.css"),
         &mut created,
     )?;
 
     write_if_missing(
         &project_dir.join("src/apps/home/routes/_layout.tyl"),
-        r#"return {
-    load = function()
-        return { version = ob.version }
-    end,
-}
-"#,
+        include_str!("../templates/init_web_project/src/apps/home/routes/_layout.tyl"),
         &mut created,
     )?;
 
@@ -186,21 +114,7 @@ body {
 
     write_if_missing(
         &project_dir.join("src/apps/home/routes/_404.html"),
-        r#"<html lang="pt-BR">
-  <head>
-    <meta charset="utf-8" />
-    <title>404 — Não encontrado</title>
-    <link rel="stylesheet" href="/public/styles.css" />
-  </head>
-  <body>
-    <main class="container">
-      <h1>404</h1>
-      <p>Rota não encontrada: <code>{{ path }}</code></p>
-      <p><a href="/">Voltar ao início</a></p>
-    </main>
-  </body>
-</html>
-"#,
+        include_str!("../templates/init_web_project/src/apps/home/routes/_404.html"),
         &mut created,
     )?;
 
@@ -222,9 +136,7 @@ body {
 
     write_if_missing(
         &project_dir.join("src/apps/home/routes/index.html"),
-        r#"<h1>{{ title }}</h1>
-<p>{{ subtitle }}</p>
-"#,
+        include_str!("../templates/init_web_project/src/apps/home/routes/index.html"),
         &mut created,
     )?;
 
@@ -274,74 +186,7 @@ Always prefer built-in modules over external packages:
 
     write_if_missing(
         &project_dir.join(".agents/skills/orbita/SKILL.md"),
-        r#"---
-name: orbita
-description: Idiomatic patterns for building, testing, and operating Orbita (ob) full-stack Luau/TypeLua web applications.
----
-
-# Orbita Idiomatic Patterns
-
-## 1. Routing & Context
-```lua
-local router = require("ob:router")
-local context = require("ob:context")
-local log = require("ob:log")
-
-local app = router.new()
-
-app:use(function(ctx, next)
-    context.add("request_id", ctx.headers["x-request-id"] or "req-" .. tostring(os.time()))
-    return next()
-end)
-
-app:get("/api/health", function(ctx)
-    log.info("healthcheck") -- automatically includes request_id from ob:context
-    return ctx:json({ ok = true })
-end)
-```
-
-## 2. Testing In-Process (Zero TCP Ports)
-```lua
-local queue = require("ob:queue")
-local mail = require("ob:mail")
-
-test("creates order and queues email", function()
-    queue.fake()
-    mail.fake()
-
-    local res = app:test_request("POST", "/api/orders", {
-        json = { item_id = 1, qty = 2 },
-    })
-
-    assert(res.status == 201)
-    assert(mail.assert_sent("user@example.com"))
-    queue.restore()
-    mail.restore()
-end)
-```
-
-## 3. Durable Workflows (`ob:workflow`)
-Use `ob:workflow` for multi-step flows that must survive restarts or wait hours/days:
-```lua
-local wf = require("ob:workflow")
-
-wf.define("onboarding", function(run, user)
-    run:step("welcome_mail", function()
-        mail.send({ to = user.email, subject = "Welcome", template = "views/welcome.html", data = user })
-        return { sent = true }
-    end)
-    run:sleep("3d")
-    run:step("checkin", function()
-        mail.send({ to = user.email, subject = "How is it going?", html = "<p>Need help?</p>" })
-    end)
-end)
-```
-
-## 4. Storage & Mail
-- Use `ob:storage` (`storage.disk("local")` or `storage.disk("s3")`) instead of raw `ob:fs` for user uploads.
-- Use `ob:mail` with `MAIL_DRIVER=smtp` (works with Mailtrap, Mailpit, SES) or `MAIL_DRIVER=resend`.
-- Use `ob:broadcast` for realtime updates (`public:`, `private:`, `presence:` channels).
-"#,
+        include_str!("../templates/init_web_project/.agents/skills/orbita/SKILL.md"),
         &mut created,
     )?;
 
@@ -395,18 +240,7 @@ return {{
 
     write_if_missing(
         &app_dir.join("routes/index.html"),
-        r#"<header class="view-header">
-  <h1 class="view-title">{{ heading }}</h1>
-</header>
-
-<section>
-  @for (item in items) {
-    <p>{{ item.title }}</p>
-  } @empty {
-    <p>Nenhum item encontrado.</p>
-  }
-</section>
-"#,
+        include_str!("../templates/generate_app/routes/index.html"),
         &mut created,
     )?;
 
@@ -561,209 +395,43 @@ pub fn generate_auth(project_dir: &Path) -> Result<Vec<PathBuf>> {
 
     write_if_missing(
         &auth_dir.join("model.tyl"),
-        r#"local db = require("ob:db")
-local conn = db.default()
-
-local Users = conn:table("users", {
-    id = db.integer():primary_key():auto_increment(),
-    name = db.text():not_null(),
-    email = db.text():not_null():unique(),
-    password_hash = db.text():not_null(),
-    created_at = db.datetime():default_now(),
-})
-
-conn:create_tables(Users)
-
-return Users
-"#,
+        include_str!("../templates/generate_auth/model.tyl"),
         &mut created,
     )?;
 
     write_if_missing(
         &auth_dir.join("middleware.tyl"),
-        r#"local auth = require("ob:auth")
-local cache = require("ob:cache")
-local crypto = require("ob:crypto")
-local Users = require("./model")
-
-local M = {}
-
-function M.login(ctx, user_id)
-    local sid = crypto.random_hex(32)
-    cache.set("session:" .. sid, { user_id = user_id }, 86400)
-    local signed = auth.sign_value(sid)
-    ctx:set_cookie("ob_sid", signed, {
-        http_only = true,
-        same_site = "Lax",
-        path = "/",
-    })
-end
-
-function M.logout(ctx)
-    local raw = ctx.cookies["ob_sid"]
-    local sid = raw and auth.verify_value(raw)
-    if sid then
-        cache.delete("session:" .. sid)
-    end
-    ctx:clear_cookie("ob_sid")
-end
-
-function M.attach_user()
-    return function(ctx, next)
-        local raw = ctx.cookies["ob_sid"]
-        local sid = raw and auth.verify_value(raw)
-        local sess = sid and cache.get("session:" .. sid)
-        if sess and sess.user_id then
-            ctx.user = Users:find(sess.user_id)
-        end
-        return next()
-    end
-end
-
-function M.require_auth()
-    return function(ctx, next)
-        if not ctx.user then
-            if string.sub(ctx.path, 1, 5) == "/api/" then
-                return ctx:json({ error = "Unauthorized" }, 401)
-            end
-            ctx:flash("error", "Please sign in to continue.")
-            return ctx:redirect("/auth/login", 303)
-        end
-        return next()
-    end
-end
-
-return M
-"#,
+        include_str!("../templates/generate_auth/middleware.tyl"),
         &mut created,
     )?;
 
     write_if_missing(
         &routes_dir.join("login.tyl"),
-        r#"local crypto = require("ob:crypto")
-local Users = require("@src/apps/auth/model")
-local session = require("@src/apps/auth/middleware")
-
-return {
-    load = function(ctx)
-        if ctx.user then
-            return ctx:redirect("/", 303)
-        end
-        return {}
-    end,
-
-    action = function(ctx)
-        local data, errs = ctx:validate({
-            email = "required|email",
-            password = "required|min:6",
-        })
-        if errs then
-            ctx:flash("error", "Invalid credentials.")
-            return ctx:redirect("/auth/login", 303)
-        end
-
-        local user = Users:find_by({ email = string.lower(data.email) })
-        if not user or not crypto.verify_password(data.password, user.password_hash) then
-            ctx:flash("error", "Invalid email or password.")
-            return ctx:redirect("/auth/login", 303)
-        end
-
-        session.login(ctx, user.id)
-        ctx:flash("success", "Welcome back, " .. user.name .. "!")
-        return ctx:redirect("/", 303)
-    end,
-}
-"#,
+        include_str!("../templates/generate_auth/login.tyl"),
         &mut created,
     )?;
 
     write_if_missing(
         &routes_dir.join("login.html"),
-        r#"<section class="auth-card">
-  <h1>Sign In</h1>
-  <form method="POST" action="/auth/login">
-    <input type="hidden" name="_csrf" :value="csrf_token" />
-    <label>Email <input type="email" name="email" required /></label>
-    <label>Password <input type="password" name="password" required minlength="6" /></label>
-    <button type="submit">Sign In</button>
-  </form>
-  <p>No account yet? <a href="/auth/register">Create one</a></p>
-</section>
-"#,
+        include_str!("../templates/generate_auth/login.html"),
         &mut created,
     )?;
 
     write_if_missing(
         &routes_dir.join("register.tyl"),
-        r#"local crypto = require("ob:crypto")
-local Users = require("@src/apps/auth/model")
-local session = require("@src/apps/auth/middleware")
-
-return {
-    load = function(ctx)
-        return {}
-    end,
-
-    action = function(ctx)
-        local data, errs = ctx:validate({
-            name = "required|min:2|max:80",
-            email = "required|email",
-            password = "required|min:6",
-        })
-        if errs then
-            ctx:flash("error", "Please fill in all fields (password min 6 chars).")
-            return ctx:redirect("/auth/register", 303)
-        end
-
-        local email = string.lower(data.email)
-        if Users:find_by({ email = email }) then
-            ctx:flash("error", "Email already registered.")
-            return ctx:redirect("/auth/register", 303)
-        end
-
-        local user = Users:create({
-            name = data.name,
-            email = email,
-            password_hash = crypto.hash_password(data.password),
-        })
-        session.login(ctx, user.id)
-        ctx:flash("success", "Account created!")
-        return ctx:redirect("/", 303)
-    end,
-}
-"#,
+        include_str!("../templates/generate_auth/register.tyl"),
         &mut created,
     )?;
 
     write_if_missing(
         &routes_dir.join("register.html"),
-        r#"<section class="auth-card">
-  <h1>Create Account</h1>
-  <form method="POST" action="/auth/register">
-    <input type="hidden" name="_csrf" :value="csrf_token" />
-    <label>Name <input type="text" name="name" required minlength="2" /></label>
-    <label>Email <input type="email" name="email" required /></label>
-    <label>Password <input type="password" name="password" required minlength="6" /></label>
-    <button type="submit">Register</button>
-  </form>
-  <p>Already registered? <a href="/auth/login">Sign In</a></p>
-</section>
-"#,
+        include_str!("../templates/generate_auth/register.html"),
         &mut created,
     )?;
 
     write_if_missing(
         &routes_dir.join("logout.tyl"),
-        r#"local session = require("@src/apps/auth/middleware")
-
-return {
-    action = function(ctx)
-        session.logout(ctx)
-        ctx:flash("success", "Signed out.")
-        return ctx:redirect("/auth/login", 303)
-    end,
-}
-"#,
+        include_str!("../templates/generate_auth/logout.tyl"),
         &mut created,
     )?;
 
@@ -825,175 +493,43 @@ include = ["src/**", "migrations/**"]
 
     write_if_missing(
         &project_dir.join("config.toml"),
-        r#"[app]
-env    = "${APP_ENV:development}"
-secret = "${APP_SECRET:}"
-url    = "${APP_URL:http://127.0.0.1:3000}"
-
-[server]
-host = "${HOST:127.0.0.1}"
-port = 3000
-
-[database]
-url = "${DATABASE_URL:storage/app.db}"
-
-[cache]
-driver = "${CACHE_DRIVER:memory}"
-path   = "storage/cache.db"
-
-[mail]
-driver = "${MAIL_DRIVER:log}"
-host   = "${MAIL_HOST:127.0.0.1}"
-port   = 1025
-from   = "${MAIL_FROM:noreply@orbita.local}"
-
-[log]
-level  = "${LOG_LEVEL:info}"
-format = "${LOG_FORMAT:json}"
-"#,
+        include_str!("../templates/init_api_project/config.toml"),
         &mut created,
     )?;
 
     write_if_missing(
         &project_dir.join("config.local.example.toml"),
-        r#"# Copy to config.local.toml (gitignored) for local overrides and secrets.
-
-[app]
-secret = "change-me-generate-with-openssl-rand-hex-32"
-"#,
+        include_str!("../templates/init_api_project/config.local.example.toml"),
         &mut created,
     )?;
 
     write_if_missing(
         &project_dir.join("src/apps/items/model.tyl"),
-        r#"local db = require("ob:db")
-local conn = db.default()
-
-local Items = conn:table("items", {
-    id = db.integer():primary_key():auto_increment(),
-    name = db.text():not_null(),
-    price = db.real():default(0),
-    created_at = db.datetime():default_now(),
-})
-
-conn:create_tables(Items)
-
-return Items
-"#,
+        include_str!("../templates/init_api_project/src/apps/items/model.tyl"),
         &mut created,
     )?;
 
     write_if_missing(
         &project_dir.join("src/apps/items/routes.tyl"),
-        r#"local Items = require("./model")
-
-return function(app)
-    app:get("/api/v1/items", function(ctx)
-        return ctx:json({ items = Items:order_by("id DESC"):all() })
-    end)
-
-    app:get("/api/v1/items/:id", function(ctx)
-        local item = Items:find(ctx.params.id)
-        if not item then
-            return ctx:json({ error = "Item not found" }, 404)
-        end
-        return ctx:json({ item = item })
-    end)
-
-    app:post("/api/v1/items", function(ctx)
-        local data, errs = ctx:validate({
-            name = "required|min:2|max:120",
-        })
-        if errs then
-            return ctx:json({ errors = errs }, 422)
-        end
-        local item = Items:create({
-            name = data.name,
-            price = tonumber(data.price) or 0,
-        })
-        return ctx:json({ item = item }, 201)
-    end)
-
-    app:delete("/api/v1/items/:id", function(ctx)
-        Items:destroy(ctx.params.id)
-        return ctx:json({ deleted = true })
-    end)
-end
-"#,
+        include_str!("../templates/init_api_project/src/apps/items/routes.tyl"),
         &mut created,
     )?;
 
     write_if_missing(
         &project_dir.join("src/app.tyl"),
-        r#"local router = require("ob:router")
-local auth = require("ob:auth")
-local register_items = require("./apps/items/routes")
-
-local function create_app()
-    local app = router.new()
-        :use(router.security_headers())
-        :use(router.cors({ origin = "*" }))
-        :use(router.rate_limit({ max = 120, window = 60 }))
-
-    app:get("/api/health", function(ctx)
-        return ctx:json({ ok = true, service = "orbita-api" })
-    end)
-
-    -- Example JWT token endpoint (HS256 via ob:auth)
-    app:post("/api/v1/token", function(ctx)
-        local body = ctx:json_body() or {}
-        local sub = body.subject or "guest"
-        local token = auth.jwt_sign({ sub = sub, role = "api" }, nil, { ttl = 3600 })
-        return ctx:json({ token = token, token_type = "Bearer" })
-    end)
-
-    register_items(app)
-
-    return app
-end
-
-return create_app
-"#,
+        include_str!("../templates/init_api_project/src/app.tyl"),
         &mut created,
     )?;
 
     write_if_missing(
         &project_dir.join("src/main.tyl"),
-        r#"local http = require("ob:http")
-local create_app = require("./app")
-
-local app = create_app()
-http.serve(app:handler())
-"#,
+        include_str!("../templates/init_api_project/src/main.tyl"),
         &mut created,
     )?;
 
     write_if_missing(
         &project_dir.join("src/apps/items/items_test.tyl"),
-        r#"local create_app = require("@src/app")
-
-describe("API /api/v1/items", function()
-    test("GET /api/health returns 200 ok", function()
-        local app = create_app()
-        local res = app:handle({ method = "GET", path = "/api/health", headers = {} })
-        expect(res.status).to_be(200)
-    end)
-
-    test("POST + GET /api/v1/items creates and lists items", function()
-        local app = create_app()
-        local created = app:handle({
-            method = "POST",
-            path = "/api/v1/items",
-            headers = { ["content-type"] = "application/json" },
-            body = '{"name":"Orbita Pro","price":49.9}',
-        })
-        expect(created.status).to_be(201)
-
-        local list = app:handle({ method = "GET", path = "/api/v1/items", headers = {} })
-        expect(list.status).to_be(200)
-    end)
-end)
-"#,
+        include_str!("../templates/init_api_project/src/apps/items/items_test.tyl"),
         &mut created,
     )?;
 
@@ -1047,21 +583,7 @@ build = "ob build src/main.tyl --compile --allow-read=. -o dist/{pkg_name}"
 
     write_if_missing(
         &project_dir.join("src/commands/greet.tyl"),
-        r#"return function(args, io)
-    local target = args._[1] or args.name or "world"
-    io.title("Greeting")
-    io.box("Orbita CLI", "Hello, " .. target .. "!\nPowered by TypeLua + ob:cli.")
-    io.table({ "Key", "Value" }, {
-        { "Target", target },
-        { "Shout", tostring(args.shout) },
-    })
-    if args.shout then
-        io.success(string.upper("HELLO " .. target .. "!"))
-    else
-        io.success("Completed cleanly.")
-    end
-end
-"#,
+        include_str!("../templates/init_cli_project/src/commands/greet.tyl"),
         &mut created,
     )?;
 
@@ -1086,22 +608,7 @@ app:run()
 
     write_if_missing(
         &project_dir.join("src/cli_test.tyl"),
-        r#"local cli = require("ob:cli")
-
-describe("CLI commands", function()
-    test("parses flags and runs subcommand", function()
-        local app = cli.new("demo", "0.1.0")
-        local ran = false
-        app:command("ping", "Ping check", {
-            { name = "count", flag = "--count", type = "number", default = 1 },
-        }, function(args)
-            ran = args.count == 3
-        end)
-        app:run({ "ping", "--count=3" })
-        expect(ran).to_be(true)
-    end)
-end)
-"#,
+        include_str!("../templates/init_cli_project/src/cli_test.tyl"),
         &mut created,
     )?;
 
@@ -1246,5 +753,50 @@ mod tests {
         assert!(!api_dir.join("public").exists());
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// Every scaffold template must be valid TypeLua/Lua (and TOML/HTML must parse).
+    #[test]
+    fn every_scaffold_template_is_valid() {
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else {
+                    out.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("templates"),
+            &mut files,
+        );
+        assert!(!files.is_empty());
+        let lua = mlua::Lua::new();
+        for f in files {
+            let src = std::fs::read_to_string(&f).unwrap();
+            let name = f.to_string_lossy().to_string();
+            match f.extension().and_then(|e| e.to_str()) {
+                Some("tyl") => {
+                    let code = crate::runtime::prepare_source(&src, &name)
+                        .unwrap_or_else(|e| panic!("{name}: {e:#}"));
+                    lua.load(&code)
+                        .into_function()
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                }
+                Some("toml") => {
+                    // `${VAR}` placeholders are valid inside TOML strings.
+                    src.parse::<toml::Table>()
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                }
+                Some("html") => {
+                    crate::template::compile_template(&src)
+                        .unwrap_or_else(|e| panic!("{name}: {e:#}"));
+                }
+                _ => {}
+            }
+        }
     }
 }

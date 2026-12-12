@@ -1,0 +1,4 @@
+# Copy to config.local.toml (gitignored) for local overrides and secrets.
+
+[app]
+secret = "change-me-generate-with-openssl-rand-hex-32"

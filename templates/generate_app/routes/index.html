@@ -1,0 +1,11 @@
+<header class="view-header">
+  <h1 class="view-title">{{ heading }}</h1>
+</header>
+
+<section>
+  @for (item in items) {
+    <p>{{ item.title }}</p>
+  } @empty {
+    <p>Nenhum item encontrado.</p>
+  }
+</section>
