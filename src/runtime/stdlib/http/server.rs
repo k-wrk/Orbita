@@ -86,6 +86,8 @@ pub(super) async fn handle_hyper_request(
     compress_min_bytes: usize,
 ) -> Response<Full<Bytes>> {
     let req_start = std::time::Instant::now();
+    let log_method = req.method().as_str().to_string();
+    let log_path = req.uri().path().to_string();
     let http_metrics = crate::runtime::observability::metrics();
     http_metrics.in_flight.fetch_add(1, Ordering::Relaxed);
     let resp = handle_hyper_request_inner(
@@ -102,6 +104,15 @@ pub(super) async fn handle_hyper_request(
     http_metrics.record(
         resp.status().as_u16(),
         req_start.elapsed().as_micros() as u64,
+    );
+    crate::runtime::observability::access_log(
+        &log_method,
+        &log_path,
+        resp.status().as_u16(),
+        req_start.elapsed(),
+        resp.headers()
+            .get("x-request-id")
+            .and_then(|v| v.to_str().ok()),
     );
     resp
 }
@@ -419,6 +430,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     return Ok(());
                 }
                 let app_cfg = crate::config::AppConfig::load(&project_dir);
+                crate::runtime::observability::init_access_log(&project_dir);
                 let (opts, handler) = match (first, second) {
                     (Value::Function(h), None) => (Value::Nil, h),
                     (o, Some(h)) => (o, h),

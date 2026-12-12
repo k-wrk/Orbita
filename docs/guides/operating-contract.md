@@ -58,6 +58,17 @@ When a user reports a problem, ask for the `request_id` from the error:
 grep '"request_id":"3f2c9a..."' app.log
 ```
 
+The server also writes **one access line per request**, so a request that logs nothing itself can
+still be found by its id. In production (or with `LOG_FORMAT=json`) it is JSON:
+
+```json
+{"ts":1765554987000,"level":"info","msg":"request","fields":{"method":"GET","path":"/items","status":200,"duration_ms":3.42,"request_id":"3f2c9a..."}}
+```
+
+and otherwise `[info] GET /items 200 3.4ms request_id=3f2c9a...`. The health, readiness and metrics
+probes under `/_orbita/` are left out, and `ORBITA_ACCESS_LOG=off` turns the log off (for example when
+the proxy already writes one). Query strings are never logged, because they often carry tokens.
+
 To keep one id from the proxy to the app, have the proxy set `X-Request-Id` (Nginx:
 `proxy_set_header X-Request-Id $request_id;`).
 

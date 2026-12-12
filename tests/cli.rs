@@ -1017,7 +1017,6 @@ fn simultaneous_migrations_apply_each_migration_once() {
     assert_eq!((rows, ledger), (2_000_000, 1));
 }
 
-#[cfg(unix)]
 fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -1090,6 +1089,83 @@ http.serve({{ host = "127.0.0.1", port = {port} }}, app:handler())
         }
     };
     (reply, clean)
+}
+
+/// One GET over a plain socket; returns the whole reply.
+fn http_get(port: u16, path: &str, extra_headers: &str) -> String {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    write!(
+        s,
+        "GET {path} HTTP/1.1\r\nHost: x\r\n{extra_headers}Connection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut reply = String::new();
+    let _ = s.read_to_string(&mut reply);
+    reply
+}
+
+#[test]
+fn the_server_writes_one_access_line_per_request_with_its_id() {
+    let p = Project::new("access-log");
+    let port = free_port();
+    p.write(
+        "acc.tyl",
+        &format!(
+            r#"local http = require("ob:http")
+local router = require("ob:router")
+local app = router.new():get("/hello", function(ctx) return ctx:text("hi") end)
+http.serve({{ host = "127.0.0.1", port = {port} }}, app:handler())
+"#
+        ),
+    );
+    let mut server = Command::new(env!("CARGO_BIN_EXE_ob"))
+        .args(["run", "acc.tyl", "-A"])
+        .current_dir(&p.dir)
+        .env("LOG_FORMAT", "json")
+        .env("NO_COLOR", "1")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let up = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+    });
+    assert!(up, "the server did not start");
+
+    let hello = http_get(port, "/hello", "X-Request-Id: acc-1\r\n");
+    assert!(hello.contains("200") && hello.contains("hi"), "{hello}");
+    http_get(port, "/missing", "");
+    http_get(port, "/_orbita/health", "");
+    let _ = server.kill();
+    let out = server.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+
+    let lines: Vec<serde_json::Value> = text
+        .lines()
+        .filter(|l| l.starts_with('{'))
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v["msg"] == "request")
+        .collect();
+    let hello = lines
+        .iter()
+        .find(|v| v["fields"]["path"] == "/hello")
+        .unwrap_or_else(|| panic!("no access line for /hello:\n{text}"));
+    assert_eq!(hello["fields"]["status"], 200, "{hello}");
+    assert_eq!(hello["fields"]["method"], "GET", "{hello}");
+    assert_eq!(hello["fields"]["request_id"], "acc-1", "{hello}");
+    let missing = lines
+        .iter()
+        .find(|v| v["fields"]["path"] == "/missing")
+        .unwrap_or_else(|| panic!("no access line for /missing:\n{text}"));
+    assert_eq!(missing["fields"]["status"], 404, "{missing}");
+    assert!(
+        !text.contains("/_orbita/health"),
+        "probes must not be logged:\n{text}"
+    );
 }
 
 #[cfg(unix)]

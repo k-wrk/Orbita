@@ -52,6 +52,13 @@ end
 
 ---
 
+## Access log
+
+`http.serve` writes one line per finished request: method, path (no query string), status, duration
+and `request_id`. JSON in production and with `LOG_FORMAT=json`, text otherwise. Probes under
+`/_orbita/` are skipped; `ORBITA_ACCESS_LOG=off` disables it. See
+[the operating contract](../guides/operating-contract.md#finding-a-request-in-the-logs).
+
 ## Prometheus `/metrics` (`router.metrics()`)
 
 Every request handled by `ob:http` is automatically recorded using lock-free Rust atomics (`AtomicU64`). Mount `router.metrics()` to expose them in standard Prometheus text exposition format (`text/plain; version=0.0.4; charset=utf-8`):

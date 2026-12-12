@@ -106,6 +106,93 @@ fn emit_log(
 }
 
 // ============================================================================
+// Access log: one line per request
+// ============================================================================
+
+/// How the access log is written, decided once when the server starts.
+struct AccessLog {
+    enabled: bool,
+    json: bool,
+}
+
+static ACCESS_LOG: OnceLock<AccessLog> = OnceLock::new();
+
+/// Called when the HTTP server starts. `ORBITA_ACCESS_LOG=off` (or `0`, `false`) turns the log off.
+pub fn init_access_log(project_dir: &std::path::Path) {
+    let enabled = !matches!(
+        std::env::var("ORBITA_ACCESS_LOG")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "off" | "0" | "false" | "no"
+    );
+    let _ = ACCESS_LOG.set(AccessLog {
+        enabled,
+        json: is_json_log_mode(project_dir),
+    });
+}
+
+/// The line for one finished request. Health, readiness and metrics probes are left out: they run
+/// every few seconds and would bury the real traffic.
+fn access_line(
+    json: bool,
+    ts_ms: u128,
+    method: &str,
+    path: &str,
+    status: u16,
+    duration_ms: f64,
+    request_id: &str,
+) -> String {
+    if json {
+        serde_json::json!({
+            "ts": ts_ms as u64,
+            "level": "info",
+            "msg": "request",
+            "fields": {
+                "method": method,
+                "path": path,
+                "status": status,
+                "duration_ms": (duration_ms * 100.0).round() / 100.0,
+                "request_id": request_id,
+            },
+        })
+        .to_string()
+    } else {
+        format!("[info] {method} {path} {status} {duration_ms:.1}ms request_id={request_id}")
+    }
+}
+
+pub fn access_log(
+    method: &str,
+    path: &str,
+    status: u16,
+    duration: std::time::Duration,
+    request_id: Option<&str>,
+) {
+    let Some(cfg) = ACCESS_LOG.get() else { return };
+    if !cfg.enabled || path.starts_with("/_orbita/") {
+        return;
+    }
+    // A path comes from the client: keep control characters out of a line-oriented log.
+    let path: String = path
+        .chars()
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect();
+    println!(
+        "{}",
+        access_line(
+            cfg.json,
+            unix_ms(),
+            method,
+            &path,
+            status,
+            duration.as_secs_f64() * 1000.0,
+            request_id.unwrap_or("-"),
+        )
+    );
+}
+
+// ============================================================================
 // Prometheus-compatible HTTP & Runtime Metrics
 // ============================================================================
 
@@ -260,6 +347,18 @@ pub fn build_log_module(lua: &Lua, project_dir: std::path::PathBuf) -> LuaResult
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn access_lines_carry_the_request_id_in_both_formats() {
+        let text = access_line(false, 0, "GET", "/items", 200, 3.456, "abc");
+        assert_eq!(text, "[info] GET /items 200 3.5ms request_id=abc");
+        let json = access_line(true, 1_000, "POST", "/x", 422, 12.0, "r-1");
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["msg"], "request");
+        assert_eq!(v["fields"]["status"], 422);
+        assert_eq!(v["fields"]["request_id"], "r-1");
+        assert_eq!(v["fields"]["method"], "POST");
+    }
 
     #[test]
     fn records_and_renders_prometheus_metrics() {
