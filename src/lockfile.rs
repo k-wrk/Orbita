@@ -34,6 +34,15 @@ pub enum LockfileError {
     InvalidSha256 { name: String, sha256: String },
 
     #[error(
+        "file permissions of '{name}' changed since ob.lock was written (executable bits differ):\n  expected (ob.lock): {expected}\n  actual:             {actual}\n  hint: the package cache may have been tampered with; run `ob cache clean` and `ob sync`"
+    )]
+    ModesMismatch {
+        name: String,
+        expected: String,
+        actual: String,
+    },
+
+    #[error(
         "integrity mismatch (SHA-256) for '{name}' ({pkg_source}@{requested}):\n  expected (ob.lock): {expected}\n  actual:             {actual}\n  hint: check whether the remote tag/branch changed or remove the entry from ob.lock to refresh"
     )]
     HashMismatch {
@@ -59,6 +68,10 @@ pub struct LockedPackage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolved_rev: Option<String>,
     pub sha256: String,
+    /// SHA-256 over the executable bit of every file (L-06). Absent in locks written before
+    /// 0.6; it is recorded on the next `ob sync` and verified from then on. Unix only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modes_sha256: Option<String>,
 }
 
 impl LockedPackage {
@@ -79,6 +92,26 @@ impl LockedPackage {
             });
         }
         Ok(())
+    }
+
+    /// Checks the permission digest, or records it when the lock predates it.
+    /// `actual` is `None` on platforms without an executable bit (nothing to check).
+    pub fn verify_or_record_modes(&mut self, actual: Option<String>) -> Result<(), LockfileError> {
+        let Some(actual) = actual else {
+            return Ok(());
+        };
+        match &self.modes_sha256 {
+            Some(expected) if *expected != actual => Err(LockfileError::ModesMismatch {
+                name: self.name.clone(),
+                expected: expected.clone(),
+                actual,
+            }),
+            Some(_) => Ok(()),
+            None => {
+                self.modes_sha256 = Some(actual);
+                Ok(())
+            }
+        }
     }
 
     /// Retorna os primeiros 12 caracteres do SHA-256 para exibição compacta.
@@ -177,4 +210,49 @@ pub fn is_valid_sha256(value: &str) -> bool {
         && value
             .bytes()
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+#[cfg(test)]
+mod modes_tests {
+    use super::*;
+
+    fn pkg(modes: Option<&str>) -> LockedPackage {
+        LockedPackage {
+            name: "x".into(),
+            source: "github.com/o/r".into(),
+            requested: "v1".into(),
+            resolved_rev: None,
+            sha256: "0".repeat(64),
+            modes_sha256: modes.map(String::from),
+        }
+    }
+
+    #[test]
+    fn a_lock_without_modes_is_upgraded_in_place() {
+        let mut p = pkg(None);
+        p.verify_or_record_modes(Some("abc".into())).unwrap();
+        assert_eq!(p.modes_sha256.as_deref(), Some("abc"));
+    }
+
+    #[test]
+    fn a_changed_permission_digest_is_rejected() {
+        let mut p = pkg(Some("abc"));
+        assert!(p.verify_or_record_modes(Some("abc".into())).is_ok());
+        let err = p.verify_or_record_modes(Some("def".into())).unwrap_err();
+        assert!(matches!(err, LockfileError::ModesMismatch { .. }));
+        // Platforms without an executable bit skip the check.
+        assert!(p.verify_or_record_modes(None).is_ok());
+    }
+
+    #[test]
+    fn old_lockfiles_still_parse_and_new_fields_are_optional_on_disk() {
+        let old = "[[package]]\nname = \"x\"\nsource = \"s\"\nrequested = \"v1\"\nsha256 = \""
+            .to_string()
+            + &"a".repeat(64)
+            + "\"\n";
+        let lock: Lockfile = toml::from_str(&old).unwrap();
+        assert!(lock.package[0].modes_sha256.is_none());
+        let out = toml::to_string_pretty(&lock).unwrap();
+        assert!(!out.contains("modes_sha256"));
+    }
 }

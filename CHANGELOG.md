@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `$in`, `$or`, …) and SQL-style aliases (`>`, `>=`, `<`, `<=`, `=`, `!=`).
   Configured through `[mongo]` in `config.toml` or `MONGODB_URL` / `MONGODB_POOL_SIZE`.
 
+### Security (lockfile)
+
+- **`ob.lock` records the executable bits of a package (`modes_sha256`).** The content hash
+  covered names and bytes but not permissions, so flipping `+x` on a cached script went
+  unnoticed (L-06). The new field is optional: existing locks keep working and are upgraded
+  by the next `ob sync`; from then on a changed bit is refused. Unix only.
+
 ### Changed
 
 - Internal reorganisation, no behaviour change: `router`, `stdlib`, `db`, `mongo` and

@@ -206,14 +206,18 @@ async fn sync_single_dependency(
         if valid_in_cache {
             let pkg_dir = cache.package_dir(&spec.owner, &spec.repo, &locked.sha256);
             let alias_clone = alias.clone();
-            let stats = tokio::task::spawn_blocking(move || {
-                materialize_package(&pkg_dir, &project_dir, &alias_clone)
+            let mut locked_checked = locked.clone();
+            let (stats, locked_checked) = tokio::task::spawn_blocking(move || -> Result<_> {
+                // L-06: refuse a cache whose executable bits differ from the lock.
+                locked_checked.verify_or_record_modes(pkg_cache::modes_digest(&pkg_dir)?)?;
+                let stats = materialize_package(&pkg_dir, &project_dir, &alias_clone)?;
+                Ok((stats, locked_checked))
             })
             .await
             .context("falha ao materializar pacote do cache")??;
 
             return Ok(SyncOutcome {
-                locked: locked.clone(),
+                locked: locked_checked,
                 from_cache: true,
                 downloaded_bytes: 0,
                 hardlinked_files: stats.hardlinked_files,
@@ -245,11 +249,23 @@ async fn sync_single_dependency(
     let sha_for_store = sha256.clone();
     let alias_for_mat = alias.clone();
 
-    let stats = tokio::task::spawn_blocking(move || -> Result<pkg_cache::MaterializeStats> {
+    let previous_modes = locked_entry.as_ref().and_then(|l| l.modes_sha256.clone());
+    let name_for_check = alias.clone();
+    let (stats, modes_sha256) = tokio::task::spawn_blocking(move || -> Result<_> {
         let cached_dir = cache.store_extracted(&owner, &repo, &extracted_dir, &sha_for_store)?;
         let _ = std::fs::remove_dir_all(&staging_root);
+        // L-06: executable bits must match what ob.lock recorded (recorded now if absent).
+        let mut probe = LockedPackage {
+            name: name_for_check,
+            source: String::new(),
+            requested: String::new(),
+            resolved_rev: None,
+            sha256: String::new(),
+            modes_sha256: previous_modes,
+        };
+        probe.verify_or_record_modes(pkg_cache::modes_digest(&cached_dir)?)?;
         let stats = materialize_package(&cached_dir, &project_dir, &alias_for_mat)?;
-        Ok(stats)
+        Ok((stats, probe.modes_sha256))
     })
     .await
     .context("falha ao armazenar e materializar pacote")??;
@@ -260,6 +276,7 @@ async fn sync_single_dependency(
         requested: spec.reference,
         resolved_rev,
         sha256,
+        modes_sha256,
     };
 
     Ok(SyncOutcome {

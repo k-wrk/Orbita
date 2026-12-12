@@ -312,6 +312,40 @@ pub fn prune_materialized(
     Ok(removed)
 }
 
+/// SHA-256 over `(relative path, executable bit)` of every regular file (L-06).
+///
+/// `hash_directory` covers names and contents but not permission bits, so flipping `+x` on a
+/// script in the cache would go unnoticed. Returns `None` where there is no executable bit.
+pub fn modes_digest(root: &Path) -> Result<Option<String>, CacheError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut entries = Vec::new();
+        collect_entries(root, root, &mut entries)?;
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut hasher = Sha256::new();
+        for (rel_path, full_path, kind) in entries {
+            if let EntryKind::File = kind {
+                let meta = fs::metadata(&full_path).map_err(|source| CacheError::Io {
+                    path: full_path.clone(),
+                    source,
+                })?;
+                let exec = meta.permissions().mode() & 0o111 != 0;
+                hasher.update(rel_path.as_bytes());
+                hasher.update(b"\0");
+                hasher.update(if exec { b"x" } else { b"-" });
+                hasher.update(b"\n");
+            }
+        }
+        Ok(Some(hex::encode(hasher.finalize())))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = root;
+        Ok(None)
+    }
+}
+
 /// Calcula um hash SHA-256 determinístico sobre todo o conteúdo extraído de um diretório.
 pub fn hash_directory(root: &Path) -> Result<String, CacheError> {
     let mut entries = Vec::new();
@@ -646,5 +680,25 @@ mod tests {
         assert!(!stored.exists(), "the mismatching entry was not evicted");
 
         let _ = fs::remove_dir_all(cache.pkg_root());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn modes_digest_detects_a_flipped_executable_bit() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ob-modes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("run.sh");
+        fs::write(&script, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o644)).unwrap();
+        let before = modes_digest(&dir).unwrap().unwrap();
+        let content_before = hash_directory(&dir).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        let after = modes_digest(&dir).unwrap().unwrap();
+        assert_ne!(before, after, "the +x flip went unnoticed");
+        // The content hash alone cannot see it: this is exactly L-06.
+        assert_eq!(content_before, hash_directory(&dir).unwrap());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
