@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`ctx:problem(status, detail?, opts?)`** sends the same problem document from your own routes,
+  with `code`, `type`, `title` and any other key as extension members. See
+  [Error Responses](docs/guides/error-responses.md) and the [Problem Types](docs/problems/index.md).
 - **`ob config show [--json]`** prints the resolved configuration (files merged, placeholders
   filled, environment overrides applied) with secrets and URL credentials masked.
 - **`ob test --database <url>` and `--reset`.** Run the suite against SQLite, PostgreSQL or MySQL
@@ -37,6 +40,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING: framework errors for API clients are RFC 7807 `application/problem+json`.** 404, 405,
+  500, CSRF and signed-URL failures (403), rate limiting (429) and oversize or slow request bodies
+  (413, 408) answer with `{type, title, status, detail, instance}` (plus `code` and extensions such
+  as `retry_after`) when the request is an API call: `Accept` includes `application/json`, or
+  `Accept` is missing or `*/*` and the path is under `/api/` or the body is JSON. Browsers
+  (`Accept: text/html`) keep the previous text and pages. What changes for clients: the 429 and 404
+  bodies were plain text, the signed-URL 403 was `{"error":"invalid_or_expired_signature"}` (now
+  `code`), and the development 500 JSON `{status, kind, error, file, line}` is now a problem
+  document with `detail` instead of `error` (`kind`, `file`, `line` are extension members).
+  In production a 500 has no `detail`.
 - **BREAKING: invalid configuration now stops the app.** `ob run`, `ob test`, `ob routes`,
   `ob db ...`, `ob console` and `ob cmd` refuse to start when a built-in section has an unknown
   key (`[mail] hots`), a value of the wrong type (`[server] port = "abc"`), or a config file is not

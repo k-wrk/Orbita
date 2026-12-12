@@ -515,3 +515,115 @@ async fn health_endpoints_answer_without_user_routes_and_report_failing_probes()
 
     crate::runtime::health::register("unit-router-probe", || Ok(()));
 }
+
+#[tokio::test]
+async fn framework_errors_are_problem_json_for_api_clients_and_unchanged_for_browsers() {
+    use crate::runtime::OrbRuntime;
+    use crate::runtime::Permissions;
+
+    let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
+    rt.eval_source(
+        r#"
+        local json = require("ob:json")
+        local router = require("ob:router")
+        local PROBLEM = "application/problem+json; charset=utf-8"
+        local BASE = "https://k-wrk.github.io/Orbita/problems/#"
+
+        local app = router.new()
+            :use(router.rate_limit({ max = 1, window = "1m" }))
+            :get("/api/boom", function(ctx) error("kaboom") end)
+            :get("/api/teapot", function(ctx)
+                return ctx:problem(418, "Short and stout", { code = "teapot", brew = "tea" })
+            end)
+            :get("/api/orders/:id", function(ctx)
+                return ctx:problem(404, "Order " .. ctx.params.id .. " not found",
+                    { type = "https://example.com/problems/order-missing", title = "Order missing" })
+            end)
+        local function get(path, headers, ip)
+            return app:handle({ method = "GET", path = path, query = {}, headers = headers or {},
+                remote_addr = ip or "10.0.0.1" })
+        end
+
+        -- 404: problem+json for /api and for an explicit JSON Accept; text for a page request.
+        local nf = get("/api/nothing", nil, "10.0.0.2")
+        assert(nf.status == 404 and nf.headers["Content-Type"] == PROBLEM, nf.headers["Content-Type"])
+        local p = json.decode(nf.body)
+        assert(p.type == BASE .. "not-found" and p.title == "Not Found" and p.status == 404)
+        assert(p.instance == "/api/nothing" and p.detail:find("/api/nothing"))
+        local acc = get("/anything", { accept = "application/json" }, "10.0.0.3")
+        assert(acc.headers["Content-Type"] == PROBLEM)
+        local page = get("/anything", { accept = "text/html" }, "10.0.0.4")
+        assert(page.headers["Content-Type"] == "text/plain; charset=utf-8" and page.body:find("404 Not Found"))
+        local api_html = get("/api/nothing", { accept = "text/html" }, "10.0.0.5")
+        assert(api_html.headers["Content-Type"] == "text/plain; charset=utf-8", "a browser stays on text")
+
+        -- 500 in development carries the cause as extensions; it is still a problem document.
+        local boom = get("/api/boom", nil, "10.0.0.6")
+        assert(boom.status == 500 and boom.headers["Content-Type"] == PROBLEM)
+        local b = json.decode(boom.body)
+        assert(b.type == BASE .. "internal-server-error" and b.title == "Internal Server Error")
+        assert(b.detail:find("kaboom") and b.kind ~= nil)
+
+        -- Rate limit: 429 with code, retry_after and the header.
+        assert(get("/api/orders/1", nil, "10.0.0.7").status == 404)
+        local limited = get("/api/orders/1", nil, "10.0.0.7")
+        assert(limited.status == 429 and limited.headers["Content-Type"] == PROBLEM)
+        local l = json.decode(limited.body)
+        assert(l.type == BASE .. "too-many-requests" and l.code == "rate_limited" and l.retry_after == 60)
+        assert(limited.headers["Retry-After"] == "60")
+        local limited_page = get("/page", { accept = "text/html" }, "10.0.0.7")
+        assert(limited_page.body == "429 Too Many Requests")
+
+        -- ctx:problem for application errors: custom code, extensions, type and title.
+        local t = json.decode(get("/api/teapot", nil, "10.0.0.8").body)
+        assert(t.status == 418 and t.code == "teapot" and t.brew == "tea" and t.title == "I'm a teapot")
+        local o = get("/api/orders/7", nil, "10.0.0.9")
+        local op = json.decode(o.body)
+        assert(o.status == 404 and op.type == "https://example.com/problems/order-missing")
+        assert(op.title == "Order missing" and op.detail == "Order 7 not found" and op.instance == "/api/orders/7")
+    "#,
+        "@problem_json",
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn csrf_and_signed_url_failures_are_problem_json_on_api_paths() {
+    use crate::runtime::OrbRuntime;
+    use crate::runtime::Permissions;
+
+    let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
+    rt.eval_source(
+        r#"
+        local json = require("ob:json")
+        local router = require("ob:router")
+        local PROBLEM = "application/problem+json; charset=utf-8"
+
+        local app = router.new()
+            :use(router.csrf())
+            :post("/api/mutate", function(ctx) return ctx:json({ ok = true }) end)
+            :post("/form", function(ctx) return ctx:text("ok") end)
+        local api = app:handle({ method = "POST", path = "/api/mutate", query = {}, body = "{}",
+            headers = { ["content-type"] = "application/json" } })
+        assert(api.status == 403 and api.headers["Content-Type"] == PROBLEM)
+        local p = json.decode(api.body)
+        assert(p.title == "Forbidden" and p.code == "csrf_token_invalid" and p.detail:find("CSRF"))
+        local form = app:handle({ method = "POST", path = "/form", query = {}, body = "",
+            headers = { accept = "text/html" } })
+        assert(form.status == 403 and form.headers["Content-Type"] == "text/plain; charset=utf-8")
+        assert(form.body:find("403 Forbidden: invalid CSRF token"))
+
+        local signed = router.new()
+            :use(router.require_signed("s3cret-s3cret-s3cret"))
+            :get("/download", function(ctx) return ctx:text("file") end)
+        local bad = signed:handle({ method = "GET", path = "/download", query = {}, headers = {} })
+        assert(bad.status == 403 and bad.headers["Content-Type"] == PROBLEM)
+        local s = json.decode(bad.body)
+        assert(s.code == "invalid_or_expired_signature" and s.title == "Forbidden")
+    "#,
+        "@problem_json_mw",
+    )
+    .await
+    .unwrap();
+}

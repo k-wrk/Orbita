@@ -106,6 +106,8 @@ nav = [
             { "Deploy on Fly.io & Railway" = "fullstack/deploy-cloud.md" },
             { "Deploy on Kubernetes" = "fullstack/deploy-kubernetes.md" },
             { "Production Ops & Backups" = "guides/production-operations.md" },
+            { "Error Responses (Problem Details)" = "guides/error-responses.md" },
+            { "Problem Types" = "problems/index.md" },
         ]},
     ]},
     { "Blog" = [

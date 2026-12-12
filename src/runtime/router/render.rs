@@ -147,12 +147,14 @@ impl OrbRouter {
                     props.set("ctx", ctx_tbl.clone())?;
                     page_fn.call::<Value>(props)?
                 } else {
-                    return build_text_response(
-                        lua,
-                        "Method Not Allowed",
-                        405,
-                        "text/plain; charset=utf-8",
-                    );
+                    return error_response(lua, ctx_tbl, 405, None, None, || {
+                        build_text_response(
+                            lua,
+                            "Method Not Allowed",
+                            405,
+                            "text/plain; charset=utf-8",
+                        )
+                    });
                 }
             }
             other => other,

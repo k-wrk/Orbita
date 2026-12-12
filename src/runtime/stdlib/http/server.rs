@@ -103,11 +103,21 @@ pub(super) async fn handle_hyper_request_inner(
     // O limite de bytes não impede um *trickle*: o cliente envia os headers
     // depressa e vai despejando o body aos poucos, retendo a conexão
     // indefinidamente. Um prazo de leitura fecha essa janela.
+    let api_client = {
+        let header = |name: &str| headers_tbl.raw_get::<Option<String>>(name).ok().flatten();
+        crate::runtime::problem::wants_problem(
+            &path,
+            header("accept").as_deref(),
+            header("content-type").as_deref(),
+        )
+    };
     let limited_body = Limited::new(req.into_body(), max_body_size);
     let body_bytes = match tokio::time::timeout(BODY_READ_TIMEOUT, limited_body.collect()).await {
         Ok(Ok(collected)) => collected.to_bytes(),
-        Ok(Err(_)) => return plain_error_response(413, "Payload Too Large"),
-        Err(_) => return plain_error_response(408, "Request Timeout"),
+        Ok(Err(_)) => {
+            return request_error_response(413, "Payload Too Large", api_client, &path);
+        }
+        Err(_) => return request_error_response(408, "Request Timeout", api_client, &path),
     };
     let body_lua = if body_bytes.is_empty() {
         match lua.create_string("") {
@@ -229,6 +239,28 @@ pub(super) fn plain_error_response(status: u16, msg: &str) -> Response<Full<Byte
         .status(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR))
         .header(hyper::header::CONTENT_TYPE, "text/plain; charset=utf-8")
         .body(Full::new(Bytes::from(msg.to_string())))
+        .unwrap()
+}
+
+/// An error found while reading the request, before any route runs: a problem+json document for
+/// API clients, plain text otherwise.
+fn request_error_response(
+    status: u16,
+    text: &str,
+    api_client: bool,
+    path: &str,
+) -> Response<Full<Bytes>> {
+    if !api_client {
+        return plain_error_response(status, text);
+    }
+    let doc = crate::runtime::problem::body(status, None, Some(path), None, serde_json::Map::new());
+    Response::builder()
+        .status(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR))
+        .header(
+            hyper::header::CONTENT_TYPE,
+            crate::runtime::problem::CONTENT_TYPE,
+        )
+        .body(Full::new(Bytes::from(doc.to_string())))
         .unwrap()
 }
 
@@ -629,6 +661,26 @@ mod tests {
             headers
                 .iter()
                 .any(|(k, v)| k.eq_ignore_ascii_case("x-a") && v == "1")
+        );
+    }
+}
+
+#[cfg(test)]
+mod request_error_tests {
+    use super::*;
+
+    #[test]
+    fn request_errors_are_problem_json_for_api_clients_and_plain_text_otherwise() {
+        let api = request_error_response(413, "Payload Too Large", true, "/api/upload");
+        assert_eq!(api.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            api.headers().get(hyper::header::CONTENT_TYPE).unwrap(),
+            "application/problem+json; charset=utf-8"
+        );
+        let plain = request_error_response(408, "Request Timeout", false, "/page");
+        assert_eq!(
+            plain.headers().get(hyper::header::CONTENT_TYPE).unwrap(),
+            "text/plain; charset=utf-8"
         );
     }
 }

@@ -54,7 +54,12 @@ impl OrbRouter {
         let msg = custom_msg
             .map(|s| s.to_string())
             .unwrap_or_else(|| format!("404 Not Found: {path}"));
-        build_text_response(lua, &msg, 404, "text/plain; charset=utf-8")
+        let detail = custom_msg
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("No route matches {path}"));
+        error_response(lua, ctx_tbl, 404, Some(&detail), None, || {
+            build_text_response(lua, &msg, 404, "text/plain; charset=utf-8")
+        })
     }
 
     pub(super) fn render_error(
@@ -131,12 +136,15 @@ impl OrbRouter {
         }
 
         if is_prod {
-            return build_text_response(
-                lua,
-                "Internal Server Error",
-                500,
-                "text/plain; charset=utf-8",
-            );
+            // The cause stays in the server log; a client only learns it was a server error.
+            return error_response(lua, ctx_tbl, 500, None, None, || {
+                build_text_response(
+                    lua,
+                    "Internal Server Error",
+                    500,
+                    "text/plain; charset=utf-8",
+                )
+            });
         }
 
         // Dev mode: return JSON for explicit JSON API callers, or Laravel Ignition-style HTML page
@@ -147,21 +155,14 @@ impl OrbRouter {
             .map(|a| a.contains("application/json") && !a.contains("text/html"))
             .unwrap_or(false);
 
-        if wants_json {
+        if wants_json || ctx_wants_problem(ctx_tbl) {
+            // Development only: the cause and its location, as extension members.
             let parsed = crate::error_fmt::parse_error(err_msg);
-            let payload = serde_json::json!({
-                "status": 500,
-                "kind": parsed.kind,
-                "error": parsed.message,
-                "file": parsed.primary_file,
-                "line": parsed.primary_line,
-            });
-            return build_text_response(
-                lua,
-                &payload.to_string(),
-                500,
-                "application/json; charset=utf-8",
-            );
+            let mut extras = serde_json::Map::new();
+            extras.insert("kind".into(), serde_json::json!(parsed.kind));
+            extras.insert("file".into(), serde_json::json!(parsed.primary_file));
+            extras.insert("line".into(), serde_json::json!(parsed.primary_line));
+            return build_problem_response(lua, ctx_tbl, 500, Some(&parsed.message), None, extras);
         }
 
         let mut params_vec = Vec::new();

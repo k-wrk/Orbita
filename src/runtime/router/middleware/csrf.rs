@@ -96,13 +96,23 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                             token.as_bytes(),
                         );
                         if !matches_token {
-                            return build_text_response(
-                                lua,
-                                "403 Forbidden: invalid CSRF token. Send it in the \
+                            const HELP: &str = "invalid CSRF token. Send it in the \
                                  'X-CSRF-Token' header or in the '_csrf' field of the form, \
-                                 or exempt the route with router.csrf({ exempt = { ... } }).",
+                                 or exempt the route with router.csrf({ exempt = { ... } }).";
+                            return error_response(
+                                lua,
+                                &ctx,
                                 403,
-                                "text/plain; charset=utf-8",
+                                Some(HELP),
+                                Some("csrf_token_invalid"),
+                                || {
+                                    build_text_response(
+                                        lua,
+                                        &format!("403 Forbidden: {HELP}"),
+                                        403,
+                                        "text/plain; charset=utf-8",
+                                    )
+                                },
                             );
                         }
                     }

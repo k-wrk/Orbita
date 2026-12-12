@@ -273,6 +273,50 @@ fn add_response_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
             build_json_response(lua, val, status.unwrap_or(200))
         })?,
     )?;
+    // ctx:problem(status, detail?, { code = "...", type = "...", title = "...", ...extensions })
+    // answers with an RFC 7807 problem+json document, the same shape the framework uses.
+    methods.raw_set(
+        "problem",
+        lua.create_function(
+            |lua, (this, status, detail, opts): (Table, u16, Option<String>, Option<Table>)| {
+                let mut extras: serde_json::Map<String, serde_json::Value> = match opts {
+                    Some(t) => match lua.from_value(Value::Table(t))? {
+                        serde_json::Value::Object(m) => m,
+                        _ => serde_json::Map::new(),
+                    },
+                    None => serde_json::Map::new(),
+                };
+                let code = match extras.remove("code") {
+                    Some(serde_json::Value::String(s)) => Some(s),
+                    _ => None,
+                };
+                let type_override = extras.remove("type");
+                let title_override = extras.remove("title");
+                let path = this.get::<String>("path").unwrap_or_default();
+                let mut doc = crate::runtime::problem::body(
+                    status,
+                    detail.as_deref(),
+                    Some(&path),
+                    code.as_deref(),
+                    extras,
+                );
+                if let serde_json::Value::Object(m) = &mut doc {
+                    if let Some(t @ serde_json::Value::String(_)) = type_override {
+                        m.insert("type".into(), t);
+                    }
+                    if let Some(t @ serde_json::Value::String(_)) = title_override {
+                        m.insert("title".into(), t);
+                    }
+                }
+                build_text_response(
+                    lua,
+                    &doc.to_string(),
+                    status,
+                    crate::runtime::problem::CONTENT_TYPE,
+                )
+            },
+        )?,
+    )?;
     methods.raw_set(
         "json_raw",
         lua.create_function(

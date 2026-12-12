@@ -96,12 +96,25 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
 
                 if hits.len() >= max_req {
                     drop(map);
-                    let resp = build_text_response(
-                        lua,
-                        "429 Too Many Requests",
-                        429,
-                        "text/plain; charset=utf-8",
-                    )?;
+                    let resp = if crate::runtime::router::ctx_wants_problem(&ctx) {
+                        let mut extras = serde_json::Map::new();
+                        extras.insert("retry_after".into(), serde_json::json!(window_secs));
+                        crate::runtime::router::build_problem_response(
+                            lua,
+                            &ctx,
+                            429,
+                            Some("Rate limit exceeded; retry after the Retry-After interval."),
+                            Some("rate_limited"),
+                            extras,
+                        )?
+                    } else {
+                        build_text_response(
+                            lua,
+                            "429 Too Many Requests",
+                            429,
+                            "text/plain; charset=utf-8",
+                        )?
+                    };
                     if let Value::Table(ref tbl) = resp {
                         let hdrs = ensure_response_headers(lua, tbl)?;
                         hdrs.set("Retry-After", window_secs.to_string())?;

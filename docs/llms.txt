@@ -45,6 +45,8 @@
 - [AI Agents (llms.txt, ob docs, AGENTS.md)](https://k-wrk.github.io/Orbita/tooling/agents/)
 - [Module Resolution & @src/ Path Aliases](https://k-wrk.github.io/Orbita/runtime/modules/)
 - [REPL, Console (tinker), Watch & Tailwind](https://k-wrk.github.io/Orbita/runtime/dx/)
+- [Error Responses: Problem Details (RFC 7807) and ctx:problem](https://k-wrk.github.io/Orbita/guides/error-responses/)
+- [Problem Types](https://k-wrk.github.io/Orbita/problems/)
 - [Test Runner (ob test)](https://k-wrk.github.io/Orbita/tooling/testing/)
 - [Doctor & Routes (ob doctor, ob routes)](https://k-wrk.github.io/Orbita/tooling/doctor-and-routes/)
 - [Project Kit & Agent Skills (justfile, docker-compose, .agents/skills)](https://k-wrk.github.io/Orbita/tooling/project-kit/)

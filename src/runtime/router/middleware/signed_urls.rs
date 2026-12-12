@@ -63,9 +63,15 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                     format!("{p}?{qs}")
                 };
                 if !crate::runtime::context::verify_signed_url(&full_url, &secret) {
-                    let body = lua.create_table()?;
-                    body.set("error", "invalid_or_expired_signature")?;
-                    return build_json_response(lua, Value::Table(body), 403);
+                    // Signed URLs are fetched by browsers and API clients alike: always problem+json.
+                    return build_problem_response(
+                        lua,
+                        &ctx,
+                        403,
+                        Some("The signature is missing, invalid or expired."),
+                        Some("invalid_or_expired_signature"),
+                        serde_json::Map::new(),
+                    );
                 }
                 next.call::<Value>(())
             })
