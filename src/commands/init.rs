@@ -1,0 +1,81 @@
+use std::path::Path;
+
+use anyhow::Result;
+
+use crate::manifest::init_project;
+use crate::{docs_cli, generator};
+
+pub fn init(
+    cwd: &Path,
+    name: Option<String>,
+    web: bool,
+    api: bool,
+    cli: bool,
+    agent_init: bool,
+) -> Result<()> {
+    if agent_init && !web && !api && !cli && name.is_none() {
+        let path = docs_cli::generate_agents_md(cwd)?;
+        let rel = path.strip_prefix(cwd).unwrap_or(&path);
+        println!("Generated AI agent guide:\n  + {}", rel.display());
+    } else {
+        if web {
+            let files = generator::init_web_project(cwd, name)?;
+            println!("Initialized Orbita web project ({} file(s)):", files.len());
+            for f in files {
+                let rel = f.strip_prefix(cwd).unwrap_or(&f);
+                println!("  + {}", rel.display());
+            }
+            println!("\nRun `ob run dev` to start the server with live reload.");
+        } else if api {
+            let files = generator::init_api_project(cwd, name)?;
+            println!("Initialized Orbita API project ({} file(s)):", files.len());
+            for f in files {
+                let rel = f.strip_prefix(cwd).unwrap_or(&f);
+                println!("  + {}", rel.display());
+            }
+            println!(
+                "\nRun `ob run dev` to start the JSON API server (or `ob test` to run tests)."
+            );
+        } else if cli {
+            let files = generator::init_cli_project(cwd, name)?;
+            println!("Initialized Orbita CLI project ({} file(s)):", files.len());
+            for f in files {
+                let rel = f.strip_prefix(cwd).unwrap_or(&f);
+                println!("  + {}", rel.display());
+            }
+            println!(
+                "\nRun `ob run src/main.tyl -- greet --name Orbita` or `ob run build` for a single binary."
+            );
+        } else {
+            cmd_init(cwd, name)?;
+        }
+        if agent_init {
+            let path = docs_cli::generate_agents_md(cwd)?;
+            let rel = path.strip_prefix(cwd).unwrap_or(&path);
+            println!("  + {} (AI agent guide)", rel.display());
+        }
+    }
+    Ok(())
+}
+
+fn cmd_init(project_dir: &Path, name: Option<String>) -> Result<()> {
+    let (manifest_path, gitignore_updated) = init_project(project_dir, name)?;
+    println!("Created manifest at {}", manifest_path.display());
+    if gitignore_updated {
+        println!("Added '.ob/' entry to .gitignore");
+    }
+
+    let entry_path = project_dir.join("src").join("main.tyl");
+    if !entry_path.exists() {
+        if let Some(parent) = entry_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(
+            &entry_path,
+            "-- Orbita Project (TypeLua)\nlocal function greet(name: string): string\n    return \"Hello from Orbita, \" .. name .. \"!\"\nend\n\nprint(greet(\"world\"))\n",
+        )?;
+        println!("Created entry file at {}", entry_path.display());
+    }
+
+    Ok(())
+}

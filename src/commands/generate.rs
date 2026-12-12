@@ -1,0 +1,57 @@
+use std::path::Path;
+
+use anyhow::Result;
+
+use crate::cli::*;
+use crate::{generator, migrations};
+
+pub fn generate(cwd: &Path, kind: GenerateKind) -> Result<()> {
+    match kind {
+        GenerateKind::App { name } => {
+            let files = generator::generate_app(cwd, &name)?;
+            println!("Generated app '{name}' ({} file(s)):", files.len());
+            for f in files {
+                let rel = f.strip_prefix(cwd).unwrap_or(&f);
+                println!("  + {}", rel.display());
+            }
+            println!(
+                "\nMount it in src/server.tyl:\n  :mount(\"/{name}\", \"src/apps/{name}/routes\")"
+            );
+        }
+        GenerateKind::Route { spec } => {
+            let files = generator::generate_route(cwd, &spec)?;
+            println!("Generated route '{spec}' ({} file(s)):", files.len());
+            for f in files {
+                let rel = f.strip_prefix(cwd).unwrap_or(&f);
+                println!("  + {}", rel.display());
+            }
+        }
+        GenerateKind::Component { spec } => {
+            let files = generator::generate_component(cwd, &spec)?;
+            println!("Generated component '{spec}' ({} file(s)):", files.len());
+            for f in files {
+                let rel = f.strip_prefix(cwd).unwrap_or(&f);
+                println!("  + {}", rel.display());
+            }
+        }
+        GenerateKind::Migration { name } => {
+            let path = migrations::generate_migration(cwd, &name)?;
+            let rel = path.strip_prefix(cwd).unwrap_or(&path);
+            println!("Generated migration:\n  + {}", rel.display());
+        }
+        GenerateKind::Auth => {
+            let files = generator::generate_auth(cwd)?;
+            println!("Generated Auth module ({} file(s)):", files.len());
+            for f in files {
+                let rel = f.strip_prefix(cwd).unwrap_or(&f);
+                println!("  + {}", rel.display());
+            }
+        }
+        GenerateKind::Command { name } => {
+            let path = generator::generate_command(cwd, &name)?;
+            let rel = path.strip_prefix(cwd).unwrap_or(&path);
+            println!("Generated custom command:\n  + {}", rel.display());
+        }
+    }
+    Ok(())
+}
