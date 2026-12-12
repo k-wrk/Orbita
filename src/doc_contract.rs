@@ -7,8 +7,21 @@ mod tests {
 
     /// (middleware, options documented in docs/fullstack/security.md)
     const DOCUMENTED: &[(&str, &[&str])] = &[
-        ("cors", &["origin", "origins", "methods", "headers", "credentials", "path_prefix"]),
-        ("rate_limit", &["max", "window", "window_secs", "path_prefix", "trust_proxy"]),
+        (
+            "cors",
+            &[
+                "origin",
+                "origins",
+                "methods",
+                "headers",
+                "credentials",
+                "path_prefix",
+            ],
+        ),
+        (
+            "rate_limit",
+            &["max", "window", "window_secs", "path_prefix", "trust_proxy"],
+        ),
         ("csrf", &["exempt"]),
         ("security_headers", &["csp", "hsts", "frame_options"]),
     ];
@@ -20,10 +33,15 @@ mod tests {
         let docs = std::fs::read_to_string(root.join("docs/fullstack/security.md")).unwrap();
         let mut missing = Vec::new();
         for (mw, opts) in DOCUMENTED {
-            assert!(docs.contains(&format!("router.{mw}")), "docs no longer mention router.{mw}");
+            assert!(
+                docs.contains(&format!("router.{mw}")),
+                "docs no longer mention router.{mw}"
+            );
             for o in *opts {
                 if !router.contains(&format!("\"{o}\"")) {
-                    missing.push(format!("router.{mw}: option `{o}` is documented but never read"));
+                    missing.push(format!(
+                        "router.{mw}: option `{o}` is documented but never read"
+                    ));
                 }
             }
         }

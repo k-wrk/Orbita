@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
-use mlua::{Function, Lua, LuaSerdeExt, ObjectLike, RegistryKey, Result as LuaResult, Table, Value};
+use mlua::{
+    Function, Lua, LuaSerdeExt, ObjectLike, RegistryKey, Result as LuaResult, Table, Value,
+};
 use tokio::sync::broadcast;
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -134,27 +136,29 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
     // broadcast.to(channel, event, data?) -> subscriber_count
     t.set(
         "to",
-        lua.create_function(|_, (channel, event, data): (String, String, Option<Value>)| {
-            let json_data = match data {
-                Some(v) if !matches!(v, Value::Nil) => {
-                    serde_json::to_value(&v).unwrap_or(serde_json::Value::Null)
-                }
-                _ => serde_json::Value::Null,
-            };
+        lua.create_function(
+            |_, (channel, event, data): (String, String, Option<Value>)| {
+                let json_data = match data {
+                    Some(v) if !matches!(v, Value::Nil) => {
+                        serde_json::to_value(&v).unwrap_or(serde_json::Value::Null)
+                    }
+                    _ => serde_json::Value::Null,
+                };
 
-            if let Ok(mut guard) = fake_broadcast_store().lock() {
-                if let Some(records) = guard.as_mut() {
-                    records.push(BroadcastRecord {
-                        channel,
-                        event,
-                        data: json_data,
-                    });
-                    return Ok(1usize);
+                if let Ok(mut guard) = fake_broadcast_store().lock() {
+                    if let Some(records) = guard.as_mut() {
+                        records.push(BroadcastRecord {
+                            channel,
+                            event,
+                            data: json_data,
+                        });
+                        return Ok(1usize);
+                    }
                 }
-            }
 
-            Ok(hub().publish(&channel, &event, json_data))
-        })?,
+                Ok(hub().publish(&channel, &event, json_data))
+            },
+        )?,
     )?;
 
     // broadcast.members(channel) -> list of presence members
@@ -217,18 +221,20 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
     // broadcast.subscribe_once(channel, timeout_ms?) -> envelope_table | nil (útil em testes e SSE)
     t.set(
         "subscribe_once",
-        lua.create_async_function(|lua, (channel, timeout_ms): (String, Option<u64>)| async move {
-            let mut rx = hub().subscribe(&channel);
-            let ms = timeout_ms.unwrap_or(1000);
-            match tokio::time::timeout(std::time::Duration::from_millis(ms), rx.recv()).await {
-                Ok(Ok(msg)) => {
-                    let parsed: serde_json::Value =
-                        serde_json::from_str(&msg).unwrap_or(serde_json::Value::Null);
-                    lua.to_value(&parsed)
+        lua.create_async_function(
+            |lua, (channel, timeout_ms): (String, Option<u64>)| async move {
+                let mut rx = hub().subscribe(&channel);
+                let ms = timeout_ms.unwrap_or(1000);
+                match tokio::time::timeout(std::time::Duration::from_millis(ms), rx.recv()).await {
+                    Ok(Ok(msg)) => {
+                        let parsed: serde_json::Value =
+                            serde_json::from_str(&msg).unwrap_or(serde_json::Value::Null);
+                        lua.to_value(&parsed)
+                    }
+                    _ => Ok(Value::Nil),
                 }
-                _ => Ok(Value::Nil),
-            }
-        })?,
+            },
+        )?,
     )?;
 
     // broadcast.ws_handler() -> async function(ws, req) para http.serve({ ws = broadcast.ws_handler() }, ...)
@@ -250,8 +256,10 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                         let recv_fn: Function = ws_ud.get("recv")?;
 
                         // Forwarders ativos para este socket: channel -> (JoinHandle, Option<member_id>)
-                        let mut subs: HashMap<String, (tokio::task::JoinHandle<()>, Option<String>)> =
-                            HashMap::new();
+                        let mut subs: HashMap<
+                            String,
+                            (tokio::task::JoinHandle<()>, Option<String>),
+                        > = HashMap::new();
 
                         loop {
                             let msg_val: Value = recv_fn.call_async(ws_ud.clone()).await?;
@@ -266,24 +274,32 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                             match action {
                                 "ping" => {
                                     let _ = send_fn
-                                        .call_async::<Value>((ws_ud.clone(), "{\"event\":\"pong\"}"))
+                                        .call_async::<Value>((
+                                            ws_ud.clone(),
+                                            "{\"event\":\"pong\"}",
+                                        ))
                                         .await;
                                 }
                                 "subscribe" => {
-                                    let Some(channel) = cmd.get("channel").and_then(|v| v.as_str()) else {
+                                    let Some(channel) = cmd.get("channel").and_then(|v| v.as_str())
+                                    else {
                                         continue;
                                     };
                                     let channel = channel.to_string();
                                     let mut authorized = !channel.starts_with("private:")
                                         && !channel.starts_with("presence:");
-                                    let mut presence_member: Option<(String, serde_json::Value)> = None;
+                                    let mut presence_member: Option<(String, serde_json::Value)> =
+                                        None;
 
                                     if !authorized {
                                         let guard = auths.read().unwrap();
                                         for (pat, key) in guard.iter() {
-                                            if let Some(capture) = match_channel_pattern(pat, &channel) {
+                                            if let Some(capture) =
+                                                match_channel_pattern(pat, &channel)
+                                            {
                                                 let func: Function = lua.registry_value(key)?;
-                                                let res: Value = func.call((req.clone(), capture))?;
+                                                let res: Value =
+                                                    func.call((req.clone(), capture))?;
                                                 match res {
                                                     Value::Boolean(false) | Value::Nil => {
                                                         authorized = false;
@@ -297,7 +313,11 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                                                             .unwrap_or(serde_json::Value::Null);
                                                         let mid = info
                                                             .get("id")
-                                                            .map(|v| v.to_string().trim_matches('"').to_string())
+                                                            .map(|v| {
+                                                                v.to_string()
+                                                                    .trim_matches('"')
+                                                                    .to_string()
+                                                            })
                                                             .unwrap_or_else(|| "anon".into());
                                                         presence_member = Some((mid, info));
                                                     }
@@ -314,7 +334,9 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                                             "message": "unauthorized",
                                         })
                                         .to_string();
-                                        let _ = send_fn.call_async::<Value>((ws_ud.clone(), err_msg)).await;
+                                        let _ = send_fn
+                                            .call_async::<Value>((ws_ud.clone(), err_msg))
+                                            .await;
                                         continue;
                                     }
 
@@ -362,7 +384,9 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                                     let _ = send_fn.call_async::<Value>((ws_ud.clone(), ack)).await;
                                 }
                                 "unsubscribe" => {
-                                    if let Some(channel) = cmd.get("channel").and_then(|v| v.as_str()) {
+                                    if let Some(channel) =
+                                        cmd.get("channel").and_then(|v| v.as_str())
+                                    {
                                         if let Some((handle, mid)) = subs.remove(channel) {
                                             handle.abort();
                                             if let Some(m) = mid {

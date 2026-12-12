@@ -327,7 +327,10 @@ pub fn resolve_asset_url(ctx: &RuntimeContext, input: &str) -> String {
         // 1. Embedded bundle
         if let Some(ref embedded) = ctx.embedded_files {
             let embed_key = format!("__embed__/{asset_rel}");
-            if let Some(bytes) = embedded.get(&embed_key).or_else(|| embedded.get(&asset_rel)) {
+            if let Some(bytes) = embedded
+                .get(&embed_key)
+                .or_else(|| embedded.get(&asset_rel))
+            {
                 let cache_key = format!("embed:{asset_rel}");
                 let (_, hash8) = cached_asset_etag(&cache_key, None, bytes);
                 return format!("{base_url}?v={hash8}");
@@ -659,9 +662,9 @@ fn cache_set_value(key: String, value: serde_json::Value, ttl: Option<f64>) -> L
                 && secs > 0.0
                 && secs.is_finite()
             {
-                let _: () = conn
-                    .set_ex(&key, raw, secs.ceil() as u64)
-                    .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache redis set_ex: {e}")))?;
+                let _: () = conn.set_ex(&key, raw, secs.ceil() as u64).map_err(|e| {
+                    mlua::Error::RuntimeError(format!("ob:cache redis set_ex: {e}"))
+                })?;
             } else {
                 let _: () = conn
                     .set(&key, raw)
@@ -846,17 +849,15 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
     // cache.set(key, value, ttl_seconds?) -> true
     t.set(
         "set",
-        lua.create_function(
-            |lua, (key, value, ttl): (String, Value, Option<f64>)| {
-                if matches!(value, Value::Nil) {
-                    cache_delete_key(&key)?;
-                    return Ok(true);
-                }
-                let json_val: serde_json::Value = lua.from_value(value)?;
-                cache_set_value(key, json_val, ttl)?;
-                Ok(true)
-            },
-        )?,
+        lua.create_function(|lua, (key, value, ttl): (String, Value, Option<f64>)| {
+            if matches!(value, Value::Nil) {
+                cache_delete_key(&key)?;
+                return Ok(true);
+            }
+            let json_val: serde_json::Value = lua.from_value(value)?;
+            cache_set_value(key, json_val, ttl)?;
+            Ok(true)
+        })?,
     )?;
 
     // cache.has(key) -> boolean
@@ -878,26 +879,25 @@ pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
     )?;
 
     // cache.clear() -> nil
-    t.set(
-        "clear",
-        lua.create_function(|_, ()| cache_clear_all())?,
-    )?;
+    t.set("clear", lua.create_function(|_, ()| cache_clear_all())?)?;
 
     // cache.remember(key, ttl_seconds, fn) -> value
     t.set(
         "remember",
-        lua.create_function(|lua, (key, ttl, compute): (String, Option<f64>, Function)| {
-            if let Some(v) = cache_get_value(&key)? {
-                return lua.to_value(&v);
-            }
+        lua.create_function(
+            |lua, (key, ttl, compute): (String, Option<f64>, Function)| {
+                if let Some(v) = cache_get_value(&key)? {
+                    return lua.to_value(&v);
+                }
 
-            let fresh: Value = compute.call(())?;
-            if !matches!(fresh, Value::Nil) {
-                let json_val: serde_json::Value = lua.from_value(fresh.clone())?;
-                cache_set_value(key, json_val, ttl)?;
-            }
-            Ok(fresh)
-        })?,
+                let fresh: Value = compute.call(())?;
+                if !matches!(fresh, Value::Nil) {
+                    let json_val: serde_json::Value = lua.from_value(fresh.clone())?;
+                    cache_set_value(key, json_val, ttl)?;
+                }
+                Ok(fresh)
+            },
+        )?,
     )?;
 
     // cache.configure({ max_entries = 10000 })
@@ -979,15 +979,27 @@ mod tests {
         let mut store = CacheStore::new();
         store.max_entries = 2;
 
-        store.set("user:1".into(), serde_json::json!({"name": "Ana"}), Some(60.0));
+        store.set(
+            "user:1".into(),
+            serde_json::json!({"name": "Ana"}),
+            Some(60.0),
+        );
         std::thread::sleep(Duration::from_millis(5));
-        store.set("user:2".into(), serde_json::json!({"name": "Bob"}), Some(60.0));
+        store.set(
+            "user:2".into(),
+            serde_json::json!({"name": "Bob"}),
+            Some(60.0),
+        );
         // Touch user:1 so user:2 becomes least recently used
         std::thread::sleep(Duration::from_millis(5));
         assert!(store.get("user:1").is_some());
 
         // Inserting user:3 should evict user:2 (LRU)
-        store.set("user:3".into(), serde_json::json!({"name": "Caio"}), Some(60.0));
+        store.set(
+            "user:3".into(),
+            serde_json::json!({"name": "Caio"}),
+            Some(60.0),
+        );
         assert!(store.has("user:1"));
         assert!(!store.has("user:2"));
         assert!(store.has("user:3"));

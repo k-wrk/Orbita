@@ -71,12 +71,7 @@ async fn execute_once(
     permissions: Permissions,
     script_args: Vec<String>,
 ) {
-    match OrbRuntime::new(
-        project_dir.to_path_buf(),
-        permissions,
-        None,
-        script_args,
-    ) {
+    match OrbRuntime::new(project_dir.to_path_buf(), permissions, None, script_args) {
         Ok(rt) => {
             if let Err(err) = rt.run_file(entry_file).await {
                 eprintln!("[watch] error: {err:#}");

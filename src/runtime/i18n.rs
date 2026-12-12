@@ -10,10 +10,7 @@ struct I18nState {
     catalogs: HashMap<String, serde_json::Value>,
 }
 
-fn load_locale_from_disk_or_embed(
-    ctx: &RuntimeContext,
-    locale: &str,
-) -> Option<serde_json::Value> {
+fn load_locale_from_disk_or_embed(ctx: &RuntimeContext, locale: &str) -> Option<serde_json::Value> {
     let candidates = [
         format!("locales/{locale}.toml"),
         format!("locales/{locale}.json"),
@@ -123,8 +120,8 @@ pub fn build_i18n_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
         "t",
         lua.create_function(
             move |_, (key, params, locale_opt): (String, Option<Table>, Option<String>)| {
-                let target_locale = locale_opt
-                    .unwrap_or_else(|| st_t.read().unwrap().default_locale.clone());
+                let target_locale =
+                    locale_opt.unwrap_or_else(|| st_t.read().unwrap().default_locale.clone());
 
                 let found = {
                     let guard = st_t.read().unwrap();

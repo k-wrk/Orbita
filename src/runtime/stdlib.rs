@@ -40,7 +40,11 @@ pub struct RuntimeContext {
 }
 
 /// Constrói um módulo nativo `ob:<nome>` sob demanda.
-pub fn load_builtin_module(lua: &Lua, name: &str, ctx: &RuntimeContext) -> LuaResult<Option<Table>> {
+pub fn load_builtin_module(
+    lua: &Lua,
+    name: &str,
+    ctx: &RuntimeContext,
+) -> LuaResult<Option<Table>> {
     let module = match name {
         "ob:fs" => build_fs_module(lua, ctx.clone())?,
         "ob:json" => build_json_module(lua)?,
@@ -304,7 +308,8 @@ fn shared_http_client() -> Result<&'static reqwest::Client, mlua::Error> {
             .build()
             .map_err(|e| format!("http.fetch: {e}"))
     });
-    res.as_ref().map_err(|e| mlua::Error::RuntimeError(e.clone()))
+    res.as_ref()
+        .map_err(|e| mlua::Error::RuntimeError(e.clone()))
 }
 
 /// Hostnames that always point at the machine itself or at cloud metadata.
@@ -522,7 +527,10 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                 }
                 // L-01: bounded read — a hostile server must not exhaust memory.
                 const FETCH_MAX_BODY: usize = 10 * 1024 * 1024;
-                if resp.content_length().is_some_and(|l| l as usize > FETCH_MAX_BODY) {
+                if resp
+                    .content_length()
+                    .is_some_and(|l| l as usize > FETCH_MAX_BODY)
+                {
                     return Err(mlua::Error::RuntimeError(format!(
                         "http.fetch('{url}'): response exceeds {FETCH_MAX_BODY} bytes"
                     )));
@@ -795,7 +803,10 @@ fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 
 async fn bind_reuseport_listener(bind_addr: &str) -> std::io::Result<TcpListener> {
     let sock_addr: std::net::SocketAddr = bind_addr.parse().map_err(|e| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("invalid addr: {e}"))
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("invalid addr: {e}"),
+        )
     })?;
     let domain = if sock_addr.is_ipv6() {
         socket2::Domain::IPV6
@@ -812,7 +823,8 @@ async fn bind_reuseport_listener(bind_addr: &str) -> std::io::Result<TcpListener
     TcpListener::from_std(socket.into())
 }
 
-type WsStream = hyper_tungstenite::WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::Upgraded>>;
+type WsStream =
+    hyper_tungstenite::WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::Upgraded>>;
 
 struct WsSocket {
     stream: Arc<tokio::sync::Mutex<WsStream>>,
@@ -913,7 +925,10 @@ async fn handle_hyper_request(
     )
     .await;
     http_metrics.in_flight.fetch_sub(1, Ordering::Relaxed);
-    http_metrics.record(resp.status().as_u16(), req_start.elapsed().as_micros() as u64);
+    http_metrics.record(
+        resp.status().as_u16(),
+        req_start.elapsed().as_micros() as u64,
+    );
     resp
 }
 
@@ -960,12 +975,7 @@ async fn handle_hyper_request_inner(
     // depressa e vai despejando o body aos poucos, retendo a conexão
     // indefinidamente. Um prazo de leitura fecha essa janela.
     let limited_body = Limited::new(req.into_body(), max_body_size);
-    let body_bytes = match tokio::time::timeout(
-        BODY_READ_TIMEOUT,
-        limited_body.collect(),
-    )
-    .await
-    {
+    let body_bytes = match tokio::time::timeout(BODY_READ_TIMEOUT, limited_body.collect()).await {
         Ok(Ok(collected)) => collected.to_bytes(),
         Ok(Err(_)) => return plain_error_response(413, "Payload Too Large"),
         Err(_) => return plain_error_response(408, "Request Timeout"),
@@ -1029,7 +1039,8 @@ async fn handle_hyper_request_inner(
         }
     };
 
-    let (status, content_type, extra_headers, mut resp_body) = match extract_http_response(res_val) {
+    let (status, content_type, extra_headers, mut resp_body) = match extract_http_response(res_val)
+    {
         Ok(tuple) => tuple,
         Err(e) => return plain_error_response(500, &format!("Response error: {e}")),
     };
@@ -1101,9 +1112,7 @@ fn prepend_doctype_if_html(html: String) -> String {
     }
 }
 
-fn extract_http_response(
-    val: Value,
-) -> LuaResult<(u16, String, Vec<(String, String)>, Vec<u8>)> {
+fn extract_http_response(val: Value) -> LuaResult<(u16, String, Vec<(String, String)>, Vec<u8>)> {
     match val {
         Value::String(s) => {
             let bytes = s.as_bytes().to_vec();
@@ -1172,7 +1181,12 @@ fn extract_http_response(
 
             Ok((status, content_type, extra, body))
         }
-        Value::Nil => Ok((204, "text/plain; charset=utf-8".to_string(), Vec::new(), Vec::new())),
+        Value::Nil => Ok((
+            204,
+            "text/plain; charset=utf-8".to_string(),
+            Vec::new(),
+            Vec::new(),
+        )),
         other => Ok((
             200,
             "text/plain; charset=utf-8".to_string(),
@@ -1195,7 +1209,11 @@ struct SqliteDb {
 fn query_uses_writer(sql: &str) -> bool {
     let trimmed = sql.trim_start();
     // Statements that depend on writer connection state or mutate DB
-    let upper: String = trimmed.chars().take(24).map(|c| c.to_ascii_uppercase()).collect();
+    let upper: String = trimmed
+        .chars()
+        .take(24)
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
     if upper.starts_with("PRAGMA")
         || upper.starts_with("INSERT")
         || upper.starts_with("UPDATE")
@@ -1289,27 +1307,30 @@ impl UserData for SqliteDb {
             Ok(changed)
         });
 
-        methods.add_method("query", |lua, this, (sql, params): (String, Option<Table>)| {
-            let sql_params = lua_table_to_sql_params(params)?;
+        methods.add_method(
+            "query",
+            |lua, this, (sql, params): (String, Option<Table>)| {
+                let sql_params = lua_table_to_sql_params(params)?;
 
-            if !this.readers.is_empty() && !query_uses_writer(&sql) {
-                let idx = this.reader_idx.fetch_add(1, Ordering::Relaxed) % this.readers.len();
-                let guard = this.readers[idx]
+                if !this.readers.is_empty() && !query_uses_writer(&sql) {
+                    let idx = this.reader_idx.fetch_add(1, Ordering::Relaxed) % this.readers.len();
+                    let guard = this.readers[idx].lock().map_err(|_| {
+                        mlua::Error::RuntimeError("sqlite reader lock poisoned".to_string())
+                    })?;
+                    return run_cached_query(lua, &guard, &sql, &sql_params);
+                }
+
+                let guard = this
+                    .conn
                     .lock()
-                    .map_err(|_| mlua::Error::RuntimeError("sqlite reader lock poisoned".to_string()))?;
-                return run_cached_query(lua, &guard, &sql, &sql_params);
-            }
+                    .map_err(|_| mlua::Error::RuntimeError("sqlite lock poisoned".to_string()))?;
+                let conn = guard.as_ref().ok_or_else(|| {
+                    mlua::Error::RuntimeError("conexão sqlite fechada".to_string())
+                })?;
 
-            let guard = this
-                .conn
-                .lock()
-                .map_err(|_| mlua::Error::RuntimeError("sqlite lock poisoned".to_string()))?;
-            let conn = guard
-                .as_ref()
-                .ok_or_else(|| mlua::Error::RuntimeError("conexão sqlite fechada".to_string()))?;
-
-            run_cached_query(lua, conn, &sql, &sql_params)
-        });
+                run_cached_query(lua, conn, &sql, &sql_params)
+            },
+        );
 
         methods.add_method("close", |_, this, ()| {
             let mut guard = this
@@ -1420,9 +1441,8 @@ fn build_embed_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
             }
             // Modo desenvolvimento: lê diretamente da pasta do projeto
             let full = project_dir.join(&norm);
-            std::fs::read_to_string(&full).map_err(|e| {
-                mlua::Error::RuntimeError(format!("embed.read('{rel_path}'): {e}"))
-            })
+            std::fs::read_to_string(&full)
+                .map_err(|e| mlua::Error::RuntimeError(format!("embed.read('{rel_path}'): {e}")))
         })?,
     )?;
 
@@ -1505,8 +1525,10 @@ pub fn build_html_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     t.set(
         "render_template",
         lua.create_function(move |lua, (raw_tpl, data): (String, Option<Table>)| {
-            let compiled =
-                crate::runtime::cache::get_or_compile_inline_template(&raw_tpl, "@inline_template")?;
+            let compiled = crate::runtime::cache::get_or_compile_inline_template(
+                &raw_tpl,
+                "@inline_template",
+            )?;
             render_compiled_template(lua, &compiled, data, "@inline_template", Some(&ctx_inline))
         })?,
     )?;
@@ -1536,8 +1558,9 @@ pub fn build_html_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                 props_tbl.set("data-orb-island", name)?;
                 if let Some(p) = props {
                     let json_val: serde_json::Value = lua.from_value(p)?;
-                    let encoded = serde_json::to_string(&json_val)
-                        .map_err(|e| mlua::Error::RuntimeError(format!("html.island props: {e}")))?;
+                    let encoded = serde_json::to_string(&json_val).map_err(|e| {
+                        mlua::Error::RuntimeError(format!("html.island props: {e}"))
+                    })?;
                     props_tbl.set("data-orb-props", encoded)?;
                 }
                 let children = lua.create_table()?;
@@ -1558,29 +1581,31 @@ pub fn build_html_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 }
 
 pub fn create_jsx_fn(lua: &Lua) -> LuaResult<Function> {
-    lua.create_function(|lua, (tag, props, children): (Value, Option<Table>, Option<Table>)| {
-        let props_tbl = match props {
-            Some(p) => p,
-            None => lua.create_table()?,
-        };
-        let children_tbl = match children {
-            Some(c) => c,
-            None => lua.create_table()?,
-        };
+    lua.create_function(
+        |lua, (tag, props, children): (Value, Option<Table>, Option<Table>)| {
+            let props_tbl = match props {
+                Some(p) => p,
+                None => lua.create_table()?,
+            };
+            let children_tbl = match children {
+                Some(c) => c,
+                None => lua.create_table()?,
+            };
 
-        // Se a tag for um componente (função Lua), invoca o componente com props + children
-        if let Value::Function(func) = tag {
-            props_tbl.set("children", children_tbl)?;
-            return func.call::<Value>(props_tbl);
-        }
+            // Se a tag for um componente (função Lua), invoca o componente com props + children
+            if let Value::Function(func) = tag {
+                props_tbl.set("children", children_tbl)?;
+                return func.call::<Value>(props_tbl);
+            }
 
-        let node = lua.create_table()?;
-        node.set("__orb_vnode", true)?;
-        node.set("tag", tag)?;
-        node.set("props", props_tbl)?;
-        node.set("children", children_tbl)?;
-        Ok(Value::Table(node))
-    })
+            let node = lua.create_table()?;
+            node.set("__orb_vnode", true)?;
+            node.set("tag", tag)?;
+            node.set("props", props_tbl)?;
+            node.set("children", children_tbl)?;
+            Ok(Value::Table(node))
+        },
+    )
 }
 
 pub fn render_vnode(val: &Value) -> LuaResult<String> {
@@ -1800,7 +1825,11 @@ fn get_or_init_template_helpers(lua: &Lua, ctx: Option<&RuntimeContext>) -> LuaR
         "__escape",
         lua.create_function(|lua, val: Value| match val {
             Value::Nil => Ok(Value::String(lua.create_string("")?)),
-            Value::Boolean(b) => Ok(Value::String(lua.create_string(if b { "true" } else { "false" })?)),
+            Value::Boolean(b) => Ok(Value::String(lua.create_string(if b {
+                "true"
+            } else {
+                "false"
+            })?)),
             Value::Integer(n) => Ok(Value::String(lua.create_string(n.to_string())?)),
             Value::Number(f) => Ok(Value::String(lua.create_string(f.to_string())?)),
             Value::String(s) => {
@@ -1815,7 +1844,9 @@ fn get_or_init_template_helpers(lua: &Lua, ctx: Option<&RuntimeContext>) -> LuaR
                     Ok(Value::String(lua.create_string(escape_html(text))?))
                 }
             }
-            other => Ok(Value::String(lua.create_string(escape_html(&format!("{other:?}")))?)),
+            other => Ok(Value::String(
+                lua.create_string(escape_html(&format!("{other:?}")))?,
+            )),
         })?,
     )?;
 
@@ -1827,7 +1858,10 @@ fn get_or_init_template_helpers(lua: &Lua, ctx: Option<&RuntimeContext>) -> LuaR
             Value::Integer(n) => Ok(format!(" {name}=\"{n}\"")),
             Value::Number(f) => Ok(format!(" {name}=\"{f}\"")),
             Value::String(s) => Ok(format!(" {name}=\"{}\"", escape_html(&s.to_str()?))),
-            other => Ok(format!(" {name}=\"{}\"", escape_html(&format!("{other:?}")))),
+            other => Ok(format!(
+                " {name}=\"{}\"",
+                escape_html(&format!("{other:?}"))
+            )),
         })?,
     )?;
 
@@ -1945,8 +1979,9 @@ fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
         "hash_password",
         lua.create_function(|_, password: String| {
             let salt_bytes = generate_random_bytes(16);
-            let salt = SaltString::encode_b64(&salt_bytes)
-                .map_err(|e| mlua::Error::RuntimeError(format!("crypto.hash_password salt: {e}")))?;
+            let salt = SaltString::encode_b64(&salt_bytes).map_err(|e| {
+                mlua::Error::RuntimeError(format!("crypto.hash_password salt: {e}"))
+            })?;
             let hash = Argon2::default()
                 .hash_password(password.as_bytes(), &salt)
                 .map_err(|e| mlua::Error::RuntimeError(format!("crypto.hash_password: {e}")))?;
@@ -2162,13 +2197,21 @@ fn build_process_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     .args(&arg_list)
                     .output()
                     .await
-                    .map_err(|e| mlua::Error::RuntimeError(format!("process.exec('{cmd}'): {e}")))?;
+                    .map_err(|e| {
+                        mlua::Error::RuntimeError(format!("process.exec('{cmd}'): {e}"))
+                    })?;
 
                 let res = lua.create_table()?;
                 res.set("code", output.status.code().unwrap_or(1))?;
                 res.set("ok", output.status.success())?;
-                res.set("stdout", String::from_utf8_lossy(&output.stdout).to_string())?;
-                res.set("stderr", String::from_utf8_lossy(&output.stderr).to_string())?;
+                res.set(
+                    "stdout",
+                    String::from_utf8_lossy(&output.stdout).to_string(),
+                )?;
+                res.set(
+                    "stderr",
+                    String::from_utf8_lossy(&output.stderr).to_string(),
+                )?;
                 Ok(res)
             }
         })?,
@@ -2371,7 +2414,10 @@ mod security_tests {
         // A relative or http(s) URL survives, with the dangerous characters
         // percent-encoded.
         assert_eq!(escape_url("/dashboard"), "/dashboard");
-        assert_eq!(escape_url("https://example.com/a b"), "https://example.com/a%20b");
+        assert_eq!(
+            escape_url("https://example.com/a b"),
+            "https://example.com/a%20b"
+        );
         assert_eq!(
             escape_url("https://example.com/?q=\"x\""),
             "https://example.com/?q=%22x%22"

@@ -82,13 +82,8 @@ impl PermissionFlags {
 
     pub fn to_permissions(&self) -> Permissions {
         let wrap = |opt: &Option<String>| -> Option<Option<String>> {
-            opt.as_ref().map(|s| {
-                if s.is_empty() {
-                    None
-                } else {
-                    Some(s.clone())
-                }
-            })
+            opt.as_ref()
+                .map(|s| if s.is_empty() { None } else { Some(s.clone()) })
         };
         Permissions::from_flags(
             self.allow_all,

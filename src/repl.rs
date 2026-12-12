@@ -36,7 +36,10 @@ pub async fn run_console(project_dir: &Path, permissions: Permissions) -> Result
 pub async fn run_repl(project_dir: &Path, permissions: Permissions) -> Result<()> {
     let rt = OrbRuntime::new(project_dir.to_path_buf(), permissions, None, Vec::new())?;
 
-    println!("Orbita v{} (Luau / TypeLua REPL)", env!("CARGO_PKG_VERSION"));
+    println!(
+        "Orbita v{} (Luau / TypeLua REPL)",
+        env!("CARGO_PKG_VERSION")
+    );
     println!("Type Lua/TypeLua code, `.help` for help, or `.exit` to quit.\n");
 
     run_interactive_loop(&rt, "ob> ").await
@@ -71,7 +74,9 @@ async fn run_interactive_loop(rt: &OrbRuntime, prompt: &str) -> Result<()> {
             println!("  .help   Show this help message");
             println!("  .exit   Exit the session");
             println!("Built-in modules via require(\"ob:<mod>\"):");
-            println!("  http, router, db, cache, auth, i18n, config, fs, json, crypto, embed, html, queue, cron");
+            println!(
+                "  http, router, db, cache, auth, i18n, config, fs, json, crypto, embed, html, queue, cron"
+            );
             continue;
         }
 

@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mlua::{Lua, Result as LuaResult, Table, Value};
@@ -148,7 +148,8 @@ impl HttpMetrics {
                 self.requests_5xx.fetch_add(1, Ordering::Relaxed);
             }
         }
-        self.duration_sum_us.fetch_add(duration_us, Ordering::Relaxed);
+        self.duration_sum_us
+            .fetch_add(duration_us, Ordering::Relaxed);
         let ms = duration_us as f64 / 1000.0;
         for (i, bound) in BUCKET_BOUNDS_MS.iter().enumerate() {
             if ms <= *bound {
@@ -179,9 +180,15 @@ pub fn render_prometheus_metrics() -> String {
     let mut out = String::with_capacity(1024);
     out.push_str("# HELP orbita_http_requests_total Total HTTP requests handled by Orbita\n");
     out.push_str("# TYPE orbita_http_requests_total counter\n");
-    out.push_str(&format!("orbita_http_requests_total{{class=\"2xx_3xx\"}} {r2xx}\n"));
-    out.push_str(&format!("orbita_http_requests_total{{class=\"4xx\"}} {r4xx}\n"));
-    out.push_str(&format!("orbita_http_requests_total{{class=\"5xx\"}} {r5xx}\n"));
+    out.push_str(&format!(
+        "orbita_http_requests_total{{class=\"2xx_3xx\"}} {r2xx}\n"
+    ));
+    out.push_str(&format!(
+        "orbita_http_requests_total{{class=\"4xx\"}} {r4xx}\n"
+    ));
+    out.push_str(&format!(
+        "orbita_http_requests_total{{class=\"5xx\"}} {r5xx}\n"
+    ));
 
     out.push_str("# HELP orbita_http_requests_in_flight Currently active HTTP requests\n");
     out.push_str("# TYPE orbita_http_requests_in_flight gauge\n");

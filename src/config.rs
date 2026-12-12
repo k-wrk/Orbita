@@ -336,18 +336,12 @@ pub fn lookup_env(key: &str, dotenv: &HashMap<String, String>) -> Option<String>
     {
         return Some(val);
     }
-    dotenv
-        .get(key)
-        .filter(|v| !v.trim().is_empty())
-        .cloned()
+    dotenv.get(key).filter(|v| !v.trim().is_empty()).cloned()
 }
 
 /// Interpolates Spring Boot-style `${ENV_VAR}` and `${ENV_VAR:default}` placeholders inside a string,
 /// checking OS environment variables first and `.env` second.
-pub fn interpolate_env_placeholders_with(
-    input: &str,
-    dotenv: &HashMap<String, String>,
-) -> String {
+pub fn interpolate_env_placeholders_with(input: &str, dotenv: &HashMap<String, String>) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     while let Some(start) = rest.find("${") {
@@ -417,7 +411,8 @@ fn merge_toml_values(base: &mut toml::Value, overlay: toml::Value) {
 }
 
 fn resolve_config_root(project_dir: &Path) -> PathBuf {
-    if project_dir.join("config.toml").is_file() || project_dir.join("config.local.toml").is_file() {
+    if project_dir.join("config.toml").is_file() || project_dir.join("config.local.toml").is_file()
+    {
         return project_dir.to_path_buf();
     }
     if let Ok(cwd) = std::env::current_dir()
@@ -510,7 +505,9 @@ impl AppConfig {
         let mut cfg = merged.try_into::<AppConfig>().unwrap_or_default();
 
         // 5. Explicit environment variable overrides (OS env -> .env)
-        if let Some(v) = lookup_env("APP_ENV", &dotenv).or_else(|| lookup_env("ORBITA_ENV", &dotenv)) {
+        if let Some(v) =
+            lookup_env("APP_ENV", &dotenv).or_else(|| lookup_env("ORBITA_ENV", &dotenv))
+        {
             cfg.app.env = v;
         }
         if let Some(v) = lookup_env("APP_SECRET", &dotenv) {
@@ -530,10 +527,14 @@ impl AppConfig {
         {
             cfg.server.port = port_num;
         }
-        if let Some(db) = lookup_env("ORBITA_DB", &dotenv).or_else(|| lookup_env("DATABASE_URL", &dotenv)) {
+        if let Some(db) =
+            lookup_env("ORBITA_DB", &dotenv).or_else(|| lookup_env("DATABASE_URL", &dotenv))
+        {
             cfg.database.path = db;
         }
-        if let Some(url) = lookup_env("MONGODB_URL", &dotenv).or_else(|| lookup_env("ORBITA_MONGO", &dotenv)) {
+        if let Some(url) =
+            lookup_env("MONGODB_URL", &dotenv).or_else(|| lookup_env("ORBITA_MONGO", &dotenv))
+        {
             cfg.mongo.url = url;
         }
         if let Some(size) = lookup_env("MONGODB_POOL_SIZE", &dotenv)
@@ -541,8 +542,8 @@ impl AppConfig {
         {
             cfg.mongo.pool_size = n.max(1);
         }
-        if let Some(driver) =
-            lookup_env("ORBITA_CACHE_DRIVER", &dotenv).or_else(|| lookup_env("CACHE_DRIVER", &dotenv))
+        if let Some(driver) = lookup_env("ORBITA_CACHE_DRIVER", &dotenv)
+            .or_else(|| lookup_env("CACHE_DRIVER", &dotenv))
         {
             cfg.cache.driver = driver;
         }
@@ -580,8 +581,7 @@ impl AppConfig {
     }
 
     pub fn is_prod(&self) -> bool {
-        self.app.env.eq_ignore_ascii_case("production")
-            || self.app.env.eq_ignore_ascii_case("prod")
+        self.app.env.eq_ignore_ascii_case("production") || self.app.env.eq_ignore_ascii_case("prod")
     }
 }
 

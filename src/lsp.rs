@@ -119,22 +119,52 @@ fn publish_diagnostics(writer: &mut impl Write, uri: &str, text: &str) -> Result
 
 fn orbita_completion_items() -> Vec<Value> {
     let stdlib = [
-        ("ob:http", "HTTP/1.1 & HTTP/2 server, fetch client & WebSockets"),
-        ("ob:router", "Fullstack router, middlewares, validation, SSR & SSE"),
-        ("ob:db", "Declarative SQLite schema DSL, ORM shortcuts & transactions"),
-        ("ob:mongo", "MongoDB document store: BSON filters & ActiveRecord-style ORM"),
-        ("ob:sqlite", "Low-level bundled SQLite with WAL pool & prepared cache"),
-        ("ob:cache", "Thread-safe in-memory KV cache with TTL & LRU eviction"),
+        (
+            "ob:http",
+            "HTTP/1.1 & HTTP/2 server, fetch client & WebSockets",
+        ),
+        (
+            "ob:router",
+            "Fullstack router, middlewares, validation, SSR & SSE",
+        ),
+        (
+            "ob:db",
+            "Declarative SQLite schema DSL, ORM shortcuts & transactions",
+        ),
+        (
+            "ob:mongo",
+            "MongoDB document store: BSON filters & ActiveRecord-style ORM",
+        ),
+        (
+            "ob:sqlite",
+            "Low-level bundled SQLite with WAL pool & prepared cache",
+        ),
+        (
+            "ob:cache",
+            "Thread-safe in-memory KV cache with TTL & LRU eviction",
+        ),
         ("ob:json", "Zero-DOM serde_json encode/decode"),
-        ("ob:crypto", "SHA-256, random_hex & Argon2id password hashing"),
-        ("ob:log", "Structured JSON logger & Prometheus /metrics exposition"),
+        (
+            "ob:crypto",
+            "SHA-256, random_hex & Argon2id password hashing",
+        ),
+        (
+            "ob:log",
+            "Structured JSON logger & Prometheus /metrics exposition",
+        ),
         ("ob:queue", "SQLite-backed persistent background job queue"),
         ("ob:cron", "Async interval scheduler & non-blocking sleep"),
         ("ob:fs", "Permission-gated filesystem API"),
         ("ob:env", "Permission-gated environment variables"),
         ("ob:path", "Cross-platform path utilities"),
-        ("ob:embed", "Read embedded assets compiled into single-file binary"),
-        ("ob:html", "SSR HTML rendering, templates & asset() cache-busting"),
+        (
+            "ob:embed",
+            "Read embedded assets compiled into single-file binary",
+        ),
+        (
+            "ob:html",
+            "SSR HTML rendering, templates & asset() cache-busting",
+        ),
         ("ob:config", "12-Factor config.toml + env loader"),
     ];
 

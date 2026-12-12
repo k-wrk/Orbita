@@ -65,7 +65,12 @@ async fn run() -> Result<ExitCode> {
     // executa diretamente o app embutido em memória!
     if let Some(bundle) = bundler::try_load_embedded_bundle()? {
         let script_args: Vec<String> = std::env::args().skip(1).collect();
-        let rt = OrbRuntime::new(cwd, bundle.meta.permissions, Some(bundle.files), script_args)?;
+        let rt = OrbRuntime::new(
+            cwd,
+            bundle.meta.permissions,
+            Some(bundle.files),
+            script_args,
+        )?;
         rt.run_embedded_entry(&bundle.meta.entry).await?;
         return Ok(ExitCode::SUCCESS);
     }
@@ -275,12 +280,9 @@ async fn run() -> Result<ExitCode> {
             rt.eval_source(&code, "=eval").await?;
         }
         Commands::Test { path, perms } => {
-            let passed = test_runner::run_tests(
-                &cwd,
-                path.as_deref(),
-                perms.resolve_with_manifest(&cwd),
-            )
-            .await?;
+            let passed =
+                test_runner::run_tests(&cwd, path.as_deref(), perms.resolve_with_manifest(&cwd))
+                    .await?;
             if !passed {
                 return Ok(ExitCode::from(1));
             }

@@ -8,10 +8,14 @@ pub enum PermissionError {
     #[error("permission denied: read access to '{target}'. Run again with `--allow-read` or `-A`")]
     ReadDenied { target: String },
 
-    #[error("permission denied: write access to '{target}'. Run again with `--allow-write` or `-A`")]
+    #[error(
+        "permission denied: write access to '{target}'. Run again with `--allow-write` or `-A`"
+    )]
     WriteDenied { target: String },
 
-    #[error("permission denied: network access to '{target}'. Run again with `--allow-net` or `-A`")]
+    #[error(
+        "permission denied: network access to '{target}'. Run again with `--allow-net` or `-A`"
+    )]
     NetDenied { target: String },
 
     #[error("permission denied: env access to '{target}'. Run again with `--allow-env` or `-A`")]
@@ -266,33 +270,55 @@ mod tests {
         };
 
         // A full URL, a bare host and a host:port are all valid entries.
-        assert!(mk(&["mongodb://127.0.0.1:27017"])
-            .check_net("mongodb://127.0.0.1:27017")
-            .is_ok());
-        assert!(mk(&["postgres://u:p@h:5432/db"])
-            .check_net("postgres://u:p@h:5432/db")
-            .is_ok());
-        assert!(mk(&["redis://127.0.0.1:6379"])
-            .check_net("redis://127.0.0.1:6379")
-            .is_ok());
-        assert!(mk(&["api.github.com"])
-            .check_net("https://api.github.com/repos")
-            .is_ok());
-        assert!(mk(&["127.0.0.1:8080"])
-            .check_net("http://127.0.0.1:8080/health")
-            .is_ok());
+        assert!(
+            mk(&["mongodb://127.0.0.1:27017"])
+                .check_net("mongodb://127.0.0.1:27017")
+                .is_ok()
+        );
+        assert!(
+            mk(&["postgres://u:p@h:5432/db"])
+                .check_net("postgres://u:p@h:5432/db")
+                .is_ok()
+        );
+        assert!(
+            mk(&["redis://127.0.0.1:6379"])
+                .check_net("redis://127.0.0.1:6379")
+                .is_ok()
+        );
+        assert!(
+            mk(&["api.github.com"])
+                .check_net("https://api.github.com/repos")
+                .is_ok()
+        );
+        assert!(
+            mk(&["127.0.0.1:8080"])
+                .check_net("http://127.0.0.1:8080/health")
+                .is_ok()
+        );
 
         // A different host is still refused.
-        assert!(mk(&["api.github.com"]).check_net("https://evil.com").is_err());
-        assert!(mk(&["127.0.0.1"])
-            .check_net("mongodb://evil.example.com:27017/db")
-            .is_err());
-        assert!(mk(&["db.internal"])
-            .check_net("postgres://u:p@other.internal:5432/db")
-            .is_err());
+        assert!(
+            mk(&["api.github.com"])
+                .check_net("https://evil.com")
+                .is_err()
+        );
+        assert!(
+            mk(&["127.0.0.1"])
+                .check_net("mongodb://evil.example.com:27017/db")
+                .is_err()
+        );
+        assert!(
+            mk(&["db.internal"])
+                .check_net("postgres://u:p@other.internal:5432/db")
+                .is_err()
+        );
 
         // The bare scheme prefix must never grant a host.
-        assert!(mk(&["mongodb:"]).check_net("mongodb://evil.example.com:27017/db").is_err());
+        assert!(
+            mk(&["mongodb:"])
+                .check_net("mongodb://evil.example.com:27017/db")
+                .is_err()
+        );
     }
 
     #[test]
@@ -312,4 +338,3 @@ mod tests {
         assert!(p.check_env("SECRET").is_err());
     }
 }
-

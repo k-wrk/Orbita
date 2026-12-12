@@ -296,16 +296,13 @@ pub fn format_terminal_error(
     // Source snippet block (if we have a file + line)
     if let (Some(file), Some(line_no)) = (&parsed.primary_file, parsed.primary_line) {
         let source = read_source_lines(file, project_dir, embedded);
-        let display_file = source
-            .as_ref()
-            .map(|(d, _)| d.as_str())
-            .unwrap_or_else(|| {
-                Path::new(file)
-                    .strip_prefix(project_dir)
-                    .ok()
-                    .and_then(|p| p.to_str())
-                    .unwrap_or(file.as_str())
-            });
+        let display_file = source.as_ref().map(|(d, _)| d.as_str()).unwrap_or_else(|| {
+            Path::new(file)
+                .strip_prefix(project_dir)
+                .ok()
+                .and_then(|p| p.to_str())
+                .unwrap_or(file.as_str())
+        });
 
         let gutter_w = (line_no + 3).to_string().len().max(2);
         let pad = " ".repeat(gutter_w);
@@ -421,7 +418,12 @@ pub fn render_dev_error_html(
                 .and_then(|p| p.to_str())
                 .unwrap_or(f)
                 .to_string();
-            frames_to_show.push((display_file, parsed.primary_line, "in chunk".to_string(), true));
+            frames_to_show.push((
+                display_file,
+                parsed.primary_line,
+                "in chunk".to_string(),
+                true,
+            ));
         }
     }
 
@@ -435,11 +437,13 @@ pub fn render_dev_error_html(
     let mut snippets_html = String::new();
 
     for (idx, (display_file, line_opt, func, is_app)) in frames_to_show.iter().enumerate() {
-        let active_cls = if idx == first_active_idx { " active" } else { "" };
+        let active_cls = if idx == first_active_idx {
+            " active"
+        } else {
+            ""
+        };
         let kind_cls = if *is_app { "app-frame" } else { "vendor-frame" };
-        let line_badge = line_opt
-            .map(|l| format!(":{l}"))
-            .unwrap_or_default();
+        let line_badge = line_opt.map(|l| format!(":{l}")).unwrap_or_default();
         let tag_label = if *is_app { "APP" } else { "RUNTIME" };
 
         frames_html.push_str(&format!(
@@ -502,12 +506,19 @@ pub fn render_dev_error_html(
     // Request params rows
     let mut params_rows = String::new();
     if req.params.is_empty() {
-        params_rows.push_str(r#"<tr><td class="k">Route Params</td><td class="v muted">(none)</td></tr>"#);
+        params_rows
+            .push_str(r#"<tr><td class="k">Route Params</td><td class="v muted">(none)</td></tr>"#);
     } else {
         let joined: Vec<String> = req
             .params
             .iter()
-            .map(|(k, v)| format!("<code>{}</code> = <code>{}</code>", escape_html(k), escape_html(v)))
+            .map(|(k, v)| {
+                format!(
+                    "<code>{}</code> = <code>{}</code>",
+                    escape_html(k),
+                    escape_html(v)
+                )
+            })
             .collect();
         params_rows.push_str(&format!(
             r#"<tr><td class="k">Route Params</td><td class="v">{}</td></tr>"#,
@@ -1019,8 +1030,11 @@ mod tests {
         let dir = std::env::temp_dir().join("orbita_err_html_test");
         let _ = std::fs::create_dir_all(&dir);
         let file = dir.join("route.tyl");
-        std::fs::write(&file, "return {\n  load = function(ctx)\n    error('boom')\n  end\n}\n")
-            .unwrap();
+        std::fs::write(
+            &file,
+            "return {\n  load = function(ctx)\n    error('boom')\n  end\n}\n",
+        )
+        .unwrap();
 
         let raw = format!(
             "runtime error: boom\nstack traceback:\n\t{}:3: in function 'load'",

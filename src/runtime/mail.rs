@@ -144,10 +144,12 @@ fn render_email_template(
         .check_read(&p)
         .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
 
-    let source = std::fs::read_to_string(&p)
-        .map_err(|e| mlua::Error::RuntimeError(format!("ob:mail template '{template_path}': {e}")))?;
-    let compiled = compile_template(&source)
-        .map_err(|e| mlua::Error::RuntimeError(format!("ob:mail compile '{template_path}': {e}")))?;
+    let source = std::fs::read_to_string(&p).map_err(|e| {
+        mlua::Error::RuntimeError(format!("ob:mail template '{template_path}': {e}"))
+    })?;
+    let compiled = compile_template(&source).map_err(|e| {
+        mlua::Error::RuntimeError(format!("ob:mail compile '{template_path}': {e}"))
+    })?;
 
     let env = lua.create_table()?;
     // Inherit globals via metatable
@@ -215,7 +217,11 @@ fn parse_recipients(val: Value) -> LuaResult<Vec<String>> {
     }
 }
 
-async fn send_via_smtp(cfg: &MailConfig, email: &SentEmail, reply_to: Option<&str>) -> Result<(), String> {
+async fn send_via_smtp(
+    cfg: &MailConfig,
+    email: &SentEmail,
+    reply_to: Option<&str>,
+) -> Result<(), String> {
     let from_mb: Mailbox = email
         .from
         .parse()
@@ -239,8 +245,16 @@ async fn send_via_smtp(cfg: &MailConfig, email: &SentEmail, reply_to: Option<&st
         (Some(html), Some(text)) => builder
             .multipart(
                 MultiPart::alternative()
-                    .singlepart(SinglePart::builder().header(ContentType::TEXT_PLAIN).body(text.clone()))
-                    .singlepart(SinglePart::builder().header(ContentType::TEXT_HTML).body(html.clone())),
+                    .singlepart(
+                        SinglePart::builder()
+                            .header(ContentType::TEXT_PLAIN)
+                            .body(text.clone()),
+                    )
+                    .singlepart(
+                        SinglePart::builder()
+                            .header(ContentType::TEXT_HTML)
+                            .body(html.clone()),
+                    ),
             )
             .map_err(|e| format!("build email: {e}"))?,
         (Some(html), None) => builder
@@ -258,7 +272,9 @@ async fn send_via_smtp(cfg: &MailConfig, email: &SentEmail, reply_to: Option<&st
     };
 
     let mut transport_builder = match cfg.encryption.to_ascii_lowercase().as_str() {
-        "none" | "plain" => AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&cfg.host).port(cfg.port),
+        "none" | "plain" => {
+            AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&cfg.host).port(cfg.port)
+        }
         "tls" | "smtps" => AsyncSmtpTransport::<Tokio1Executor>::relay(&cfg.host)
             .map_err(|e| format!("smtp relay '{}': {e}", cfg.host))?
             .port(cfg.port),
@@ -294,7 +310,10 @@ async fn send_via_resend(
     let mut payload = serde_json::Map::new();
     payload.insert("from".into(), serde_json::Value::String(email.from.clone()));
     payload.insert("to".into(), serde_json::to_value(&email.to).unwrap());
-    payload.insert("subject".into(), serde_json::Value::String(email.subject.clone()));
+    payload.insert(
+        "subject".into(),
+        serde_json::Value::String(email.subject.clone()),
+    );
     if let Some(ref html) = email.html {
         payload.insert("html".into(), serde_json::Value::String(html.clone()));
     }
@@ -392,9 +411,9 @@ pub fn build_mail_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                         .get::<String>("from")
                         .unwrap_or_else(|_| conf.from.clone());
                     let reply_to = msg.get::<String>("reply_to").ok();
-                    let subject = msg
-                        .get::<String>("subject")
-                        .map_err(|_| mlua::Error::RuntimeError("ob:mail: missing 'subject'".into()))?;
+                    let subject = msg.get::<String>("subject").map_err(|_| {
+                        mlua::Error::RuntimeError("ob:mail: missing 'subject'".into())
+                    })?;
 
                     let html = if let Ok(tpl) = msg.get::<String>("template") {
                         let data = msg.get::<Table>("data").ok();

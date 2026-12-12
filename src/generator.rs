@@ -16,7 +16,11 @@ pub fn init_web_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 
     let mut created = Vec::new();
 
-    write_if_missing(&project_dir.join("DEPLOY.md"), DEPLOY_CHECKLIST, &mut created)?;
+    write_if_missing(
+        &project_dir.join("DEPLOY.md"),
+        DEPLOY_CHECKLIST,
+        &mut created,
+    )?;
 
     write_if_missing(
         &project_dir.join(".gitignore"),
@@ -434,7 +438,9 @@ end)
 pub fn generate_route(project_dir: &Path, spec: &str) -> Result<Vec<PathBuf>> {
     let norm = spec.trim().trim_matches('/').replace('\\', "/");
     let Some((app_name, route_rel)) = norm.split_once('/') else {
-        bail!("formato inválido '{spec}': use '<app>/<rota>' (ex: 'tasks/archive' ou 'tasks/[id]')");
+        bail!(
+            "formato inválido '{spec}': use '<app>/<rota>' (ex: 'tasks/archive' ou 'tasks/[id]')"
+        );
     };
     let app = sanitize_ident(app_name)?;
     let route_clean = route_rel.trim_matches('/');
@@ -778,7 +784,11 @@ pub fn init_api_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 
     let mut created = Vec::new();
 
-    write_if_missing(&project_dir.join("DEPLOY.md"), DEPLOY_CHECKLIST, &mut created)?;
+    write_if_missing(
+        &project_dir.join("DEPLOY.md"),
+        DEPLOY_CHECKLIST,
+        &mut created,
+    )?;
 
     write_if_missing(
         &project_dir.join(".gitignore"),
@@ -1004,7 +1014,11 @@ pub fn init_cli_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 
     let mut created = Vec::new();
 
-    write_if_missing(&project_dir.join("DEPLOY.md"), DEPLOY_CHECKLIST, &mut created)?;
+    write_if_missing(
+        &project_dir.join("DEPLOY.md"),
+        DEPLOY_CHECKLIST,
+        &mut created,
+    )?;
 
     write_if_missing(
         &project_dir.join(".gitignore"),
@@ -1140,11 +1154,7 @@ app:run(forwarded)
 
 fn sanitize_ident(raw: &str) -> Result<String> {
     let s = raw.trim().to_ascii_lowercase().replace('-', "_");
-    if s.is_empty()
-        || !s
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_')
-    {
+    if s.is_empty() || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         bail!("nome inválido '{raw}': use apenas letras, números, '_' ou '-'");
     }
     Ok(s)
@@ -1158,8 +1168,7 @@ fn write_if_missing(path: &Path, content: &str, created: &mut Vec<PathBuf>) -> R
         fs::create_dir_all(parent)
             .with_context(|| format!("failed to create directory '{}'", parent.display()))?;
     }
-    fs::write(path, content)
-        .with_context(|| format!("failed to write '{}'", path.display()))?;
+    fs::write(path, content).with_context(|| format!("failed to write '{}'", path.display()))?;
     created.push(path.to_path_buf());
     Ok(())
 }
@@ -1170,10 +1179,7 @@ mod tests {
 
     #[test]
     fn generates_app_route_and_component() {
-        let tmp = std::env::temp_dir().join(format!(
-            "orbita_gen_test_{}",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("orbita_gen_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
 
@@ -1184,14 +1190,29 @@ mod tests {
 
         let route_files = generate_route(&tmp, "billing/invoices/[id]").unwrap();
         assert_eq!(route_files.len(), 2);
-        assert!(tmp.join("src/apps/billing/routes/invoices/[id].tyl").is_file());
-        assert!(tmp.join("src/apps/billing/routes/invoices/[id].html").is_file());
+        assert!(
+            tmp.join("src/apps/billing/routes/invoices/[id].tyl")
+                .is_file()
+        );
+        assert!(
+            tmp.join("src/apps/billing/routes/invoices/[id].html")
+                .is_file()
+        );
 
         let comp_files = generate_component(&tmp, "billing/status_badge").unwrap();
         assert_eq!(comp_files.len(), 3);
-        assert!(tmp.join("src/apps/billing/components/status_badge/status_badge.tyl").is_file());
-        assert!(tmp.join("src/apps/billing/components/status_badge/status_badge.html").is_file());
-        assert!(tmp.join("src/apps/billing/components/status_badge/status_badge.css").is_file());
+        assert!(
+            tmp.join("src/apps/billing/components/status_badge/status_badge.tyl")
+                .is_file()
+        );
+        assert!(
+            tmp.join("src/apps/billing/components/status_badge/status_badge.html")
+                .is_file()
+        );
+        assert!(
+            tmp.join("src/apps/billing/components/status_badge/status_badge.css")
+                .is_file()
+        );
 
         let auth_files = generate_auth(&tmp).unwrap();
         assert_eq!(auth_files.len(), 7);

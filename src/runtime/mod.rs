@@ -408,8 +408,8 @@ version = "0.1.0"
 
     #[tokio::test]
     async fn ob_class_supports_init_call_and_inheritance() {
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
-            .unwrap();
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
 
         let script = r#"
             local Animal = ob.class()
@@ -437,8 +437,13 @@ version = "0.1.0"
 
     #[tokio::test]
     async fn v040_context_feature_signed_urls_and_test_request() {
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::allow_all(), None, Vec::new())
-            .unwrap();
+        let rt = OrbRuntime::new(
+            PathBuf::from("."),
+            Permissions::allow_all(),
+            None,
+            Vec::new(),
+        )
+        .unwrap();
 
         let script = r#"
             local context = require("ob:context")
@@ -507,8 +512,13 @@ version = "0.1.0"
 
     #[tokio::test]
     async fn v040_durable_workflow_memoization_and_signal() {
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::allow_all(), None, Vec::new())
-            .unwrap();
+        let rt = OrbRuntime::new(
+            PathBuf::from("."),
+            Permissions::allow_all(),
+            None,
+            Vec::new(),
+        )
+        .unwrap();
 
         let script = r#"
             local wf = require("ob:workflow")
@@ -623,7 +633,9 @@ version = "0.1.0"
             broadcast.restore()
         "#;
 
-        rt.eval_source(script, "@v040_batteries_test").await.unwrap();
+        rt.eval_source(script, "@v040_batteries_test")
+            .await
+            .unwrap();
 
         // Also verify AI-First scaffold in ob init
         let init_dir = tmp.join("new_app");

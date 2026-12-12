@@ -24,9 +24,7 @@ pub async fn with_task_context<F, T>(fut: F) -> T
 where
     F: std::future::Future<Output = T>,
 {
-    TASK_CONTEXT
-        .scope(RefCell::new(BTreeMap::new()), fut)
-        .await
+    TASK_CONTEXT.scope(RefCell::new(BTreeMap::new()), fut).await
 }
 
 pub fn set_context_value(key: String, val: serde_json::Value) {
@@ -46,10 +44,7 @@ pub fn get_context_value(key: &str) -> Option<serde_json::Value> {
     if let Ok(val) = TASK_CONTEXT.try_with(|cell| cell.borrow().get(key).cloned()) {
         return val;
     }
-    fallback_map()
-        .lock()
-        .ok()
-        .and_then(|g| g.get(key).cloned())
+    fallback_map().lock().ok().and_then(|g| g.get(key).cloned())
 }
 
 pub fn forget_context_value(key: &str) {
@@ -83,10 +78,7 @@ pub fn current_context_snapshot() -> BTreeMap<String, serde_json::Value> {
     if let Ok(map) = TASK_CONTEXT.try_with(|cell| cell.borrow().clone()) {
         return map;
     }
-    fallback_map()
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or_default()
+    fallback_map().lock().map(|g| g.clone()).unwrap_or_default()
 }
 
 pub fn build_context_module(lua: &Lua) -> LuaResult<Table> {
@@ -332,7 +324,10 @@ mod tests {
         let url = create_signed_url("/accept", &q, Some(300), "super-secret");
         assert!(verify_signed_url(&url, "super-secret"));
         assert!(!verify_signed_url(&url, "wrong-secret"));
-        assert!(!verify_signed_url(&url.replace("invite=42", "invite=43"), "super-secret"));
+        assert!(!verify_signed_url(
+            &url.replace("invite=42", "invite=43"),
+            "super-secret"
+        ));
     }
 
     #[test]

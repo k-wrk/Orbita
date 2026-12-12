@@ -174,10 +174,14 @@ impl Fetcher {
             })?;
 
         let mut downloaded_bytes = 0u64;
-        while let Some(chunk) = response.chunk().await.map_err(|source| FetchError::Network {
-            spec: spec_str.clone(),
-            source,
-        })? {
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|source| FetchError::Network {
+                spec: spec_str.clone(),
+                source,
+            })?
+        {
             file.write_all(&chunk)
                 .await
                 .map_err(|source| FetchError::Extract {
@@ -217,12 +221,11 @@ impl Fetcher {
 
             let _ = fs::remove_file(&tarball_for_task);
 
-            let sha256 = hash_directory(&extracted_for_task).map_err(|source| {
-                FetchError::Cache {
+            let sha256 =
+                hash_directory(&extracted_for_task).map_err(|source| FetchError::Cache {
                     spec: spec_for_task,
                     source,
-                }
-            })?;
+                })?;
 
             Ok::<(Option<String>, String), FetchError>((rev, sha256))
         })
@@ -288,12 +291,13 @@ fn normalize_lexically(path: &Path) -> PathBuf {
     out
 }
 
-
 fn extract_tarball_strip_root(tarball_path: &Path, dest_dir: &Path) -> io::Result<Option<String>> {
     fs::create_dir_all(dest_dir)?;
     // Canonicalizado para que a verificação de escape dos symlinks compare
     // caminhos absolutos.
-    let dest_dir = &dest_dir.canonicalize().unwrap_or_else(|_| dest_dir.to_path_buf());
+    let dest_dir = &dest_dir
+        .canonicalize()
+        .unwrap_or_else(|_| dest_dir.to_path_buf());
 
     let file = File::open(tarball_path)?;
     let decoder = GzDecoder::new(file);
@@ -384,7 +388,8 @@ fn extract_tarball_strip_root(tarball_path: &Path, dest_dir: &Path) -> io::Resul
                     }
                 } else {
                     eprintln!(
-                        "ob: fetch: skipping a symlink that escapes the package root ({})", target.display()
+                        "ob: fetch: skipping a symlink that escapes the package root ({})",
+                        target.display()
                     );
                 }
             }
@@ -396,7 +401,9 @@ fn extract_tarball_strip_root(tarball_path: &Path, dest_dir: &Path) -> io::Resul
 
 /// Remove o primeiro componente de caminho (`<repo>-<ref>/`) e bloqueia qualquer tentativa de path traversal.
 fn strip_first_component_safe(path: &Path) -> Option<PathBuf> {
-    let mut components = path.components().filter(|c| !matches!(c, Component::CurDir));
+    let mut components = path
+        .components()
+        .filter(|c| !matches!(c, Component::CurDir));
 
     // Descarta o diretório raiz `<repo>-<ref>/`.
     match components.next()? {

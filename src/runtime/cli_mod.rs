@@ -170,7 +170,9 @@ impl OrbCliApp {
                 ));
             }
         }
-        out.push_str("\nGlobal Flags:\n  -h, --help      Show help\n  -V, --version   Show version\n");
+        out.push_str(
+            "\nGlobal Flags:\n  -h, --help      Show help\n  -V, --version   Show version\n",
+        );
         out
     }
 
@@ -257,10 +259,7 @@ fn parse_cmd_args(lua: &Lua, specs: &[OptSpec], raw_args: &[String]) -> LuaResul
                                 "ob:cli option '{flag_part}' expects a number, got '{raw_val}'"
                             ))
                         })?;
-                        if num.fract() == 0.0
-                            && num >= i32::MIN as f64
-                            && num <= i32::MAX as f64
-                        {
+                        if num.fract() == 0.0 && num >= i32::MIN as f64 && num <= i32::MAX as f64 {
                             parsed.set(spec.name.as_str(), num as i32)?;
                         } else {
                             parsed.set(spec.name.as_str(), num)?;
@@ -435,7 +434,11 @@ fn build_io_table(lua: &Lua) -> LuaResult<Table> {
     io_tbl.set(
         "title",
         lua.create_function(|_, text: String| {
-            println!("{}\n{}\n", ansi_wrap("1;34", &text), "═".repeat(text.chars().count().max(4)));
+            println!(
+                "{}\n{}\n",
+                ansi_wrap("1;34", &text),
+                "═".repeat(text.chars().count().max(4))
+            );
             Ok(())
         })?,
     )?;
@@ -555,7 +558,10 @@ fn build_io_table(lua: &Lua) -> LuaResult<Table> {
             if ans.is_empty() {
                 Ok(def)
             } else {
-                Ok(matches!(ans.as_str(), "y" | "yes" | "s" | "sim" | "1" | "true"))
+                Ok(matches!(
+                    ans.as_str(),
+                    "y" | "yes" | "s" | "sim" | "1" | "true"
+                ))
             }
         })?,
     )?;

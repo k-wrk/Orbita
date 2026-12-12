@@ -125,7 +125,10 @@ pub fn print_tree(
                     .map(|r| format!(" rev:{}", &r[..r.len().min(7)]))
                     .unwrap_or_default();
 
-                (status, format!("sha256:{}{}", entry.short_sha256(), rev_suffix))
+                (
+                    status,
+                    format!("sha256:{}{}", entry.short_sha256(), rev_suffix),
+                )
             }
             (Some(_), Some(_)) => ("outdated", "run `ob sync`".to_string()),
             (Some(_), None) => ("pending", "unlocked".to_string()),

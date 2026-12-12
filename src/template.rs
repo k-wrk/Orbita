@@ -119,7 +119,10 @@ impl<'a> TemplateCompiler<'a> {
 
             // Componente com inicial maiúscula: <TaskCard [task]="task" />
             if self.peek() == Some(b'<')
-                && self.bytes.get(self.pos + 1).is_some_and(u8::is_ascii_uppercase)
+                && self
+                    .bytes
+                    .get(self.pos + 1)
+                    .is_some_and(u8::is_ascii_uppercase)
             {
                 flush_text(&mut out, &mut text_buf);
                 self.compile_component_tag(&mut out)?;
@@ -128,7 +131,10 @@ impl<'a> TemplateCompiler<'a> {
 
             // Tag HTML normal que possa conter atributos dinâmicos [attr]="expr" ou :attr="expr"
             if self.peek() == Some(b'<')
-                && self.bytes.get(self.pos + 1).is_some_and(u8::is_ascii_lowercase)
+                && self
+                    .bytes
+                    .get(self.pos + 1)
+                    .is_some_and(u8::is_ascii_lowercase)
             {
                 flush_text(&mut out, &mut text_buf);
                 self.compile_html_open_tag(&mut out)?;
@@ -187,7 +193,10 @@ impl<'a> TemplateCompiler<'a> {
     fn read_paren_expr(&mut self) -> Result<String> {
         self.skip_ws();
         if self.peek() != Some(b'(') {
-            bail!("expected '(' after control-flow directive at offset {}", self.pos);
+            bail!(
+                "expected '(' after control-flow directive at offset {}",
+                self.pos
+            );
         }
         self.pos += 1;
         let start = self.pos;
@@ -376,10 +385,8 @@ impl<'a> TemplateCompiler<'a> {
 
                     static_buf.push_str(&format!(" data-ob-on-{ev_name}=\"{action_name}\""));
                     if !mods.is_empty() {
-                        static_buf.push_str(&format!(
-                            " data-ob-mod-{ev_name}=\"{}\"",
-                            mods.join(",")
-                        ));
+                        static_buf
+                            .push_str(&format!(" data-ob-mod-{ev_name}=\"{}\"", mods.join(",")));
                     }
                     continue;
                 }
@@ -526,9 +533,7 @@ impl<'a> TemplateCompiler<'a> {
         if !self_closing {
             let close_tag = format!("</{comp_name}>");
             let Some(close_rel) = self.rest().find(&close_tag) else {
-                bail!(
-                    "unclosed component tag '<{comp_name}>' starting at offset {start}"
-                );
+                bail!("unclosed component tag '<{comp_name}>' starting at offset {start}");
             };
             let inner_html = &self.rest()[..close_rel];
             self.pos += close_rel + close_tag.len();
@@ -604,7 +609,9 @@ mod tests {
         for _ in 0..3000 {
             let mut src = String::new();
             for _ in 0..(1 + (state % 40)) {
-                state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 src.push_str(alphabet[(state >> 33) as usize % alphabet.len()]);
             }
             let _ = std::panic::catch_unwind(|| compile_template(&src))

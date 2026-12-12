@@ -630,7 +630,13 @@ fn split_top_level_assign(s: &str) -> Option<(&str, &str)> {
             b'=' if depth == 0 => {
                 let prev = if i > 0 { bytes[i - 1] } else { 0 };
                 let next = bytes.get(i + 1).copied().unwrap_or(0);
-                if prev != b'=' && prev != b'~' && prev != b'!' && prev != b'<' && prev != b'>' && next != b'=' {
+                if prev != b'='
+                    && prev != b'~'
+                    && prev != b'!'
+                    && prev != b'<'
+                    && prev != b'>'
+                    && next != b'='
+                {
                     return Some((&s[..i], &s[i + 1..]));
                 }
             }
@@ -682,7 +688,11 @@ fn translate_statement(stmt: &str) -> String {
                     .split(',')
                     .map(|p| strip_type_annotation(p.trim()))
                     .collect();
-                return format!("let [{}] = {}", names.join(", "), translate_expr(rhs.trim()));
+                return format!(
+                    "let [{}] = {}",
+                    names.join(", "),
+                    translate_expr(rhs.trim())
+                );
             }
             let var_name = strip_type_annotation(lhs_trim);
             return format!("let {var_name} = {}", translate_expr(rhs.trim()));
@@ -1173,7 +1183,10 @@ end
 return Counter
 "#;
         let js = compile_to_js(src, "counter.luax").unwrap();
-        assert!(!js.contains("return (;"), "must not emit invalid 'return (;'");
+        assert!(
+            !js.contains("return (;"),
+            "must not emit invalid 'return (;'"
+        );
         assert!(js.contains("let [count, setCount] = useState(props.initial || 0);"));
         assert!(js.contains("() => { setCount(count + 1); }"));
         assert!(js.contains("export default Counter;"));

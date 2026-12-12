@@ -234,16 +234,17 @@ pub fn s3_presigned_url(
     let canonical_qs = format!(
         "X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential={credential}&X-Amz-Date={amz_date}&X-Amz-Expires={expires_secs}&X-Amz-SignedHeaders=host"
     );
-    let canonical_request = format!(
-        "{method}\n{canonical_uri}\n{canonical_qs}\nhost:{host}\n\nhost\nUNSIGNED-PAYLOAD"
-    );
+    let canonical_request =
+        format!("{method}\n{canonical_uri}\n{canonical_qs}\nhost:{host}\n\nhost\nUNSIGNED-PAYLOAD");
     let string_to_sign = format!(
         "AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{}",
         sha256_hex(canonical_request.as_bytes())
     );
     let signing_key = sigv4_signing_key(secret_key, &date_stamp, region);
     let signature = hex::encode(hmac_sha256(&signing_key, string_to_sign.as_bytes()));
-    Ok(format!("{base_url}?{canonical_qs}&X-Amz-Signature={signature}"))
+    Ok(format!(
+        "{base_url}?{canonical_qs}&X-Amz-Signature={signature}"
+    ))
 }
 
 struct StorageDisk {
@@ -301,9 +302,9 @@ impl UserData for StorageDisk {
                         if let Some(parent) = target.parent() {
                             let _ = tokio::fs::create_dir_all(parent).await;
                         }
-                        tokio::fs::write(&target, &bytes)
-                            .await
-                            .map_err(|e| mlua::Error::RuntimeError(format!("storage.put('{key}'): {e}")))?;
+                        tokio::fs::write(&target, &bytes).await.map_err(|e| {
+                            mlua::Error::RuntimeError(format!("storage.put('{key}'): {e}"))
+                        })?;
                         Ok(true)
                     }
                     DiskConfig::S3 {
@@ -314,7 +315,8 @@ impl UserData for StorageDisk {
                         secret_key,
                         force_path_style,
                     } => {
-                        let (host, uri, url) = s3_host_and_url(bucket,
+                        let (host, uri, url) = s3_host_and_url(
+                            bucket,
                             region,
                             endpoint.as_deref(),
                             *force_path_style,
@@ -335,10 +337,9 @@ impl UserData for StorageDisk {
                         for (k, v) in hdrs {
                             req = req.header(k, v);
                         }
-                        let resp = req
-                            .send()
-                            .await
-                            .map_err(|e| mlua::Error::RuntimeError(format!("storage s3 put: {e}")))?;
+                        let resp = req.send().await.map_err(|e| {
+                            mlua::Error::RuntimeError(format!("storage s3 put: {e}"))
+                        })?;
                         if !resp.status().is_success() {
                             let status = resp.status();
                             let body = resp.text().await.unwrap_or_default();
@@ -374,7 +375,9 @@ impl UserData for StorageDisk {
                     match tokio::fs::read(&target).await {
                         Ok(bytes) => Ok(Value::String(lua.create_string(&bytes)?)),
                         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Nil),
-                        Err(e) => Err(mlua::Error::RuntimeError(format!("storage.get('{key}'): {e}"))),
+                        Err(e) => Err(mlua::Error::RuntimeError(format!(
+                            "storage.get('{key}'): {e}"
+                        ))),
                     }
                 }
                 DiskConfig::S3 {
@@ -385,7 +388,8 @@ impl UserData for StorageDisk {
                     secret_key,
                     force_path_style,
                 } => {
-                    let (host, uri, url) = s3_host_and_url(bucket,
+                    let (host, uri, url) = s3_host_and_url(
+                        bucket,
                         region,
                         endpoint.as_deref(),
                         *force_path_style,
@@ -427,9 +431,7 @@ impl UserData for StorageDisk {
         methods.add_async_method("exists", |_, this, key: String| async move {
             if let Ok(guard) = fake_storage_store().lock() {
                 if let Some(disks) = guard.as_ref() {
-                    return Ok(disks
-                        .get(&this.name)
-                        .is_some_and(|d| d.contains_key(&key)));
+                    return Ok(disks.get(&this.name).is_some_and(|d| d.contains_key(&key)));
                 }
             }
             match &this.config {
@@ -450,7 +452,8 @@ impl UserData for StorageDisk {
                     secret_key,
                     force_path_style,
                 } => {
-                    let (host, uri, url) = s3_host_and_url(bucket,
+                    let (host, uri, url) = s3_host_and_url(
+                        bucket,
                         region,
                         endpoint.as_deref(),
                         *force_path_style,
@@ -497,7 +500,9 @@ impl UserData for StorageDisk {
                     match tokio::fs::remove_file(&target).await {
                         Ok(()) => Ok(true),
                         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-                        Err(e) => Err(mlua::Error::RuntimeError(format!("storage.delete('{key}'): {e}"))),
+                        Err(e) => Err(mlua::Error::RuntimeError(format!(
+                            "storage.delete('{key}'): {e}"
+                        ))),
                     }
                 }
                 DiskConfig::S3 {
@@ -508,7 +513,8 @@ impl UserData for StorageDisk {
                     secret_key,
                     force_path_style,
                 } => {
-                    let (host, uri, url) = s3_host_and_url(bucket,
+                    let (host, uri, url) = s3_host_and_url(
+                        bucket,
                         region,
                         endpoint.as_deref(),
                         *force_path_style,
@@ -525,10 +531,9 @@ impl UserData for StorageDisk {
                     for (k, v) in hdrs {
                         req = req.header(k, v);
                     }
-                    let resp = req
-                        .send()
-                        .await
-                        .map_err(|e| mlua::Error::RuntimeError(format!("storage s3 delete: {e}")))?;
+                    let resp = req.send().await.map_err(|e| {
+                        mlua::Error::RuntimeError(format!("storage s3 delete: {e}"))
+                    })?;
                     Ok(resp.status().is_success() || resp.status().as_u16() == 404)
                 }
             }
@@ -585,7 +590,9 @@ impl UserData for StorageDisk {
                 let expires_secs = opts
                     .as_ref()
                     .and_then(|o| match o.get::<Value>("expires_in").ok()? {
-                        Value::String(s) => s.to_str().ok().and_then(|x| parse_duration_secs(&x).ok()),
+                        Value::String(s) => {
+                            s.to_str().ok().and_then(|x| parse_duration_secs(&x).ok())
+                        }
                         Value::Integer(n) if n > 0 => Some(n as u64),
                         _ => None,
                     })
@@ -641,18 +648,43 @@ fn load_default_disks(ctx: &RuntimeContext) -> (String, HashMap<String, DiskConf
                 if let Some(dmap) = st.get("disks").and_then(|v| v.as_table()) {
                     for (name, cfg) in dmap {
                         let Some(tbl) = cfg.as_table() else { continue };
-                        let driver = tbl.get("driver").and_then(|v| v.as_str()).unwrap_or("local");
+                        let driver = tbl
+                            .get("driver")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("local");
                         match driver {
                             "s3" => {
                                 disks.insert(
                                     name.clone(),
                                     DiskConfig::S3 {
-                                        bucket: tbl.get("bucket").and_then(|v| v.as_str()).unwrap_or("").into(),
-                                        region: tbl.get("region").and_then(|v| v.as_str()).unwrap_or("us-east-1").into(),
-                                        endpoint: tbl.get("endpoint").and_then(|v| v.as_str()).map(|s| s.to_string()),
-                                        access_key: tbl.get("access_key").and_then(|v| v.as_str()).unwrap_or("").into(),
-                                        secret_key: tbl.get("secret_key").and_then(|v| v.as_str()).unwrap_or("").into(),
-                                        force_path_style: tbl.get("force_path_style").and_then(|v| v.as_bool()).unwrap_or(false),
+                                        bucket: tbl
+                                            .get("bucket")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("")
+                                            .into(),
+                                        region: tbl
+                                            .get("region")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("us-east-1")
+                                            .into(),
+                                        endpoint: tbl
+                                            .get("endpoint")
+                                            .and_then(|v| v.as_str())
+                                            .map(|s| s.to_string()),
+                                        access_key: tbl
+                                            .get("access_key")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("")
+                                            .into(),
+                                        secret_key: tbl
+                                            .get("secret_key")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("")
+                                            .into(),
+                                        force_path_style: tbl
+                                            .get("force_path_style")
+                                            .and_then(|v| v.as_bool())
+                                            .unwrap_or(false),
                                     },
                                 );
                             }
@@ -723,15 +755,21 @@ pub fn build_storage_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> 
                     let mut guard = disks.write().unwrap();
                     for pair in dmap.pairs::<String, Table>() {
                         let (name, dt) = pair?;
-                        let driver = dt.get::<String>("driver").unwrap_or_else(|_| "local".into());
+                        let driver = dt
+                            .get::<String>("driver")
+                            .unwrap_or_else(|_| "local".into());
                         let conf = match driver.as_str() {
                             "s3" => DiskConfig::S3 {
                                 bucket: dt.get::<String>("bucket").unwrap_or_default(),
-                                region: dt.get::<String>("region").unwrap_or_else(|_| "us-east-1".into()),
+                                region: dt
+                                    .get::<String>("region")
+                                    .unwrap_or_else(|_| "us-east-1".into()),
                                 endpoint: dt.get::<String>("endpoint").ok(),
                                 access_key: dt.get::<String>("access_key").unwrap_or_default(),
                                 secret_key: dt.get::<String>("secret_key").unwrap_or_default(),
-                                force_path_style: dt.get::<bool>("force_path_style").unwrap_or(false),
+                                force_path_style: dt
+                                    .get::<bool>("force_path_style")
+                                    .unwrap_or(false),
                             },
                             "memory" => DiskConfig::Memory,
                             _ => {
@@ -739,7 +777,11 @@ pub fn build_storage_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> 
                                     .get::<String>("root")
                                     .map(|r| {
                                         let p = PathBuf::from(&r);
-                                        if p.is_absolute() { p } else { project_dir.join(p) }
+                                        if p.is_absolute() {
+                                            p
+                                        } else {
+                                            project_dir.join(p)
+                                        }
                                     })
                                     .unwrap_or_else(|_| project_dir.join("storage/uploads"));
                                 DiskConfig::Local { root }

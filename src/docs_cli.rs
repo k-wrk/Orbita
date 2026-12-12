@@ -197,7 +197,9 @@ pub fn print_docs(topic: Option<&str>) -> Result<()> {
             let needle = q.trim().to_ascii_lowercase();
             if let Some(entry) = DOC_TOPICS.iter().find(|e| {
                 e.topic.eq_ignore_ascii_case(&needle)
-                    || e.topic.trim_start_matches("ob:").eq_ignore_ascii_case(&needle)
+                    || e.topic
+                        .trim_start_matches("ob:")
+                        .eq_ignore_ascii_case(&needle)
             }) {
                 println!("{}", entry.body.trim());
                 return Ok(());

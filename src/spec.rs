@@ -13,10 +13,14 @@ pub enum SpecError {
     #[error("invalid specification '{0}': expected 'owner/repo' before '@'")]
     InvalidRepoFormat(String),
 
-    #[error("invalid alias '{0}': use only letters, numbers, '.', '_' or '-' (cannot start with '.' or '-')")]
+    #[error(
+        "invalid alias '{0}': use only letters, numbers, '.', '_' or '-' (cannot start with '.' or '-')"
+    )]
     InvalidAlias(String),
 
-    #[error("invalid owner '{0}': use only letters, numbers, '_' or '-' (cannot start or end with '-')")]
+    #[error(
+        "invalid owner '{0}': use only letters, numbers, '_' or '-' (cannot start or end with '-')"
+    )]
     InvalidOwner(String),
 
     #[error("invalid repository name '{0}': use only letters, numbers, '.', '_' or '-'")]
@@ -169,9 +173,9 @@ fn validate_reference(reference: &str) -> Result<(), SpecError> {
         || reference.contains("..")
         || reference.contains("//")
         || reference.contains('@')
-        || !reference.bytes().all(|b| {
-            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/' | b'+')
-        })
+        || !reference
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/' | b'+'))
     {
         return Err(SpecError::InvalidReference(reference.to_string()));
     }

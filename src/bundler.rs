@@ -106,9 +106,12 @@ pub fn compile_single_executable(
     } else {
         abs_project.join(entry_file)
     };
-    let abs_entry = abs_entry
-        .canonicalize()
-        .with_context(|| format!("arquivo de entrada '{}' não encontrado", entry_file.display()))?;
+    let abs_entry = abs_entry.canonicalize().with_context(|| {
+        format!(
+            "arquivo de entrada '{}' não encontrado",
+            entry_file.display()
+        )
+    })?;
 
     let entry_rel = abs_entry
         .strip_prefix(&abs_project)
@@ -159,7 +162,9 @@ pub fn compile_single_executable(
             let matched_files = resolve_embed_pattern(&abs_project, &pattern);
             // L-08: an embed pattern must not pull files from outside the project root
             // into a distributable binary (`../secrets/*`, absolute paths, symlinks).
-            let root_canon = abs_project.canonicalize().unwrap_or_else(|_| abs_project.clone());
+            let root_canon = abs_project
+                .canonicalize()
+                .unwrap_or_else(|_| abs_project.clone());
             for matched in matched_files {
                 let inside = matched
                     .canonicalize()
@@ -243,11 +248,7 @@ fn append_bytes<W: Write>(tar: &mut Builder<W>, path: &str, data: &[u8]) -> Resu
     Ok(())
 }
 
-fn collect_code_files(
-    root: &Path,
-    current: &Path,
-    out: &mut Vec<(String, PathBuf)>,
-) -> Result<()> {
+fn collect_code_files(root: &Path, current: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<()> {
     if !current.is_dir() {
         return Ok(());
     }

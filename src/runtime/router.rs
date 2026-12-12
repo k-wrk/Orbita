@@ -165,10 +165,11 @@ impl RouteTrie {
         }
         match &segments[0] {
             Segment::Static(s) => {
-                self.static_children
-                    .entry(s.clone())
-                    .or_default()
-                    .insert(&segments[1..], method, route_idx);
+                self.static_children.entry(s.clone()).or_default().insert(
+                    &segments[1..],
+                    method,
+                    route_idx,
+                );
             }
             Segment::Param(name) => {
                 let child = self
@@ -185,10 +186,7 @@ impl RouteTrie {
         }
     }
 
-    fn find_handler<'a>(
-        handlers: &'a [(Option<String>, usize)],
-        method: &str,
-    ) -> Option<usize> {
+    fn find_handler<'a>(handlers: &'a [(Option<String>, usize)], method: &str) -> Option<usize> {
         handlers
             .iter()
             .find(|(m, _)| m.as_deref().map(|x| x == method).unwrap_or(true))
@@ -297,10 +295,7 @@ impl OrbRouter {
 
     /// Whether the app is in production mode (see `RouterState::is_prod`).
     fn is_prod(&self) -> bool {
-        self.state
-            .read()
-            .map(|st| st.is_prod)
-            .unwrap_or(false)
+        self.state.read().map(|st| st.is_prod).unwrap_or(false)
     }
 
     fn sort_routes(st: &mut RouterState) {
@@ -347,7 +342,10 @@ impl OrbRouter {
             .write()
             .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
 
-        let norm_dir = dir.trim_start_matches("./").trim_end_matches('/').replace('\\', "/");
+        let norm_dir = dir
+            .trim_start_matches("./")
+            .trim_end_matches('/')
+            .replace('\\', "/");
         let files = collect_route_files(&st.ctx, &norm_dir)?;
 
         // Agrupa arquivos pareados pelo caminho base sem extensão (ex: index.tyl + index.html + index.css)
@@ -685,7 +683,11 @@ impl OrbRouter {
                 "/".to_string()
             } else {
                 let t = decoded_path.trim_end_matches('/');
-                if t.is_empty() { "/".to_string() } else { t.to_string() }
+                if t.is_empty() {
+                    "/".to_string()
+                } else {
+                    t.to_string()
+                }
             };
 
             let static_hit = st
@@ -802,7 +804,11 @@ impl OrbRouter {
                 "/".to_string()
             } else {
                 let t = decoded_path.trim_end_matches('/');
-                if t.is_empty() { "/".to_string() } else { t.to_string() }
+                if t.is_empty() {
+                    "/".to_string()
+                } else {
+                    t.to_string()
+                }
             };
 
             let static_hit = st
@@ -899,10 +905,19 @@ impl OrbRouter {
             let data_tbl = lua.create_table()?;
             data_tbl.set("ctx", ctx_tbl.clone())?;
             data_tbl.set("path", ctx_tbl.get::<String>("path").unwrap_or_default())?;
-            data_tbl.set("params", ctx_tbl.get::<Value>("params").unwrap_or(Value::Nil))?;
+            data_tbl.set(
+                "params",
+                ctx_tbl.get::<Value>("params").unwrap_or(Value::Nil),
+            )?;
             data_tbl.set("query", ctx_tbl.get::<Value>("query").unwrap_or(Value::Nil))?;
-            data_tbl.set("flash", ctx_tbl.get::<Value>("flash_messages").unwrap_or(Value::Nil))?;
-            data_tbl.set("csrf_token", ctx_tbl.get::<Value>("csrf_token").unwrap_or(Value::Nil))?;
+            data_tbl.set(
+                "flash",
+                ctx_tbl.get::<Value>("flash_messages").unwrap_or(Value::Nil),
+            )?;
+            data_tbl.set(
+                "csrf_token",
+                ctx_tbl.get::<Value>("csrf_token").unwrap_or(Value::Nil),
+            )?;
 
             if let Some(ref script_key) = route.script_key {
                 let exported = self.load_module(lua, script_key)?;
@@ -968,7 +983,8 @@ impl OrbRouter {
                 }
             }
 
-            let mut rendered = self.render_paired_template(lua, tpl_key, route.style_key.as_deref(), data_tbl)?;
+            let mut rendered =
+                self.render_paired_template(lua, tpl_key, route.style_key.as_deref(), data_tbl)?;
             rendered = self.apply_layouts_to_html(lua, rendered, layouts, ctx_tbl)?;
             return build_html_response(lua, Value::String(lua.create_string(&rendered)?), 200);
         }
@@ -1022,7 +1038,12 @@ impl OrbRouter {
                     props.set("ctx", ctx_tbl.clone())?;
                     page_fn.call::<Value>(props)?
                 } else {
-                    return build_text_response(lua, "Method Not Allowed", 405, "text/plain; charset=utf-8");
+                    return build_text_response(
+                        lua,
+                        "Method Not Allowed",
+                        405,
+                        "text/plain; charset=utf-8",
+                    );
                 }
             }
             other => other,
@@ -1076,8 +1097,14 @@ impl OrbRouter {
                 let data_tbl = lua.create_table()?;
                 data_tbl.set("children", html.as_str())?;
                 data_tbl.set("ctx", ctx_tbl.clone())?;
-                data_tbl.set("flash", ctx_tbl.get::<Value>("flash_messages").unwrap_or(Value::Nil))?;
-                data_tbl.set("csrf_token", ctx_tbl.get::<Value>("csrf_token").unwrap_or(Value::Nil))?;
+                data_tbl.set(
+                    "flash",
+                    ctx_tbl.get::<Value>("flash_messages").unwrap_or(Value::Nil),
+                )?;
+                data_tbl.set(
+                    "csrf_token",
+                    ctx_tbl.get::<Value>("csrf_token").unwrap_or(Value::Nil),
+                )?;
                 if let Some(ref script_key) = layout.script_key {
                     let exported = self.load_module(lua, script_key)?;
                     match exported {
@@ -1102,7 +1129,12 @@ impl OrbRouter {
                         _ => {}
                     }
                 }
-                html = self.render_paired_template(lua, tpl_key, layout.style_key.as_deref(), data_tbl)?;
+                html = self.render_paired_template(
+                    lua,
+                    tpl_key,
+                    layout.style_key.as_deref(),
+                    data_tbl,
+                )?;
             } else if let Some(ref script_key) = layout.script_key {
                 let layout_val = self.load_module(lua, script_key)?;
                 if let Value::Function(layout_fn) = layout_val {
@@ -1124,12 +1156,7 @@ impl OrbRouter {
         Ok(html)
     }
 
-    fn finalize_response(
-        &self,
-        lua: &Lua,
-        val: Value,
-        ctx_tbl: &Table,
-    ) -> LuaResult<Value> {
+    fn finalize_response(&self, lua: &Lua, val: Value, ctx_tbl: &Table) -> LuaResult<Value> {
         let mut resp = match val {
             Value::Table(ref tbl) if tbl.get::<bool>("__orb_not_found").unwrap_or(false) => {
                 let custom_msg = tbl.get::<String>("body").ok();
@@ -1207,7 +1234,9 @@ impl OrbRouter {
                 let data_tbl = lua.create_table()?;
                 data_tbl.set("ctx", ctx_tbl.clone())?;
                 data_tbl.set("path", ctx_tbl.get::<String>("path").unwrap_or_default())?;
-                if let Ok(html) = self.render_paired_template(lua, tpl_key, nf.style_key.as_deref(), data_tbl) {
+                if let Ok(html) =
+                    self.render_paired_template(lua, tpl_key, nf.style_key.as_deref(), data_tbl)
+                {
                     return build_html_response(lua, Value::String(lua.create_string(&html)?), 404);
                 }
             } else if let Some(ref file_key) = nf.script_key {
@@ -1280,7 +1309,12 @@ impl OrbRouter {
                 data_tbl.set("error", public_err)?;
                 data_tbl.set("ctx", ctx_tbl.clone())?;
                 data_tbl.set("path", req_path.as_str())?;
-                if let Ok(html) = self.render_paired_template(lua, tpl_key, err_route.style_key.as_deref(), data_tbl) {
+                if let Ok(html) = self.render_paired_template(
+                    lua,
+                    tpl_key,
+                    err_route.style_key.as_deref(),
+                    data_tbl,
+                ) {
                     return build_html_response(lua, Value::String(lua.create_string(&html)?), 500);
                 }
             } else if let Some(ref file_key) = err_route.script_key {
@@ -1299,7 +1333,12 @@ impl OrbRouter {
         }
 
         if is_prod {
-            return build_text_response(lua, "Internal Server Error", 500, "text/plain; charset=utf-8");
+            return build_text_response(
+                lua,
+                "Internal Server Error",
+                500,
+                "text/plain; charset=utf-8",
+            );
         }
 
         // Dev mode: return JSON for explicit JSON API callers, or Laravel Ignition-style HTML page
@@ -1319,7 +1358,12 @@ impl OrbRouter {
                 "file": parsed.primary_file,
                 "line": parsed.primary_line,
             });
-            return build_text_response(lua, &payload.to_string(), 500, "application/json; charset=utf-8");
+            return build_text_response(
+                lua,
+                &payload.to_string(),
+                500,
+                "application/json; charset=utf-8",
+            );
         }
 
         let mut params_vec = Vec::new();
@@ -1328,9 +1372,7 @@ impl OrbRouter {
                 params_vec.push(pair);
             }
         }
-        let req_query = ctx_tbl
-            .get::<String>("raw_query")
-            .unwrap_or_default();
+        let req_query = ctx_tbl.get::<String>("raw_query").unwrap_or_default();
 
         let debug_info = crate::error_fmt::RequestDebugInfo {
             method: req_method,
@@ -1577,17 +1619,20 @@ th {{ color:#94a3b8; font-weight:600; }}
 /// Rejects characters that would let a cookie name or value break out of the
 /// `name=value; attr` structure.
 fn sanitize_cookie_part(raw: &str, what: &str) -> LuaResult<String> {
-if raw.chars().any(|c| c == ';' || c == ',' || c.is_whitespace() || c.is_control()) {
-    return Err(mlua::Error::RuntimeError(format!(
-        "ob:router cookie {what} contains an invalid character (';', ',' or whitespace)"
-    )));
-}
-if raw.is_empty() {
-    return Err(mlua::Error::RuntimeError(format!(
-        "ob:router cookie {what} cannot be empty"
-    )));
-}
-Ok(raw.to_string())
+    if raw
+        .chars()
+        .any(|c| c == ';' || c == ',' || c.is_whitespace() || c.is_control())
+    {
+        return Err(mlua::Error::RuntimeError(format!(
+            "ob:router cookie {what} contains an invalid character (';', ',' or whitespace)"
+        )));
+    }
+    if raw.is_empty() {
+        return Err(mlua::Error::RuntimeError(format!(
+            "ob:router cookie {what} cannot be empty"
+        )));
+    }
+    Ok(raw.to_string())
 }
 
 /// Whether cookies emitted for this request should carry the `Secure` attribute.
@@ -1600,23 +1645,22 @@ Ok(raw.to_string())
 /// client-controlled header, and trusting it would let an attacker downgrade
 /// the cookie to an insecure one.
 fn default_secure_cookie(ctx: &Table) -> bool {
-let peer = ctx.get::<String>("remote_addr").unwrap_or_default();
-!is_loopback_peer(&peer)
+    let peer = ctx.get::<String>("remote_addr").unwrap_or_default();
+    !is_loopback_peer(&peer)
 }
 
 /// Whether a peer address belongs to the loopback interface.
 fn is_loopback_peer(peer: &str) -> bool {
-let peer = peer.trim();
-if peer.is_empty() {
-    return false;
+    let peer = peer.trim();
+    if peer.is_empty() {
+        return false;
+    }
+    if let Ok(ip) = peer.parse::<std::net::IpAddr>() {
+        return ip.is_loopback();
+    }
+    // "localhost" and friends.
+    peer.eq_ignore_ascii_case("localhost") || peer == "::1"
 }
-if let Ok(ip) = peer.parse::<std::net::IpAddr>() {
-    return ip.is_loopback();
-}
-// "localhost" and friends.
-peer.eq_ignore_ascii_case("localhost") || peer == "::1"
-}
-
 
 impl UserData for OrbRouter {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -1635,14 +1679,11 @@ impl UserData for OrbRouter {
         // Mounts every route file inside `dir` at its natural path (relative
         // to the directory), without an extra URL prefix. `app:mount(prefix,
         // dir)` is the variant that adds a prefix.
-        methods.add_function(
-            "mount_dir",
-            |_, (ud, dir): (AnyUserData, String)| {
-                let router = ud.borrow::<OrbRouter>()?.clone();
-                router.mount_directory("", &dir)?;
-                Ok(ud)
-            },
-        );
+        methods.add_function("mount_dir", |_, (ud, dir): (AnyUserData, String)| {
+            let router = ud.borrow::<OrbRouter>()?.clone();
+            router.mount_directory("", &dir)?;
+            Ok(ud)
+        });
 
         // Fluent: app:static(prefix, dir) -> app
         methods.add_function(
@@ -1737,16 +1778,19 @@ impl UserData for OrbRouter {
         }
 
         // Fluent: app:not_found(fn) -> app
-        methods.add_function("not_found", |lua, (ud, handler): (AnyUserData, Function)| {
-            let router = ud.borrow::<OrbRouter>()?.clone();
-            let key = lua.create_registry_value(handler)?;
-            let mut st = router
-                .state
-                .write()
-                .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
-            st.not_found_fn = Some(key);
-            Ok(ud)
-        });
+        methods.add_function(
+            "not_found",
+            |lua, (ud, handler): (AnyUserData, Function)| {
+                let router = ud.borrow::<OrbRouter>()?.clone();
+                let key = lua.create_registry_value(handler)?;
+                let mut st = router
+                    .state
+                    .write()
+                    .map_err(|_| mlua::Error::RuntimeError("router lock poisoned".into()))?;
+                st.not_found_fn = Some(key);
+                Ok(ud)
+            },
+        );
 
         // app:handle(req) -> response
         methods.add_method("handle", |lua, this, req: Table| {
@@ -1799,9 +1843,14 @@ impl UserData for OrbRouter {
                     }
                     if let Ok(json_val) = opt.get::<Value>("json") {
                         if !matches!(json_val, Value::Nil) {
-                            body_str = serde_json::to_string(&json_val)
-                                .map_err(|e| mlua::Error::RuntimeError(format!("test_request json: {e}")))?;
-                            if headers.get::<Value>("content-type").map(|v| matches!(v, Value::Nil)).unwrap_or(true) {
+                            body_str = serde_json::to_string(&json_val).map_err(|e| {
+                                mlua::Error::RuntimeError(format!("test_request json: {e}"))
+                            })?;
+                            if headers
+                                .get::<Value>("content-type")
+                                .map(|v| matches!(v, Value::Nil))
+                                .unwrap_or(true)
+                            {
                                 headers.set("content-type", "application/json")?;
                             }
                         }
@@ -1821,7 +1870,9 @@ impl UserData for OrbRouter {
                         "json",
                         lua.create_function(move |lua, _: mlua::MultiValue| {
                             let parsed: serde_json::Value = serde_json::from_str(&body_for_json)
-                                .map_err(|e| mlua::Error::RuntimeError(format!("response.json(): {e}")))?;
+                                .map_err(|e| {
+                                    mlua::Error::RuntimeError(format!("response.json(): {e}"))
+                                })?;
                             lua.to_value(&parsed)
                         })?,
                     )?;
@@ -1979,14 +2030,19 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                 let token = match existing {
                     Some(t) if !t.is_empty() => t,
                     _ => {
-                        let new_tok = hex::encode(crate::runtime::stdlib::generate_random_bytes(24));
+                        let new_tok =
+                            hex::encode(crate::runtime::stdlib::generate_random_bytes(24));
                         if let Ok(arr) = ctx.get::<Table>("__set_cookies") {
                             let idx = arr.raw_len() + 1;
                             arr.set(
                                 idx,
                                 format!(
                                     "ob_csrf={new_tok}; Path=/; HttpOnly; SameSite=Lax{}",
-                                    if default_secure_cookie(&ctx) { "; Secure" } else { "" }
+                                    if default_secure_cookie(&ctx) {
+                                        "; Secure"
+                                    } else {
+                                        ""
+                                    }
                                 ),
                             )?;
                         }
@@ -2047,7 +2103,7 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                                  or exempt the route with router.csrf({ exempt = { ... } }).",
                                 403,
                                 "text/plain; charset=utf-8",
-                            )
+                            );
                         }
                     }
                 }
@@ -2098,9 +2154,9 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     t.set(
         "signed_url",
         lua.create_function(|_, (path, opts): (String, Table)| {
-            let secret = opts
-                .get::<String>("secret")
-                .map_err(|_| mlua::Error::RuntimeError("router.signed_url: missing 'secret'".into()))?;
+            let secret = opts.get::<String>("secret").map_err(|_| {
+                mlua::Error::RuntimeError("router.signed_url: missing 'secret'".into())
+            })?;
             let mut extra = std::collections::BTreeMap::new();
             if let Ok(q) = opts.get::<Table>("query") {
                 for pair in q.pairs::<String, Value>() {
@@ -2134,7 +2190,10 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     t.set(
         "verify_signed",
         lua.create_function(|_, (url_or_path, secret): (String, String)| {
-            Ok(crate::runtime::context::verify_signed_url(&url_or_path, &secret))
+            Ok(crate::runtime::context::verify_signed_url(
+                &url_or_path,
+                &secret,
+            ))
         })?,
     )?;
 
@@ -2301,7 +2360,12 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
             // Reject unknown options: a misspelt option must be an error, never a
             // silently permissive default (audit class D-01).
             const KNOWN: &[&str] = &[
-                "origin", "origins", "methods", "headers", "credentials", "path_prefix",
+                "origin",
+                "origins",
+                "methods",
+                "headers",
+                "credentials",
+                "path_prefix",
             ];
             if let Some(o) = opts.as_ref() {
                 for pair in o.pairs::<Value, Value>() {
@@ -2359,8 +2423,9 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                 .as_ref()
                 .and_then(|o| o.get::<String>("path_prefix").ok());
 
-            if credentials && (origin == "*" && allowed_origins.is_empty()
-                || allowed_origins.iter().any(|o| o == "*"))
+            if credentials
+                && (origin == "*" && allowed_origins.is_empty()
+                    || allowed_origins.iter().any(|o| o == "*"))
             {
                 return Err(mlua::Error::RuntimeError(
                     "router.cors: credentials=true cannot be combined with origin='*'".into(),
@@ -2389,7 +2454,13 @@ pub fn build_router_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                     allowed_origins
                         .iter()
                         .find(|o| **o == req_origin || o.as_str() == "*")
-                        .map(|o| if o == "*" { "*".to_string() } else { req_origin.clone() })
+                        .map(|o| {
+                            if o == "*" {
+                                "*".to_string()
+                            } else {
+                                req_origin.clone()
+                            }
+                        })
                 };
 
                 if method == "OPTIONS" {
@@ -2455,7 +2526,11 @@ fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
             let encoded = url_encode(&json);
             let cookie = format!(
                 "ob_flash={encoded}; Path=/; Max-Age=60; HttpOnly; SameSite=Lax{}",
-                if default_secure_cookie(&this) { "; Secure" } else { "" }
+                if default_secure_cookie(&this) {
+                    "; Secure"
+                } else {
+                    ""
+                }
             );
             if let Ok(arr) = this.raw_get::<Table>("__set_cookies") {
                 let mut replaced = false;
@@ -2477,7 +2552,7 @@ fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
         })?,
     )?;
 
-// ctx:set_cookie(name, value, opts?)
+    // ctx:set_cookie(name, value, opts?)
     methods.raw_set(
         "set_cookie",
         lua.create_function(
@@ -2685,9 +2760,11 @@ fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
     )?;
     methods.raw_set(
         "json_raw",
-        lua.create_function(|lua, (_self, raw, status): (Value, mlua::String, Option<u16>)| {
-            build_json_raw_response(lua, raw, status.unwrap_or(200))
-        })?,
+        lua.create_function(
+            |lua, (_self, raw, status): (Value, mlua::String, Option<u16>)| {
+                build_json_raw_response(lua, raw, status.unwrap_or(200))
+            },
+        )?,
     )?;
     methods.raw_set(
         "sse",
@@ -2809,10 +2886,7 @@ fn build_request_ctx(
                     }
                 }
             }
-            set_cookies_tbl.raw_set(
-                1,
-                "ob_flash=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
-            )?;
+            set_cookies_tbl.raw_set(1, "ob_flash=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")?;
         }
     }
     ctx.raw_set("cookies", cookies_tbl)?;
@@ -2867,7 +2941,9 @@ fn validate_input(lua: &Lua, input: &Table, rules: &Table) -> LuaResult<MultiVal
                 if let Ok(min) = min_str.parse::<usize>() {
                     let s = str_val.as_deref().unwrap_or("");
                     if s.chars().count() < min {
-                        field_err = Some(format!("O campo '{field}' deve ter no mínimo {min} caracteres"));
+                        field_err = Some(format!(
+                            "O campo '{field}' deve ter no mínimo {min} caracteres"
+                        ));
                         break;
                     }
                 }
@@ -2875,7 +2951,9 @@ fn validate_input(lua: &Lua, input: &Table, rules: &Table) -> LuaResult<MultiVal
                 if let Ok(max) = max_str.parse::<usize>() {
                     let s = str_val.as_deref().unwrap_or("");
                     if s.chars().count() > max {
-                        field_err = Some(format!("O campo '{field}' deve ter no máximo {max} caracteres"));
+                        field_err = Some(format!(
+                            "O campo '{field}' deve ter no máximo {max} caracteres"
+                        ));
                         break;
                     }
                 }
@@ -2955,7 +3033,10 @@ fn build_html_response(lua: &Lua, val: Value, status: u16) -> LuaResult<Value> {
         html = format!("<!DOCTYPE html>{html}");
     }
     // Em modo `--watch`, injeta automaticamente o client de Live Reload antes de `</body>`
-    if crate::watch::watch_boot_id() > 0 && html.contains("</body>") && !html.contains("/__orbita/client.js") {
+    if crate::watch::watch_boot_id() > 0
+        && html.contains("</body>")
+        && !html.contains("/__orbita/client.js")
+    {
         html = html.replacen(
             "</body>",
             "<script src=\"/__orbita/client.js\" defer></script></body>",
@@ -3193,8 +3274,7 @@ fn validate_redirect_target(
             let site = host.to_ascii_lowercase();
             let same_origin = (lower.starts_with("http://")
                 && lower.starts_with(&format!("http://{site}")))
-                || (lower.starts_with("https://")
-                    && lower.starts_with(&format!("https://{site}")));
+                || (lower.starts_with("https://") && lower.starts_with(&format!("https://{site}")));
             if same_origin {
                 return Ok(loc.to_string());
             }
@@ -3287,7 +3367,12 @@ fn build_cached_static_response(
 }
 
 #[allow(dead_code)]
-fn build_bytes_response(lua: &Lua, body: &[u8], status: u16, content_type: &str) -> LuaResult<Value> {
+fn build_bytes_response(
+    lua: &Lua,
+    body: &[u8],
+    status: u16,
+    content_type: &str,
+) -> LuaResult<Value> {
     let resp = lua.create_table()?;
     resp.set("__orb_response", true)?;
     resp.set("status", status)?;
@@ -3564,7 +3649,10 @@ struct UploadedFile {
 }
 
 fn extract_multipart_boundary(content_type: &str) -> Option<String> {
-    if !content_type.to_ascii_lowercase().contains("multipart/form-data") {
+    if !content_type
+        .to_ascii_lowercase()
+        .contains("multipart/form-data")
+    {
         return None;
     }
     for part in content_type.split(';') {
@@ -3687,8 +3775,8 @@ mod tests {
         use crate::runtime::OrbRuntime;
         use crate::runtime::Permissions;
 
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
-            .unwrap();
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
 
         let script = r#"
             local router = require("ob:router")
@@ -3713,8 +3801,8 @@ mod tests {
         use crate::runtime::OrbRuntime;
         use crate::runtime::Permissions;
 
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
-            .unwrap();
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
 
         let script = r#"
             local router = require("ob:router")
@@ -3747,8 +3835,8 @@ mod tests {
         use crate::runtime::OrbRuntime;
         use crate::runtime::Permissions;
 
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
-            .unwrap();
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
 
         let script = r#"
             local router = require("ob:router")
@@ -3773,8 +3861,8 @@ mod tests {
         use crate::runtime::OrbRuntime;
         use crate::runtime::Permissions;
 
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
-            .unwrap();
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
 
         let script = r#"
             local router = require("ob:router")
@@ -3800,16 +3888,11 @@ mod tests {
         // An absolute URL pointing at the request's own host stays on the
         // site, so it is accepted without the opt-in.
         assert!(
-            validate_redirect_target(
-                "https://app.example/dashboard",
-                false,
-                Some("app.example")
-            )
-            .is_ok()
+            validate_redirect_target("https://app.example/dashboard", false, Some("app.example"))
+                .is_ok()
         );
         assert!(
-            validate_redirect_target("https://evil.example/x", false, Some("app.example"))
-                .is_err()
+            validate_redirect_target("https://evil.example/x", false, Some("app.example")).is_err()
         );
     }
 
@@ -3818,8 +3901,8 @@ mod tests {
         use crate::runtime::OrbRuntime;
         use crate::runtime::Permissions;
 
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
-            .unwrap();
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
 
         let script = r#"
             local router = require("ob:router")
@@ -3863,8 +3946,8 @@ mod tests {
         use crate::runtime::OrbRuntime;
         use crate::runtime::Permissions;
 
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
-            .unwrap();
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
 
         let script = r#"
             local router = require("ob:router")
@@ -3890,8 +3973,8 @@ mod tests {
         use crate::runtime::OrbRuntime;
         use crate::runtime::Permissions;
 
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
-            .unwrap();
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
 
         let script = r#"
             local router = require("ob:router")
@@ -3911,7 +3994,9 @@ mod tests {
             assert(c.status == 200, "a different forwarded identity must get its own bucket")
         "#;
 
-        rt.eval_source(script, "@rate_limit_trust_proxy").await.unwrap();
+        rt.eval_source(script, "@rate_limit_trust_proxy")
+            .await
+            .unwrap();
     }
 
     #[test]
@@ -4051,8 +4136,8 @@ mod tests {
     async fn cors_origins_allowlist_is_enforced() {
         use crate::permissions::Permissions;
         use crate::runtime::OrbRuntime;
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
-            .unwrap();
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
         let script = r#"
             local router = require("ob:router")
             local app = router.new()
@@ -4073,8 +4158,8 @@ mod tests {
         use crate::permissions::Permissions;
         use crate::runtime::OrbRuntime;
 
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
-            .unwrap();
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
 
         let script = r#"
             local router = require("ob:router")

@@ -267,7 +267,11 @@ impl ColumnBuilder {
 impl UserData for ColumnBuilder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_function("primary_key", |_, ud: AnyUserData| {
-            ud.borrow::<ColumnBuilder>()?.spec.lock().unwrap().primary_key = true;
+            ud.borrow::<ColumnBuilder>()?
+                .spec
+                .lock()
+                .unwrap()
+                .primary_key = true;
             Ok(ud)
         });
         methods.add_function("auto_increment", |_, ud: AnyUserData| {
@@ -575,9 +579,8 @@ fn connect_postgres(target: &str) -> Result<postgres::Client, String> {
     let url = crate::runtime::pg_tls::rewrite_sslmode(target, mode);
 
     if !mode.is_encrypted() {
-        return postgres::Client::connect(&url, postgres::NoTls).map_err(|e| {
-            format!("ob:db postgres connect (no TLS): {}", describe_pg_error(&e))
-        });
+        return postgres::Client::connect(&url, postgres::NoTls)
+            .map_err(|e| format!("ob:db postgres connect (no TLS): {}", describe_pg_error(&e)));
     }
 
     match mode {
@@ -593,10 +596,7 @@ fn connect_postgres(target: &str) -> Result<postgres::Client, String> {
                     );
                     let plain = crate::runtime::pg_tls::rewrite_sslmode(target, SslMode::Disable);
                     postgres::Client::connect(&plain, postgres::NoTls).map_err(|e| {
-                        format!(
-                            "ob:db postgres connect (no TLS): {}",
-                            describe_pg_error(&e)
-                        )
+                        format!("ob:db postgres connect (no TLS): {}", describe_pg_error(&e))
                     })
                 }
             }
@@ -644,11 +644,7 @@ fn pg_driver_loop(
 
     while let Ok(cmd) = rx.recv() {
         match cmd {
-            PgCmd::Execute {
-                sql,
-                params,
-                reply,
-            } => {
+            PgCmd::Execute { sql, params, reply } => {
                 let boxed = pg_params_box(&params);
                 let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
                     boxed.iter().map(|b| b.as_ref()).collect();
@@ -657,24 +653,14 @@ fn pg_driver_loop(
                     .map_err(|e| e.to_string());
                 let _ = reply.send(r);
             }
-            PgCmd::Query {
-                sql,
-                params,
-                reply,
-            } => {
+            PgCmd::Query { sql, params, reply } => {
                 let boxed = pg_params_box(&params);
                 let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
                     boxed.iter().map(|b| b.as_ref()).collect();
-                let r = client
-                    .query(sql.as_str(), &refs)
-                    .map_err(|e| e.to_string());
+                let r = client.query(sql.as_str(), &refs).map_err(|e| e.to_string());
                 let _ = reply.send(r);
             }
-            PgCmd::QueryOne {
-                sql,
-                params,
-                reply,
-            } => {
+            PgCmd::QueryOne { sql, params, reply } => {
                 let boxed = pg_params_box(&params);
                 let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
                     boxed.iter().map(|b| b.as_ref()).collect();
@@ -690,7 +676,6 @@ fn pg_driver_loop(
         }
     }
 }
-
 
 #[derive(Clone)]
 struct OrbDb {
@@ -800,7 +785,11 @@ fn open_orb_db(target: &str, perms: &crate::permissions::Permissions) -> LuaResu
 
 fn db_query_uses_writer(sql: &str) -> bool {
     let trimmed = sql.trim_start();
-    let upper: String = trimmed.chars().take(16).map(|c| c.to_ascii_uppercase()).collect();
+    let upper: String = trimmed
+        .chars()
+        .take(16)
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
     if upper.starts_with("PRAGMA")
         || upper.starts_with("INSERT")
         || upper.starts_with("UPDATE")
@@ -973,16 +962,14 @@ impl OrbDb {
                 let guard = conn
                     .lock()
                     .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
-                let c = guard
-                    .as_ref()
-                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+                let c = guard.as_ref().ok_or_else(|| {
+                    mlua::Error::RuntimeError("ob:db connection is closed".into())
+                })?;
                 let mut stmt = c.prepare_cached(sql).map_err(|e| {
                     mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})"))
                 })?;
                 stmt.execute(rusqlite::params_from_iter(params.iter()))
-                    .map_err(|e| {
-                        mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})"))
-                    })
+                    .map_err(|e| mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})")))
             }
             DbBackend::Postgres { driver } => {
                 let pg_sql = rewrite_pg_placeholders(sql);
@@ -999,9 +986,14 @@ impl OrbDb {
                         },
                     )
                     .map_err(mlua::Error::RuntimeError)?;
-                let n = driver.wait(reply_rx).map_err(mlua::Error::RuntimeError).map_err(
-                    |e| mlua::Error::RuntimeError(format!("ob:db postgres exec: {e} (SQL: {pg_sql})")),
-                )?;
+                let n = driver
+                    .wait(reply_rx)
+                    .map_err(mlua::Error::RuntimeError)
+                    .map_err(|e| {
+                        mlua::Error::RuntimeError(format!(
+                            "ob:db postgres exec: {e} (SQL: {pg_sql})"
+                        ))
+                    })?;
                 Ok(n as usize)
             }
             DbBackend::Mysql { pool, tx_conn } => {
@@ -1023,12 +1015,12 @@ impl OrbDb {
                 let pool_guard = pool
                     .lock()
                     .map_err(|_| mlua::Error::RuntimeError("ob:db mysql lock poisoned".into()))?;
-                let p = pool_guard
-                    .as_ref()
-                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
-                let mut c = p.get_conn().map_err(|e| {
-                    mlua::Error::RuntimeError(format!("ob:db mysql get_conn: {e}"))
+                let p = pool_guard.as_ref().ok_or_else(|| {
+                    mlua::Error::RuntimeError("ob:db connection is closed".into())
                 })?;
+                let mut c = p
+                    .get_conn()
+                    .map_err(|e| mlua::Error::RuntimeError(format!("ob:db mysql get_conn: {e}")))?;
                 c.exec_drop(sql, mysql::Params::Positional(my_params))
                     .map_err(|e| {
                         mlua::Error::RuntimeError(format!("ob:db mysql exec: {e} (SQL: {sql})"))
@@ -1044,9 +1036,9 @@ impl OrbDb {
                 let guard = conn
                     .lock()
                     .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
-                let c = guard
-                    .as_ref()
-                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+                let c = guard.as_ref().ok_or_else(|| {
+                    mlua::Error::RuntimeError("ob:db connection is closed".into())
+                })?;
                 let mut stmt = c.prepare_cached(sql).map_err(|e| {
                     mlua::Error::RuntimeError(format!("ob:db insert: {e} (SQL: {sql})"))
                 })?;
@@ -1071,11 +1063,14 @@ impl OrbDb {
                         },
                     )
                     .map_err(mlua::Error::RuntimeError)?;
-                let row = driver.wait(reply_rx).map_err(mlua::Error::RuntimeError).map_err(|e| {
-                    mlua::Error::RuntimeError(format!(
-                        "ob:db postgres insert: {e} (SQL: {pg_sql})"
-                    ))
-                })?;
+                let row = driver
+                    .wait(reply_rx)
+                    .map_err(mlua::Error::RuntimeError)
+                    .map_err(|e| {
+                        mlua::Error::RuntimeError(format!(
+                            "ob:db postgres insert: {e} (SQL: {pg_sql})"
+                        ))
+                    })?;
                 let Some(row) = row else {
                     return Ok(0);
                 };
@@ -1104,12 +1099,12 @@ impl OrbDb {
                 let pool_guard = pool
                     .lock()
                     .map_err(|_| mlua::Error::RuntimeError("ob:db mysql lock poisoned".into()))?;
-                let p = pool_guard
-                    .as_ref()
-                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
-                let mut c = p.get_conn().map_err(|e| {
-                    mlua::Error::RuntimeError(format!("ob:db mysql get_conn: {e}"))
+                let p = pool_guard.as_ref().ok_or_else(|| {
+                    mlua::Error::RuntimeError("ob:db connection is closed".into())
                 })?;
+                let mut c = p
+                    .get_conn()
+                    .map_err(|e| mlua::Error::RuntimeError(format!("ob:db mysql get_conn: {e}")))?;
                 c.exec_drop(sql, mysql::Params::Positional(my_params))
                     .map_err(|e| mlua::Error::RuntimeError(format!("ob:db mysql insert: {e}")))?;
                 Ok(c.last_insert_id() as i64)
@@ -1137,9 +1132,9 @@ impl OrbDb {
                 let guard = conn
                     .lock()
                     .map_err(|_| mlua::Error::RuntimeError("ob:db lock poisoned".into()))?;
-                let c = guard
-                    .as_ref()
-                    .ok_or_else(|| mlua::Error::RuntimeError("ob:db connection is closed".into()))?;
+                let c = guard.as_ref().ok_or_else(|| {
+                    mlua::Error::RuntimeError("ob:db connection is closed".into())
+                })?;
                 run_db_cached_query(lua, c, sql, params)
             }
             DbBackend::Postgres { driver } => {
@@ -1157,11 +1152,14 @@ impl OrbDb {
                         },
                     )
                     .map_err(mlua::Error::RuntimeError)?;
-                let rows = driver.wait(reply_rx).map_err(mlua::Error::RuntimeError).map_err(|e| {
-                    mlua::Error::RuntimeError(format!(
-                        "ob:db postgres query: {e} (SQL: {pg_sql})"
-                    ))
-                })?;
+                let rows = driver
+                    .wait(reply_rx)
+                    .map_err(mlua::Error::RuntimeError)
+                    .map_err(|e| {
+                        mlua::Error::RuntimeError(format!(
+                            "ob:db postgres query: {e} (SQL: {pg_sql})"
+                        ))
+                    })?;
                 let result = lua.create_table()?;
                 for (row_idx, row) in rows.iter().enumerate() {
                     let cols = row.columns();
@@ -1357,10 +1355,13 @@ impl UserData for OrbDb {
             this.exec_sql(&sql, &p)
         });
 
-        methods.add_method("query", |lua, this, (sql, params): (String, Option<Table>)| {
-            let p = lua_table_to_sql_params(params)?;
-            this.query_rows(lua, &sql, &p)
-        });
+        methods.add_method(
+            "query",
+            |lua, this, (sql, params): (String, Option<Table>)| {
+                let p = lua_table_to_sql_params(params)?;
+                this.query_rows(lua, &sql, &p)
+            },
+        );
 
         methods.add_method(
             "query_one",
@@ -1454,7 +1455,10 @@ impl UserData for OrbTable {
         // DAO: Tasks:create({ title = "..." }) -> row criada
         methods.add_method("create", |lua, this, row: Table| {
             let id = this.insert_row(row)?;
-            let sql = format!("SELECT * FROM {} WHERE {} = ? LIMIT 1", this.name, this.pk_col);
+            let sql = format!(
+                "SELECT * FROM {} WHERE {} = ? LIMIT 1",
+                this.name, this.pk_col
+            );
             let rows = this.db.query_rows(lua, &sql, &[SqlValue::Integer(id)])?;
             if rows.raw_len() == 0 {
                 Ok(Value::Nil)
@@ -1465,7 +1469,10 @@ impl UserData for OrbTable {
 
         // DAO: Tasks:find(id) -> row | nil
         methods.add_method("find", |lua, this, id: Value| {
-            let sql = format!("SELECT * FROM {} WHERE {} = ? LIMIT 1", this.name, this.pk_col);
+            let sql = format!(
+                "SELECT * FROM {} WHERE {} = ? LIMIT 1",
+                this.name, this.pk_col
+            );
             let rows = this.db.query_rows(lua, &sql, &[lua_val_to_sql(id)?])?;
             if rows.raw_len() == 0 {
                 Ok(Value::Nil)
@@ -1505,7 +1512,10 @@ impl UserData for OrbTable {
             let sql = if where_sql.is_empty() {
                 format!("SELECT COUNT(*) as total FROM {}", this.name)
             } else {
-                format!("SELECT COUNT(*) as total FROM {} WHERE {where_sql}", this.name)
+                format!(
+                    "SELECT COUNT(*) as total FROM {} WHERE {where_sql}",
+                    this.name
+                )
             };
             let rows = this.db.query_rows(lua, &sql, &params)?;
             if rows.raw_len() == 0 {
@@ -2051,11 +2061,7 @@ pub fn build_db_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 // ============================================================================
 
 fn validate_ident(name: &str) -> LuaResult<()> {
-    if name.is_empty()
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_')
-    {
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(mlua::Error::RuntimeError(format!(
             "ob:db invalid SQL identifier '{name}'"
         )));
@@ -2093,7 +2099,10 @@ fn validate_select_col(expr: &str) -> LuaResult<()> {
 }
 
 fn validate_op(op: &str) -> LuaResult<()> {
-    if matches!(op, "=" | "!=" | "<>" | "<" | "<=" | ">" | ">=" | "LIKE" | "like") {
+    if matches!(
+        op,
+        "=" | "!=" | "<>" | "<" | "<=" | ">" | ">=" | "LIKE" | "like"
+    ) {
         Ok(())
     } else {
         Err(mlua::Error::RuntimeError(format!(
@@ -2153,7 +2162,9 @@ mod tests {
     fn rewrites_pg_placeholders_and_generates_multi_dialect_ddl() {
         use super::{ColumnSpec, DbDialect, rewrite_pg_placeholders};
         assert_eq!(
-            rewrite_pg_placeholders("SELECT * FROM users WHERE email = ? AND bio != 'what?' AND id = ?"),
+            rewrite_pg_placeholders(
+                "SELECT * FROM users WHERE email = ? AND bio != 'what?' AND id = ?"
+            ),
             "SELECT * FROM users WHERE email = $1 AND bio != 'what?' AND id = $2"
         );
 
@@ -2182,23 +2193,41 @@ mod tests {
             rewrite_pg_placeholders("SELECT 'it''s a ?' FROM t WHERE b = ?"),
             "SELECT 'it''s a ?' FROM t WHERE b = $1"
         );
-        assert_eq!(DbDialect::from_target("postgres://u:p@localhost/app"), DbDialect::Postgres);
-        assert_eq!(DbDialect::from_target("postgresql://localhost/app"), DbDialect::Postgres);
-        assert_eq!(DbDialect::from_target("mysql://u:p@localhost/app"), DbDialect::Mysql);
+        assert_eq!(
+            DbDialect::from_target("postgres://u:p@localhost/app"),
+            DbDialect::Postgres
+        );
+        assert_eq!(
+            DbDialect::from_target("postgresql://localhost/app"),
+            DbDialect::Postgres
+        );
+        assert_eq!(
+            DbDialect::from_target("mysql://u:p@localhost/app"),
+            DbDialect::Mysql
+        );
         assert_eq!(DbDialect::from_target("storage/app.db"), DbDialect::Sqlite);
 
         let mut id_col = ColumnSpec::new("INTEGER");
         id_col.primary_key = true;
         id_col.auto_increment = true;
-        assert_eq!(id_col.to_ddl_for("id", DbDialect::Sqlite), "id INTEGER PRIMARY KEY AUTOINCREMENT");
-        assert_eq!(id_col.to_ddl_for("id", DbDialect::Postgres), "id BIGSERIAL PRIMARY KEY");
-        assert_eq!(id_col.to_ddl_for("id", DbDialect::Mysql), "id BIGINT PRIMARY KEY AUTO_INCREMENT");
+        assert_eq!(
+            id_col.to_ddl_for("id", DbDialect::Sqlite),
+            "id INTEGER PRIMARY KEY AUTOINCREMENT"
+        );
+        assert_eq!(
+            id_col.to_ddl_for("id", DbDialect::Postgres),
+            "id BIGSERIAL PRIMARY KEY"
+        );
+        assert_eq!(
+            id_col.to_ddl_for("id", DbDialect::Mysql),
+            "id BIGINT PRIMARY KEY AUTO_INCREMENT"
+        );
     }
 
     #[tokio::test]
     async fn exposed_style_schema_dsl_dao_and_transaction() {
-        let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new())
-            .unwrap();
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
 
         let script = r#"
             local db_mod = require("ob:db")
@@ -2291,4 +2320,3 @@ mod tests {
         rt.eval_source(script, "@ob_db_test").await.unwrap();
     }
 }
-

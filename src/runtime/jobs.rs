@@ -2,7 +2,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use mlua::{Function, Lua, LuaSerdeExt, Result as LuaResult, Table, UserData, UserDataMethods, Value};
+use mlua::{
+    Function, Lua, LuaSerdeExt, Result as LuaResult, Table, UserData, UserDataMethods, Value,
+};
 use rusqlite::{Connection, params};
 
 use crate::runtime::stdlib::RuntimeContext;

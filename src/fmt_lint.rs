@@ -34,7 +34,10 @@ fn collect_recursive(path: &Path, include_html: bool, out: &mut Vec<PathBuf>) ->
         return Ok(());
     }
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-    if matches!(name, ".git" | "target" | "node_modules" | ".ob" | ".cache" | "dist" | "site") {
+    if matches!(
+        name,
+        ".git" | "target" | "node_modules" | ".ob" | ".cache" | "dist" | "site"
+    ) {
         return Ok(());
     }
     for entry in std::fs::read_dir(path)
@@ -79,8 +82,7 @@ pub fn format_lua_source(src: &str, indent_width: usize) -> String {
         }
 
         // Dedent BEFORE emitting line if line begins with a closing keyword/delimiter
-        let starts_closing = trimmed.starts_with("end")
-            && boundary_after(trimmed, 3)
+        let starts_closing = trimmed.starts_with("end") && boundary_after(trimmed, 3)
             || trimmed.starts_with("else") && boundary_after(trimmed, 4)
             || trimmed.starts_with("elseif") && boundary_after(trimmed, 6)
             || trimmed.starts_with("until") && boundary_after(trimmed, 5)
@@ -213,15 +215,14 @@ pub fn run_fmt(paths: &[PathBuf], check: bool) -> Result<()> {
             for f in &unformatted {
                 eprintln!("  needs formatting: {f}");
             }
-            bail!("{} file(s) are not formatted (run `ob fmt`)", unformatted.len());
+            bail!(
+                "{} file(s) are not formatted (run `ob fmt`)",
+                unformatted.len()
+            );
         }
         println!("All {} file(s) are properly formatted.", files.len());
     } else {
-        println!(
-            "Formatted {} of {} file(s).",
-            formatted_count,
-            files.len()
-        );
+        println!("Formatted {} of {} file(s).", formatted_count, files.len());
     }
 
     Ok(())
@@ -288,9 +289,8 @@ pub fn lint_source(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
     if filename.ends_with(".tyl") {
         for (idx, line) in raw.lines().enumerate() {
             let trimmed = line.trim();
-            let looks_like_markup = trimmed.starts_with("return \"")
-                && trimmed.contains('<')
-                && trimmed.ends_with('"');
+            let looks_like_markup =
+                trimmed.starts_with("return \"") && trimmed.contains('<') && trimmed.ends_with('"');
             if !looks_like_markup {
                 continue;
             }
@@ -378,12 +378,18 @@ pub fn run_lint(paths: &[PathBuf]) -> Result<()> {
             } else {
                 warnings += 1;
             }
-            eprintln!("{}:{}: [{}] {}: {}", d.file, d.line, d.severity, d.code, d.message);
+            eprintln!(
+                "{}:{}: [{}] {}: {}",
+                d.file, d.line, d.severity, d.code, d.message
+            );
         }
     }
 
     if errors > 0 {
-        bail!("lint failed: {errors} error(s), {warnings} warning(s) across {} file(s)", files.len());
+        bail!(
+            "lint failed: {errors} error(s), {warnings} warning(s) across {} file(s)",
+            files.len()
+        );
     }
     println!(
         "Lint passed: 0 errors, {warnings} warning(s) across {} file(s).",

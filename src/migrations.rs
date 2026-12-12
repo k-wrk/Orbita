@@ -107,8 +107,8 @@ impl MigrationDb {
             }
             DbDialect::Sqlite => {
                 if target == ":memory:" {
-                    let c = Connection::open_in_memory()
-                        .context("failed to open in-memory sqlite")?;
+                    let c =
+                        Connection::open_in_memory().context("failed to open in-memory sqlite")?;
                     return Ok(Self::Sqlite(c));
                 }
                 let db_path = if Path::new(&target).is_absolute() {
@@ -171,10 +171,9 @@ impl MigrationDb {
                 }
             }
             Self::Postgres(client) => {
-                for row in client.query(
-                    "SELECT name FROM _orbita_migrations ORDER BY name ASC",
-                    &[],
-                )? {
+                for row in
+                    client.query("SELECT name FROM _orbita_migrations ORDER BY name ASC", &[])?
+                {
                     list.push(row.get::<_, String>(0));
                 }
             }
@@ -266,10 +265,8 @@ impl MigrationDb {
                 client.batch_execute("BEGIN;")?;
                 match client.batch_execute(down_sql) {
                     Ok(()) => {
-                        client.execute(
-                            "DELETE FROM _orbita_migrations WHERE name = $1",
-                            &[&name],
-                        )?;
+                        client
+                            .execute("DELETE FROM _orbita_migrations WHERE name = $1", &[&name])?;
                         client.batch_execute("COMMIT;")?;
                         Ok(())
                     }
@@ -283,10 +280,7 @@ impl MigrationDb {
                 conn.query_drop("START TRANSACTION;")?;
                 match conn.query_drop(down_sql) {
                     Ok(()) => {
-                        conn.exec_drop(
-                            "DELETE FROM _orbita_migrations WHERE name = ?",
-                            (name,),
-                        )?;
+                        conn.exec_drop("DELETE FROM _orbita_migrations WHERE name = ?", (name,))?;
                         conn.query_drop("COMMIT;")?;
                         Ok(())
                     }
@@ -346,9 +340,7 @@ pub fn rollback_migrations(project_dir: &Path, steps: usize) -> Result<Vec<Strin
         })?;
         let (_, down_sql) = split_up_down_sql(&raw);
         let down = down_sql.ok_or_else(|| {
-            anyhow::anyhow!(
-                "migration '{name}' has no '-- +migrate Down' section to roll back"
-            )
+            anyhow::anyhow!("migration '{name}' has no '-- +migrate Down' section to roll back")
         })?;
         db.rollback_one(&name, &down)?;
         rolled_back.push(name);

@@ -3,7 +3,10 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
-use mlua::{Function, Lua, LuaSerdeExt, RegistryKey, Result as LuaResult, Table, UserData, UserDataMethods, Value};
+use mlua::{
+    Function, Lua, LuaSerdeExt, RegistryKey, Result as LuaResult, Table, UserData, UserDataMethods,
+    Value,
+};
 use rusqlite::{Connection, params};
 
 use crate::runtime::context::{now_unix_secs, parse_duration_secs};
@@ -33,7 +36,8 @@ impl WorkflowStore {
                 }
             }
         }
-        let conn = Connection::open(path).map_err(|e| format!("ob:workflow open('{path}'): {e}"))?;
+        let conn =
+            Connection::open(path).map_err(|e| format!("ob:workflow open('{path}'): {e}"))?;
         conn.execute_batch(
             r#"
             PRAGMA journal_mode = WAL;
@@ -179,7 +183,9 @@ impl UserData for WorkflowRunHandle {
                     match func.call::<Value>(()) {
                         Ok(val) => {
                             let serialized = serde_json::to_string(&val).map_err(|e| {
-                                mlua::Error::RuntimeError(format!("workflow step '{key}' json: {e}"))
+                                mlua::Error::RuntimeError(format!(
+                                    "workflow step '{key}' json: {e}"
+                                ))
                             })?;
                             this.store
                                 .save_step(&this.run_id, &key, &serialized)
@@ -203,14 +209,15 @@ impl UserData for WorkflowRunHandle {
         // run:sleep(duration_str_or_secs)
         methods.add_method("sleep", |_, this, dur: Value| {
             let secs = match dur {
-                Value::String(s) => parse_duration_secs(&s.to_str()?)
-                    .map_err(mlua::Error::RuntimeError)?,
+                Value::String(s) => {
+                    parse_duration_secs(&s.to_str()?).map_err(mlua::Error::RuntimeError)?
+                }
                 Value::Integer(n) if n >= 0 => n as u64,
                 Value::Number(n) if n >= 0.0 => n as u64,
                 _ => {
                     return Err(mlua::Error::RuntimeError(
                         "run:sleep expects duration string (e.g. '3d', '10m') or seconds".into(),
-                    ))
+                    ));
                 }
             };
 
@@ -235,9 +242,18 @@ impl UserData for WorkflowRunHandle {
                             return Ok(true);
                         }
                         this.store
-                            .set_workflow_state(&this.run_id, "sleeping", Some(wake_at), None, None, None)
+                            .set_workflow_state(
+                                &this.run_id,
+                                "sleeping",
+                                Some(wake_at),
+                                None,
+                                None,
+                                None,
+                            )
                             .map_err(mlua::Error::RuntimeError)?;
-                        return Err(mlua::Error::RuntimeError(format!("{SUSPEND_MARKER}:sleeping")));
+                        return Err(mlua::Error::RuntimeError(format!(
+                            "{SUSPEND_MARKER}:sleeping"
+                        )));
                     }
                 }
             }
@@ -257,7 +273,9 @@ impl UserData for WorkflowRunHandle {
             this.store
                 .set_workflow_state(&this.run_id, "sleeping", Some(wake_at), None, None, None)
                 .map_err(mlua::Error::RuntimeError)?;
-            Err(mlua::Error::RuntimeError(format!("{SUSPEND_MARKER}:sleeping")))
+            Err(mlua::Error::RuntimeError(format!(
+                "{SUSPEND_MARKER}:sleeping"
+            )))
         });
 
         // run:wait(event, opts?) -> payload
@@ -274,12 +292,16 @@ impl UserData for WorkflowRunHandle {
                     return lua.to_value(&parsed);
                 }
 
-                let timeout_secs: Option<u64> = opts.as_ref().and_then(|o| match o.get::<Value>("timeout").ok()? {
-                    Value::String(s) => s.to_str().ok().and_then(|x| parse_duration_secs(&x).ok()),
-                    Value::Integer(n) if n > 0 => Some(n as u64),
-                    Value::Number(n) if n > 0.0 => Some(n as u64),
-                    _ => None,
-                });
+                let timeout_secs: Option<u64> =
+                    opts.as_ref()
+                        .and_then(|o| match o.get::<Value>("timeout").ok()? {
+                            Value::String(s) => {
+                                s.to_str().ok().and_then(|x| parse_duration_secs(&x).ok())
+                            }
+                            Value::Integer(n) if n > 0 => Some(n as u64),
+                            Value::Number(n) if n > 0.0 => Some(n as u64),
+                            _ => None,
+                        });
 
                 let now = now_unix_secs() as i64;
                 let wait_key = format!("__wait_{event}");
@@ -319,16 +341,11 @@ impl UserData for WorkflowRunHandle {
                 }
 
                 this.store
-                    .set_workflow_state(
-                        &this.run_id,
-                        "waiting",
-                        deadline,
-                        Some(&event),
-                        None,
-                        None,
-                    )
+                    .set_workflow_state(&this.run_id, "waiting", deadline, Some(&event), None, None)
                     .map_err(mlua::Error::RuntimeError)?;
-                Err(mlua::Error::RuntimeError(format!("{SUSPEND_MARKER}:waiting")))
+                Err(mlua::Error::RuntimeError(format!(
+                    "{SUSPEND_MARKER}:waiting"
+                )))
             },
         );
     }
@@ -336,7 +353,10 @@ impl UserData for WorkflowRunHandle {
 
 fn execute_run(lua: &Lua, store: &Arc<WorkflowStore>, run_id: &str) -> LuaResult<String> {
     let (name, input_json): (String, String) = {
-        let conn = store.conn.lock().map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+        let conn = store
+            .conn
+            .lock()
+            .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
         conn.query_row(
             "SELECT name, input FROM _orbita_workflows WHERE id = ?1",
             params![run_id],
@@ -415,7 +435,8 @@ pub fn build_workflow_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table>
             if let Some(s) = holder.read().unwrap().as_ref() {
                 return Ok(s.clone());
             }
-            let s = Arc::new(WorkflowStore::open(&default_path).map_err(mlua::Error::RuntimeError)?);
+            let s =
+                Arc::new(WorkflowStore::open(&default_path).map_err(mlua::Error::RuntimeError)?);
             *holder.write().unwrap() = Some(s.clone());
             Ok(s)
         }

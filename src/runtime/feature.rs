@@ -86,7 +86,11 @@ impl FeatureStore {
                 .map_err(|e| e.to_string())?;
             let rows = stmt
                 .query_map(params![sc], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)? != 0))
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)? != 0,
+                    ))
                 })
                 .map_err(|e| e.to_string())?;
             for r in rows.flatten() {
@@ -98,7 +102,11 @@ impl FeatureStore {
                 .map_err(|e| e.to_string())?;
             let rows = stmt
                 .query_map([], |r| {
-                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)? != 0))
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)? != 0,
+                    ))
                 })
                 .map_err(|e| e.to_string())?;
             for r in rows.flatten() {
@@ -112,7 +120,10 @@ impl FeatureStore {
 fn scope_key_from_value(val: &Value) -> String {
     match val {
         Value::Nil => "global".into(),
-        Value::String(s) => s.to_str().map(|x| x.to_string()).unwrap_or_else(|_| "global".into()),
+        Value::String(s) => s
+            .to_str()
+            .map(|x| x.to_string())
+            .unwrap_or_else(|_| "global".into()),
         Value::Integer(n) => n.to_string(),
         Value::Number(n) => n.to_string(),
         Value::Table(tbl) => {
@@ -163,10 +174,7 @@ pub fn build_feature_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> 
             if let Some(s) = holder.read().unwrap().as_ref() {
                 return Ok(s.clone());
             }
-            let s = Arc::new(
-                FeatureStore::open(&default_path)
-                    .map_err(mlua::Error::RuntimeError)?,
-            );
+            let s = Arc::new(FeatureStore::open(&default_path).map_err(mlua::Error::RuntimeError)?);
             *holder.write().unwrap() = Some(s.clone());
             Ok(s)
         }
@@ -212,11 +220,17 @@ pub fn build_feature_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> 
                 let sk = scope_key_from_value(&scope_val);
 
                 if sk != "global" {
-                    if let Some(v) = s.get_override(&name, &sk).map_err(mlua::Error::RuntimeError)? {
+                    if let Some(v) = s
+                        .get_override(&name, &sk)
+                        .map_err(mlua::Error::RuntimeError)?
+                    {
                         return Ok(v);
                     }
                 }
-                if let Some(v) = s.get_override(&name, "global").map_err(mlua::Error::RuntimeError)? {
+                if let Some(v) = s
+                    .get_override(&name, "global")
+                    .map_err(mlua::Error::RuntimeError)?
+                {
                     return Ok(v);
                 }
 
@@ -238,8 +252,12 @@ pub fn build_feature_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> 
             "activate",
             lua.create_function(move |_, (name, scope): (String, Option<Value>)| {
                 let s = get_store()?;
-                let sk = scope.as_ref().map(scope_key_from_value).unwrap_or_else(|| "global".into());
-                s.set_override(&name, &sk, true).map_err(mlua::Error::RuntimeError)
+                let sk = scope
+                    .as_ref()
+                    .map(scope_key_from_value)
+                    .unwrap_or_else(|| "global".into());
+                s.set_override(&name, &sk, true)
+                    .map_err(mlua::Error::RuntimeError)
             })?,
         )?;
     }
@@ -251,8 +269,12 @@ pub fn build_feature_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> 
             "deactivate",
             lua.create_function(move |_, (name, scope): (String, Option<Value>)| {
                 let s = get_store()?;
-                let sk = scope.as_ref().map(scope_key_from_value).unwrap_or_else(|| "global".into());
-                s.set_override(&name, &sk, false).map_err(mlua::Error::RuntimeError)
+                let sk = scope
+                    .as_ref()
+                    .map(scope_key_from_value)
+                    .unwrap_or_else(|| "global".into());
+                s.set_override(&name, &sk, false)
+                    .map_err(mlua::Error::RuntimeError)
             })?,
         )?;
     }
@@ -264,7 +286,10 @@ pub fn build_feature_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> 
             "forget",
             lua.create_function(move |_, (name, scope): (String, Option<Value>)| {
                 let s = get_store()?;
-                let sk = scope.as_ref().map(scope_key_from_value).unwrap_or_else(|| "global".into());
+                let sk = scope
+                    .as_ref()
+                    .map(scope_key_from_value)
+                    .unwrap_or_else(|| "global".into());
                 s.forget(&name, &sk).map_err(mlua::Error::RuntimeError)
             })?,
         )?;

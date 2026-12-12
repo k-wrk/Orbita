@@ -2153,7 +2153,10 @@ mod tests {
                 d = mongodb::bson::doc! { "$and": [ d ] };
             }
             let nested = mongodb::bson::doc! { "a": { "b": [ { op: 1 } ] } };
-            assert!(validate_filter(&nested, false).is_err(), "{op} nested in a field");
+            assert!(
+                validate_filter(&nested, false).is_err(),
+                "{op} nested in a field"
+            );
         }
         assert!(validate_filter(&mongodb::bson::doc! { "age": { "$gt": 3 } }, false).is_ok());
     }
