@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **All guides are bundled into the binary** (LB-01). `ob docs <topic>` prints the full guide for
+  `ob:router`, `ob:db`, `ob:mongo`, `ob:cache`, `ob:auth`, `ob:cli`, `templates` and `typelua`
+  (the other topics keep their summary); any guide is available by path or unique file name
+  (`ob docs stdlib/db`, `ob docs testing-guide`), and `ob search` searches every guide. The blog is
+  not bundled.
 - **Project kit in the `--web` and `--api` scaffolds**: a `justfile` (`dev`, `up`, `doctor`,
   `test`, `check`, `migrate`, `build`, `down`), `docker-compose.yml` (PostgreSQL, plus optional
   Redis and MongoDB behind compose profiles, on shifted ports 5433 / 6380 / 27018), `infra/dev.sh`

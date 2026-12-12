@@ -5,7 +5,45 @@ use anyhow::Result;
 struct DocEntry {
     topic: &'static str,
     title: &'static str,
+    /// Short summary, used when the topic has no full guide.
     body: &'static str,
+}
+
+include!(concat!(env!("OUT_DIR"), "/guides.rs"));
+
+/// The full guide behind a topic, when there is one.
+fn guide_for_topic(topic: &str) -> Option<&'static str> {
+    let slug = match topic {
+        "ob:router" => "fullstack/meta-framework",
+        "ob:db" => "stdlib/db",
+        "ob:mongo" => "stdlib/mongo",
+        "ob:cache" => "stdlib/cache",
+        "ob:auth" => "stdlib/auth",
+        "ob:cli" => "stdlib/cli",
+        "templates" => "fullstack/templates",
+        "typelua" => "typelua/index",
+        _ => return None,
+    };
+    guide_by_slug(slug)
+}
+
+fn guide_by_slug(slug: &str) -> Option<&'static str> {
+    GUIDES.iter().find(|(s, _)| *s == slug).map(|(_, b)| *b)
+}
+
+/// A guide named by its path (`stdlib/db`) or, when unique, by its file name (`testing-guide`).
+fn find_guide(name: &str) -> Option<&'static str> {
+    let n = name.trim().trim_end_matches(".md").to_ascii_lowercase();
+    if let Some(b) = guide_by_slug(&n) {
+        return Some(b);
+    }
+    let mut hits = GUIDES
+        .iter()
+        .filter(|(s, _)| s.rsplit('/').next() == Some(n.as_str()));
+    match (hits.next(), hits.next()) {
+        (Some((_, b)), None) => Some(*b),
+        _ => None,
+    }
 }
 
 const DOC_TOPICS: &[DocEntry] = &[
@@ -182,16 +220,25 @@ local msg = i18n.t("errors.required", { field = "email" })
     },
 ];
 
-pub fn print_docs(topic: Option<&str>) -> Result<()> {
+/// The text `ob docs [topic]` prints.
+pub fn docs_text(topic: Option<&str>) -> Result<String> {
+    let mut out = String::new();
     match topic {
         None => {
-            println!("Orbita Offline Reference (`ob docs <topic>`):\n");
+            out.push_str("Orbita Offline Reference (`ob docs <topic>`):\n\n");
             for entry in DOC_TOPICS {
-                println!("  {:<12} {}", entry.topic, entry.title);
+                out.push_str(&format!("  {:<12} {}\n", entry.topic, entry.title));
             }
-            println!("\nSearch across all topics: ob search <query>");
-            println!("Online docs & llms.txt:   https://k-wrk.github.io/Orbita/llms.txt");
-            Ok(())
+            out.push_str("\nEvery guide is bundled too: `ob docs <guide>`, for example:\n");
+            for (slug, body) in GUIDES {
+                let title = body
+                    .lines()
+                    .find_map(|l| l.strip_prefix("# "))
+                    .unwrap_or("");
+                out.push_str(&format!("  {slug:<34} {title}\n"));
+            }
+            out.push_str("\nSearch across everything: ob search <query>\n");
+            out.push_str("Online docs & llms.txt:   https://k-wrk.github.io/Orbita/llms.txt\n");
         }
         Some(q) => {
             let needle = q.trim().to_ascii_lowercase();
@@ -201,41 +248,83 @@ pub fn print_docs(topic: Option<&str>) -> Result<()> {
                         .trim_start_matches("ob:")
                         .eq_ignore_ascii_case(&needle)
             }) {
-                println!("{}", entry.body.trim());
-                return Ok(());
+                let body = guide_for_topic(entry.topic).unwrap_or(entry.body);
+                return Ok(format!("{}\n", body.trim()));
+            }
+            if let Some(body) = find_guide(&needle) {
+                return Ok(format!("{}\n", body.trim()));
             }
             anyhow::bail!(
                 "unknown docs topic '{q}'. Run `ob docs` to list available topics or `ob search {q}`."
             );
         }
     }
+    Ok(out)
 }
 
-pub fn search_docs(query: &str) -> Result<()> {
+pub fn print_docs(topic: Option<&str>) -> Result<()> {
+    print!("{}", docs_text(topic)?);
+    Ok(())
+}
+
+/// The text `ob search <query>` prints: every summary topic and every bundled guide.
+pub fn search_text(query: &str) -> Result<String> {
     let needle = query.trim().to_ascii_lowercase();
     if needle.is_empty() {
         anyhow::bail!("search query cannot be empty");
     }
+    let mut out = String::new();
     let mut hits = 0usize;
-    for entry in DOC_TOPICS {
-        let mut matched_lines = Vec::new();
-        for line in entry.body.lines() {
-            if line.to_ascii_lowercase().contains(&needle) {
-                matched_lines.push(line.trim());
-            }
+    let mut seen_guides: Vec<&str> = Vec::new();
+    let report = |label: String, title: &str, body: &str, out: &mut String| {
+        let lines: Vec<&str> = body
+            .lines()
+            .filter(|l| l.to_ascii_lowercase().contains(&needle))
+            .map(str::trim)
+            .collect();
+        if lines.is_empty() && !title.to_ascii_lowercase().contains(&needle) {
+            return false;
         }
-        if !matched_lines.is_empty() || entry.title.to_ascii_lowercase().contains(&needle) {
-            hits += 1;
-            println!("[{}] {}", entry.topic, entry.title);
-            for l in matched_lines.into_iter().take(4) {
-                println!("  {l}");
+        out.push_str(&format!("[{label}] {title}\n"));
+        for l in lines.iter().take(4) {
+            out.push_str(&format!("  {l}\n"));
+        }
+        out.push('\n');
+        true
+    };
+    for entry in DOC_TOPICS {
+        // A topic backed by a full guide is reported through the guide.
+        if let Some(g) = guide_for_topic(entry.topic) {
+            seen_guides.push(g);
+            if report(entry.topic.to_string(), entry.title, g, &mut out) {
+                hits += 1;
             }
-            println!();
+        } else if report(entry.topic.to_string(), entry.title, entry.body, &mut out) {
+            hits += 1;
+        }
+    }
+    for (slug, body) in GUIDES {
+        if seen_guides.contains(body) {
+            continue;
+        }
+        let title = body
+            .lines()
+            .find_map(|l| l.strip_prefix("# "))
+            .unwrap_or(slug);
+        if report(slug.to_string(), title, body, &mut out) {
+            hits += 1;
         }
     }
     if hits == 0 {
-        println!("No documentation matches for '{query}'. Run `ob docs` to list topics.");
+        out.push_str(&format!(
+            "No documentation matches for '{query}'. Run `ob docs` to list topics.\n"
+        ));
     }
+    Ok(out)
+}
+
+pub fn search_docs(query: &str) -> Result<()> {
+    print!("{}", search_text(query)?);
     Ok(())
 }
 
@@ -281,6 +370,55 @@ This project uses **Orbita (`ob`)** with **TypeLua (`.tyl`)** — modern Lua wit
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn topics_print_the_full_bundled_guide() {
+        let db = docs_text(Some("ob:db")).unwrap();
+        assert!(
+            db.lines().count() > 200,
+            "only {} lines",
+            db.lines().count()
+        );
+        assert!(db.starts_with("# Database & Query Builder"));
+        // Topics without a guide keep their summary.
+        assert!(docs_text(Some("ob:i18n")).unwrap().contains("set_locale"));
+    }
+
+    #[test]
+    fn any_guide_is_reachable_by_path_or_unique_file_name() {
+        let a = docs_text(Some("guides/testing-guide")).unwrap();
+        let b = docs_text(Some("testing-guide")).unwrap();
+        assert_eq!(a, b);
+        assert!(
+            docs_text(Some("tooling/doctor-and-routes"))
+                .unwrap()
+                .contains("ob doctor")
+        );
+        assert!(docs_text(Some("no-such-guide")).is_err());
+    }
+
+    #[test]
+    fn the_listing_names_guides_and_the_blog_is_not_bundled() {
+        let list = docs_text(None).unwrap();
+        assert!(list.contains("stdlib/db") && list.contains("tooling/doctor-and-routes"));
+        assert!(GUIDES.iter().all(|(s, _)| !s.starts_with("blog/")));
+        assert!(GUIDES.len() > 60, "{}", GUIDES.len());
+    }
+
+    #[test]
+    fn search_covers_guides_that_have_no_summary_topic() {
+        // `schema-derived` appears only in the db guide; `modes_sha256`-style needles in no summary.
+        let r = search_text("Schema-derived migrations").unwrap();
+        assert!(r.contains("[ob:db]"), "{r}");
+        let r = search_text("ob doctor").unwrap();
+        assert!(r.contains("[tooling/doctor-and-routes]"), "{r}");
+        assert!(
+            search_text("zzz-nothing-matches-this")
+                .unwrap()
+                .contains("No documentation matches")
+        );
+        assert!(search_text("  ").is_err());
+    }
 
     #[test]
     fn docs_and_search_find_builtin_topics() {
