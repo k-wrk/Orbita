@@ -24,7 +24,7 @@ ob --version
 
 ## Install via Cargo (Rust)
 
-If you have the Rust toolchain installed (`rustup`, **Rust 1.94 or newer**), you can install or update `ob` directly from Git:
+If you have the Rust toolchain installed (`rustup`, **Rust 1.94.1 or newer**), you can install or update `ob` directly from Git:
 
 ```bash
 cargo install --git https://github.com/k-wrk/Orbita.git

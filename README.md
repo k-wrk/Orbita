@@ -52,7 +52,7 @@ curl -fsSL https://k-wrk.github.io/Orbita/install.sh | sh
 ob --version
 ```
 
-### Via Cargo (macOS, Linux & Windows — Rust 1.94+)
+### Via Cargo (macOS, Linux & Windows — Rust 1.94.1+)
 
 ```bash
 cargo install --git https://github.com/k-wrk/Orbita.git

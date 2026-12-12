@@ -167,3 +167,66 @@ async fn m06_fetch_refuses_internal_destinations() {
     .await
     .unwrap();
 }
+
+fn prod_runtime(tag: &str) -> (OrbRuntime, PathBuf) {
+    let d = std::env::temp_dir().join(format!("ob-prod-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("config.toml"), "[app]\nenv = \"production\"\n").unwrap();
+    let rt = OrbRuntime::new(d.clone(), Permissions::default(), None, Vec::new()).unwrap();
+    (rt, d)
+}
+
+/// C-02 / C-03: in production a 500 never leaks a stack trace and the profiler is hidden.
+#[tokio::test]
+async fn c02_c03_production_hides_traces_and_profiler() {
+    let (rt, dir) = prod_runtime("c02");
+    rt.eval_source(
+        r#"
+        local router = require("ob:router")
+        local app = router.new()
+            :get("/boom", function(ctx) error("secret internal detail /srv/app/secret.lua") end)
+        local r = app:handle({ method = "GET", path = "/boom", query = {} })
+        assert(r.status == 500)
+        local body = tostring(r.body or "")
+        assert(not body:find("secret internal detail"), "error text leaked: " .. body)
+        assert(not body:find("stack traceback"), "stack trace leaked")
+        assert(not body:find("/srv/app"), "path leaked")
+        local dbg = app:handle({ method = "GET", path = "/__orbita/debug", query = {} })
+        assert(dbg.status == 404, "profiler reachable in production: " .. tostring(dbg.status))
+        local nf = app:handle({ method = "GET", path = "/nope", query = {} })
+        assert(nf.status == 404)
+    "#,
+        "@c02",
+    )
+    .await
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Route params, query strings and JSON responses survive the dispatch pipeline.
+#[tokio::test]
+async fn dispatch_params_query_and_json() {
+    rt().eval_source(
+        r#"
+        local router = require("ob:router")
+        local app = router.new()
+            :get("/users/[id]", function(ctx)
+                return ctx:json({ id = ctx.params.id, q = ctx.query.q })
+            end)
+            :post("/echo", function(ctx) return ctx:text("posted") end)
+        local r = app:handle({ method = "GET", path = "/users/42", query = { q = "x" } })
+        assert(r.status == 200)
+        assert(tostring(r.body):find('"id":"42"') or tostring(r.body):find('"id": "42"'))
+        assert(tostring(r.headers["Content-Type"]):find("application/json"))
+        assert(app:handle({ method = "DELETE", path = "/users/42", query = {} }).status == 405
+            or app:handle({ method = "DELETE", path = "/users/42", query = {} }).status == 404)
+        local redirect = router.new():get("/a", function(ctx) return ctx:redirect("/b") end)
+        local rr = redirect:handle({ method = "GET", path = "/a", query = {} })
+        assert(rr.status == 302 and rr.headers["Location"] == "/b")
+    "#,
+        "@dispatch",
+    )
+    .await
+    .unwrap();
+}

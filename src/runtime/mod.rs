@@ -14,6 +14,8 @@ pub mod mongo;
 pub mod observability;
 pub mod router;
 pub mod stdlib;
+#[cfg(test)]
+mod stdlib_tests;
 pub mod storage;
 pub mod workflow;
 

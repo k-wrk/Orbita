@@ -556,3 +556,75 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compressible_mime_types() {
+        for ct in [
+            "text/html",
+            "TEXT/CSS",
+            "application/json; charset=utf-8",
+            "image/svg+xml",
+        ] {
+            assert!(is_compressible_mime(ct), "{ct}");
+        }
+        for ct in ["image/png", "application/octet-stream", "video/mp4"] {
+            assert!(!is_compressible_mime(ct), "{ct}");
+        }
+    }
+
+    #[test]
+    fn doctype_is_added_only_to_html_documents() {
+        assert_eq!(
+            prepend_doctype_if_html("  <html><body></body></html>".into()),
+            "<!DOCTYPE html>  <html><body></body></html>"
+        );
+        assert_eq!(prepend_doctype_if_html("<p>x</p>".into()), "<p>x</p>");
+        assert_eq!(prepend_doctype_if_html("<ht".into()), "<ht");
+    }
+
+    #[test]
+    fn plain_error_response_sets_status_and_type() {
+        let r = plain_error_response(413, "too big");
+        assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            r.headers().get(hyper::header::CONTENT_TYPE).unwrap(),
+            "text/plain; charset=utf-8"
+        );
+        // An invalid status falls back to 500 instead of panicking.
+        assert_eq!(
+            plain_error_response(99, "x").status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+    }
+
+    #[test]
+    fn extract_response_from_strings_and_tables() {
+        let lua = Lua::new();
+        let (s, ct, _, body) =
+            extract_http_response(Value::String(lua.create_string("<b>hi</b>").unwrap())).unwrap();
+        assert_eq!(
+            (s, ct.as_str(), body.as_slice()),
+            (200, "text/html; charset=utf-8", &b"<b>hi</b>"[..])
+        );
+        let (_, ct, _, _) =
+            extract_http_response(Value::String(lua.create_string("plain").unwrap())).unwrap();
+        assert_eq!(ct, "text/plain; charset=utf-8");
+
+        let t: Table = lua
+            .load(r#"return { status = 201, headers = { ["X-A"] = "1" }, body = "made" }"#)
+            .eval()
+            .unwrap();
+        let (status, _, headers, body) = extract_http_response(Value::Table(t)).unwrap();
+        assert_eq!(status, 201);
+        assert_eq!(body, b"made");
+        assert!(
+            headers
+                .iter()
+                .any(|(k, v)| k.eq_ignore_ascii_case("x-a") && v == "1")
+        );
+    }
+}

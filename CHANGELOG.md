@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.11.26 (SMTP command and header injection, path traversal), `serde_json` 1.0.157
   (stack overflow on untrusted input), `rusqlite` 0.44 (bundled SQLite CVE) and
   `mongodb` 3.x (drops `hickory-proto` 0.25 with 17 DNS advisories). The minimum
-  supported Rust version is now **1.94**. A `cargo audit` job runs in CI.
+  supported Rust version is now **1.94.1**. A `cargo audit` job runs in CI.
 - **`router.cors` honours `origins`.** The documented allowlist was silently ignored
   and produced `Access-Control-Allow-Origin: *` (D-01). The request `Origin` is echoed
   only when listed; `methods`/`headers` accept lists; unknown options are an error.

@@ -2,7 +2,7 @@
 name = "orbita"
 version = "0.5.0"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.94.1"
 description = "Orbita (ob) — Fast, secure, all-in-one runtime, package manager, and compiler for Lua"
 license = "Apache-2.0"
 
@@ -28,7 +28,7 @@ hyper-tungstenite = "0.15"
 hyper-util = { version = "0.1", features = ["tokio", "http1", "http2", "server-auto", "server-graceful"] }
 mlua = { version = "0.10", features = ["luau-jit", "async", "serialize", "send"] }
 # mongodb 3.6.x pulled hickory-proto 0.25 (17 RustSec advisories, none patched there),
-# so the pin was lifted; the cost is a higher MSRV (Rust 1.94, see `rust-version`).
+# so the pin was lifted; the cost is a higher MSRV (Rust 1.94.1, see `rust-version`).
 # `bson-2` selects the bson 2.x line; `compat-3-0-0` is required by the crate's
 # forward-compat guard.
 mongodb = { version = "3", default-features = false, features = ["compat-3-0-0", "dns-resolver", "rustls-tls", "bson-2"] }
