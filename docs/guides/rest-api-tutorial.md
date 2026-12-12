@@ -52,6 +52,14 @@ DROP TABLE IF EXISTS products;
 
 Run `ob db migrate` (and test rollbacks anytime with `ob db rollback`).
 
+!!! note "This SQL is for SQLite"
+    A migration is plain SQL for your database, and `AUTOINCREMENT` is SQLite's. On **PostgreSQL** write
+    `id BIGSERIAL PRIMARY KEY` (and `BIGINT` for `product_id` and `stock`, so the foreign key matches);
+    on **MySQL** `id BIGINT PRIMARY KEY AUTO_INCREMENT`. The rest of the tutorial runs unchanged on all
+    three (the checkout was checked on PostgreSQL 16). To get the right SQL for the configured
+    database without writing it, generate the table from a model: `ob g model Product sku:string:required:unique
+    name:string:required price:real stock:integer`.
+
 Define `src/apps/catalog/model.tyl`:
 
 ```lua
@@ -173,6 +181,12 @@ return function(app)
     end)
 end
 ```
+
+---
+
+The tutorial shows the pieces that teach something. `src/apps/orders/model.tyl` is the same shape as
+the catalog model (an `orders` table with `product_id`, `customer_email`, `qty` and `total`), and
+`@catalog/routes` is an ordinary list and create handler, as in the generated `items` module.
 
 ---
 

@@ -15,7 +15,7 @@ ob init --api
 ```
 
 ```text
-Initialized Orbita API project (20 file(s)):
+Initialized Orbita API project (21 file(s)):
   + ob.toml
   + config.toml
   + src/main.tyl
