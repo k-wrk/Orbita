@@ -82,7 +82,7 @@ ob run build && ./dist/my-tool greet --shout
 
 ---
 
-## What the code looks like
+## Example code
 
 ### Fullstack Route with `ob:cache`, `ob:db` & `@src/` Alias
 
