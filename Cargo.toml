@@ -30,7 +30,7 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "http2", "server"] }
 hyper-tungstenite = "0.15"
 hyper-util = { version = "0.1", features = ["tokio", "http1", "http2", "server-auto", "server-graceful"] }
-mlua = { version = "0.10", features = ["luau-jit", "async", "serialize", "send"] }
+mlua = { version = "0.12", features = ["luau-jit", "async", "serialize", "send"] }
 # mongodb 3.6.x pulled hickory-proto 0.25 (17 RustSec advisories, none patched there),
 # so the pin was lifted; the cost is a higher MSRV (Rust 1.94.1, see `rust-version`).
 # `bson-2` selects the bson 2.x line; `compat-3-0-0` is required by the crate's
