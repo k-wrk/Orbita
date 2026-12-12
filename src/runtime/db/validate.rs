@@ -54,3 +54,14 @@ pub(super) fn validate_op(op: &str) -> LuaResult<()> {
         )))
     }
 }
+
+/// Fuzzing entry point: an accepted identifier can only contain `[A-Za-z0-9_]`.
+#[doc(hidden)]
+pub fn fuzz_ident(name: &str) {
+    if validate_ident(name).is_ok() {
+        assert!(
+            name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'),
+            "unsafe identifier accepted: {name:?}"
+        );
+    }
+}

@@ -1,0 +1,2 @@
+local x = <div class="a">{name}</div>
+return x

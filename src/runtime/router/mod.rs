@@ -36,5 +36,5 @@ use state::*;
 use trie::*;
 use validation::*;
 
-pub use forms::url_decode;
+pub use forms::{fuzz_multipart, url_decode};
 pub use module::build_router_module;

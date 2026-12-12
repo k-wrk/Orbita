@@ -24,6 +24,7 @@ mod table;
 mod tests;
 mod update;
 mod validate;
+pub use validate::fuzz_ident;
 
 use conn::*;
 pub(crate) use convert::lua_table_to_sql_params;

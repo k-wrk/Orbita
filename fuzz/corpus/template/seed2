@@ -1,0 +1,1 @@
+@for (x in xs) <li>{{ x }}</li> @empty none @end

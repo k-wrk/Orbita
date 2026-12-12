@@ -25,6 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `$in`, `$or`, …) and SQL-style aliases (`>`, `>=`, `<`, `<=`, `=`, `!=`).
   Configured through `[mongo]` in `config.toml` or `MONGODB_URL` / `MONGODB_POOL_SIZE`.
 
+### Fixed (found by fuzzing)
+
+- The JS compiler panicked on non-ASCII input in an expression (a two-byte slice cut a
+  multibyte character).
+- The template compiler looped forever, growing memory, on a `/` that did not start `/>` inside
+  an open HTML tag or a component tag (e.g. `<p x{{{ a }}}</b>`).
+
+### Added
+
+- `orbita` library crate (`src/lib.rs`); `ob` is now a thin binary over it.
+- `fuzz/`: eight `cargo-fuzz` targets with seed corpora, and a CI smoke job.
+
 ### Security (lockfile)
 
 - **`ob.lock` records the executable bits of a package (`modes_sha256`).** The content hash

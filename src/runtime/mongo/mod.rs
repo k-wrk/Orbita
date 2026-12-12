@@ -73,6 +73,7 @@ mod query;
 mod tests;
 mod update;
 mod validate;
+pub use validate::fuzz_filter;
 
 use bson_lua::*;
 use client::*;

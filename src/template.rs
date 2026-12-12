@@ -436,6 +436,13 @@ impl<'a> TemplateCompiler<'a> {
                 self.pos += 1;
             }
             static_buf.push_str(&self.src[attr_start..self.pos]);
+            if self.pos == attr_start && self.peek() == Some(b'/') {
+                // A `/` that does not start `/>` (e.g. `</b>` inside an open tag): keep it as
+                // text and move on. Without this the loop never advanced (found by fuzzing).
+                static_buf.push('/');
+                self.pos += 1;
+                continue;
+            }
             self.skip_ws();
             if self.peek() == Some(b'=') {
                 self.pos += 1;
@@ -505,6 +512,11 @@ impl<'a> TemplateCompiler<'a> {
                     break;
                 }
                 self.pos += 1;
+            }
+            if self.pos == attr_start && !is_dynamic && self.peek() == Some(b'/') {
+                // A `/` that does not start `/>`: skip it, or the loop never advances.
+                self.pos += 1;
+                continue;
             }
             let prop_name = self.src[attr_start..self.pos].to_string();
             if is_bracket && self.peek() == Some(b']') {
@@ -600,6 +612,18 @@ fn lua_string_literal(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     /// Fuzz-style smoke test: the compiler must return Ok/Err for any input, never panic.
+    #[test]
+    fn a_stray_slash_inside_an_open_tag_terminates() {
+        // Found by `cargo fuzz run template`: this used to loop forever.
+        let r = compile_template("<p xs{{{ raw }}}</b> i> @empty no");
+        let _ = r; // either outcome is fine; it just has to return
+        assert!(compile_template("<a / b>x</a>").is_ok());
+        assert!(compile_template("<a /").is_err());
+        // Same shape inside a component tag (second hang found by the fuzzer).
+        let _ = compile_template("<p x>#{<D\u{7f} \u{17}}}</b> pty no");
+        assert!(compile_template("<Card / x></Card>").is_ok());
+    }
+
     #[test]
     fn compile_template_never_panics_on_random_input() {
         let alphabet: &[&str] = &[

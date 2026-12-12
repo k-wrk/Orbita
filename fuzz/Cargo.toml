@@ -1,0 +1,73 @@
+[package]
+name = "orbita-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+orbita = { path = ".." }
+
+[workspace]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "template"
+path = "fuzz_targets/template.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "multipart"
+path = "fuzz_targets/multipart.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mongo_filter"
+path = "fuzz_targets/mongo_filter.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sql_ident"
+path = "fuzz_targets/sql_ident.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "url_decode"
+path = "fuzz_targets/url_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pg_placeholders"
+path = "fuzz_targets/pg_placeholders.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "luax"
+path = "fuzz_targets/luax.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "format_lua"
+path = "fuzz_targets/format_lua.rs"
+test = false
+doc = false
+bench = false

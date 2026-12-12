@@ -148,3 +148,20 @@ jobs:
         run: cargo install cargo-llvm-cov --locked
       - name: Coverage floor (raise it as tests are added)
         run: cargo llvm-cov --summary-only --fail-under-lines 48
+
+  fuzz-smoke:
+    name: Fuzz smoke (60s per target)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - run: cargo install cargo-fuzz --locked
+      - name: Run every target briefly
+        working-directory: fuzz
+        run: |
+          for t in $(cargo fuzz list); do
+            cargo fuzz run "$t" -- -max_total_time=60 -timeout=10 -rss_limit_mb=2048
+          done

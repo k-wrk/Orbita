@@ -509,18 +509,18 @@ fn translate_expr(expr: &str) -> String {
 
         // Operadores de 2 caracteres
         if i + 1 < bytes.len() {
-            let two = &expr[i..i + 2];
-            if two == ".." {
+            let two = &bytes[i..i + 2];
+            if two == b".." {
                 out.push('+');
                 i += 2;
                 continue;
             }
-            if two == "~=" {
+            if two == b"~=" {
                 out.push_str("!==");
                 i += 2;
                 continue;
             }
-            if two == "==" {
+            if two == b"==" {
                 out.push_str("===");
                 i += 2;
                 continue;
@@ -953,5 +953,21 @@ end
         assert!(js.contains("export function signal(initial)"));
         assert!(js.contains("globalThis.__ob_rt"));
         assert!(js.contains("let state = reactive({ open: false });"));
+    }
+}
+
+#[cfg(test)]
+mod fuzz_regressions {
+    use super::*;
+
+    /// Found by `cargo fuzz run luax`: slicing a `&str` two bytes wide panicked when a
+    /// multibyte character sat at the cut.
+    #[test]
+    fn multibyte_characters_do_not_panic_the_expression_translator() {
+        let _ = compile_to_js(
+            "local x = \u{9b}iv class=ss=\"a\">{local x = \u{9b}iv nr",
+            "t.tyl",
+        );
+        let _ = compile_to_js("local s = \"é\" .. \"ü\" == 1 ~= 2", "t.tyl");
     }
 }

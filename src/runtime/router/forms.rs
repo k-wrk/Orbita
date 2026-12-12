@@ -190,3 +190,18 @@ pub(super) fn parse_multipart(
 
     (fields, files)
 }
+
+/// Fuzzing entry point: parse a multipart body with whatever boundary the Content-Type declares.
+/// Must never panic, and every returned file must come from the input.
+#[doc(hidden)]
+pub fn fuzz_multipart(content_type: &str, body: &[u8]) {
+    if let Some(boundary) = extract_multipart_boundary(content_type) {
+        let (_fields, files) = parse_multipart(body, &boundary);
+        for f in files.values() {
+            assert!(
+                f.data.len() <= body.len(),
+                "a part is larger than the whole body"
+            );
+        }
+    }
+}

@@ -1,0 +1,7 @@
+/target
+/artifacts
+/coverage
+# libFuzzer writes discovered inputs next to the seeds; only seeds and regressions are tracked.
+/corpus/*/*
+!/corpus/*/seed*
+!/corpus/*/regress*

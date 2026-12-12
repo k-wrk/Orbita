@@ -1,39 +1,4 @@
-// Style lints that the codebase accepts on purpose (large Lua-binding signatures).
-#![allow(
-    clippy::too_many_arguments,
-    clippy::type_complexity,
-    clippy::enum_variant_names,
-    clippy::needless_range_loop,
-    clippy::match_like_matches_macro,
-    clippy::explicit_counter_loop,
-    clippy::unnecessary_sort_by
-)]
-mod bundler;
-mod cli;
-mod commands;
-mod config;
-mod doc_contract;
-mod docs_cli;
-mod error_fmt;
-mod fetcher;
-mod fmt_lint;
-mod generator;
-mod js_compiler;
-mod lockfile;
-mod lsp;
-mod luax;
-mod manifest;
-mod migrations;
-mod permissions;
-mod pkg_cache;
-mod repl;
-mod runner;
-mod runtime;
-mod spec;
-mod tailwind;
-mod template;
-mod test_runner;
-mod watch;
+//! `ob` — the Orbita command line. All logic lives in the `orbita` library.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -41,9 +6,10 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use clap::Parser;
 
-use crate::cli::{CacheCommands, Cli, Commands};
-use crate::commands::{build, cache, db, deps, exec, generate, init};
-use crate::runtime::OrbRuntime;
+use orbita::cli::{CacheCommands, Cli, Commands};
+use orbita::commands::{build, cache, db, deps, exec, generate, init};
+use orbita::runtime::OrbRuntime;
+use orbita::{bundler, docs_cli, error_fmt, fmt_lint, lsp, repl, tailwind};
 
 #[tokio::main]
 async fn main() -> ExitCode {

@@ -186,3 +186,30 @@ pub(super) fn validate_field(name: &str) -> LuaResult<()> {
     }
     Ok(())
 }
+
+/// Fuzzing entry point: any filter that passes validation must contain no server-side JS
+/// operator as an object key at any depth.
+#[doc(hidden)]
+pub fn fuzz_filter(json: &[u8]) {
+    fn has_js_key(v: &serde_json::Value) -> bool {
+        match v {
+            serde_json::Value::Object(m) => m
+                .iter()
+                .any(|(k, v)| SERVER_SIDE_JS_OPERATORS.contains(&k.as_str()) || has_js_key(v)),
+            serde_json::Value::Array(a) => a.iter().any(has_js_key),
+            _ => false,
+        }
+    }
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(json) else {
+        return;
+    };
+    let Ok(doc) = mongodb::bson::to_document(&value) else {
+        return;
+    };
+    if validate_filter(&doc, false).is_ok() {
+        assert!(
+            !has_js_key(&value),
+            "a filter containing a server-side JS operator was accepted: {value}"
+        );
+    }
+}
