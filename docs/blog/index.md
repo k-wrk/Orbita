@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.1: English & safe defaults](v0.9.1.md)** *(2026-12-12)*
+  English validation messages with `ob g locale`, the signing secret checked at boot, `ob test` off the development database, and the public surface recorded in a test. Three breaking changes, each with a one-line migration.
 - **[Orbita v0.9.0: Stabilisation](v0.9.0.md)** *(2026-12-12)*
   A `jwt_sign` expiry bug fixed, task guides from `ob init` to production, documentation checked in tests, one list of deprecations, and the experimental `ob:admin`. No breaking changes.
 - **[Orbita v0.8.0: Operating It](v0.8.0.md)** *(2026-12-12)*
