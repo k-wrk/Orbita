@@ -16,8 +16,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 *Milestone 0.9.1, "English & safe defaults".*
 
+### Changed
+
+- **BREAKING (production only): `ob:auth` checks the signing secret when it loads.** In production,
+  an app that loads `ob:auth` now refuses to start unless `APP_SECRET` (or `[app].secret`) is set and
+  has at least 32 characters; the error says how to generate one. Before, the problem appeared at
+  the first token or session signed. Apps that do not load `ob:auth` need no secret, `ob routes` is
+  exempt, and development still generates `storage/.app_secret`. A secret passed explicitly in code
+  keeps working. Migration: `export APP_SECRET=$(openssl rand -hex 32)`.
+- `ob doctor` applies the same rule: `production secret` fails only when a source loads `ob:auth`,
+  and reports "not applicable" otherwise.
+
 ### Added
 
+- `ob lint` warns (`W003`) about a signing secret written as a string literal in code.
 - **The frozen public surface is recorded and tested** (`tests/surface.rs`, snapshot in
   `tests/snapshots/surface.txt`): the exports of every `ob:*` module, the `ctx` methods, the
   configuration keys per section and the CLI commands and flags. A removal or a rename fails

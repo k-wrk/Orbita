@@ -35,6 +35,10 @@ ob lint
 ob lint src/apps/billing/
 ```
 
+Warnings you may see: `W001` raw `{{{ }}}` interpolation (not escaped), `W002` a component returning
+markup as a plain string (escaped when rendered), `W003` a signing secret written as a string
+literal in code (use `APP_SECRET`).
+
 ---
 
 ## Built-In Language Server (`ob lsp`)

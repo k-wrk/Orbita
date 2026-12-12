@@ -43,7 +43,12 @@ end)
 
 `ttl` takes seconds or a duration (`"15m"`, `"24h"`, `"7d"`). **Always set one**: a token without
 `ttl` never expires. The signing secret is `APP_SECRET`; a development secret is generated for you
-locally, and production must set its own.
+locally, and production must set its own, **at least 32 characters**. An app that loads `ob:auth`
+does not start in production without it (the error says how to generate one), so a missing secret
+shows up at boot, not at the first login. An app that never loads `ob:auth` needs no secret.
+
+Do not pass the secret as a string in code (`auth.jwt_sign(payload, "...")`): it is committed with
+the source and skips that check. `ob lint` warns about it (`W003`).
 
 ## 3. Require it
 

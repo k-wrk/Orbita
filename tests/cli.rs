@@ -707,6 +707,70 @@ fn run_with_env(p: &Project, args: &[&str], env: &[(&str, &str)]) -> Output {
     cmd.output().expect("failed to run ob")
 }
 
+const SHORT_SECRET: &str = "too-short";
+
+fn prod_env(secret: &str) -> Vec<(&str, &str)> {
+    vec![("APP_ENV", "production"), ("APP_SECRET", secret)]
+}
+
+#[test]
+fn production_checks_the_secret_when_ob_auth_is_loaded() {
+    let p = Project::new("secret-auth");
+    p.write(
+        "uses_auth.tyl",
+        "local auth = require('ob:auth')\nprint('loaded')\n",
+    );
+    p.write("no_auth.tyl", "print('no auth here')\n");
+
+    // Loading ob:auth with a short secret in production fails, and says how to fix it.
+    let out = run_with_env(&p, &["run", "uses_auth.tyl", "-A"], &prod_env(SHORT_SECRET));
+    let text = plain(&out);
+    assert!(!out.status.success(), "{text}");
+    assert!(text.contains("shorter than 32 characters"), "{text}");
+    assert!(text.contains("openssl rand -hex 32"), "{text}");
+
+    // Missing entirely: the message says it is not set.
+    let out = run_with_env(&p, &["run", "uses_auth.tyl", "-A"], &prod_env(""));
+    assert!(plain(&out).contains("is not set"), "{}", plain(&out));
+
+    // A long secret loads.
+    let long = "s".repeat(40);
+    let out = run_with_env(&p, &["run", "uses_auth.tyl", "-A"], &prod_env(&long));
+    assert!(out.status.success(), "{}", plain(&out));
+
+    // An app that never loads ob:auth needs no secret.
+    let out = run_with_env(&p, &["run", "no_auth.tyl", "-A"], &prod_env(""));
+    assert!(out.status.success(), "{}", plain(&out));
+
+    // Development is never blocked: it generates its own secret.
+    let out = run_with_env(
+        &p,
+        &["run", "uses_auth.tyl", "-A"],
+        &[("APP_ENV", "development")],
+    );
+    assert!(out.status.success(), "{}", plain(&out));
+}
+
+#[test]
+fn doctor_requires_the_secret_only_for_apps_that_use_ob_auth() {
+    let p = Project::new("secret-doctor");
+    p.ok(&["init", "--cli"]);
+    let proj = &p;
+
+    let out = run_with_env(proj, &["doctor"], &prod_env(""));
+    let text = plain(&out);
+    assert!(
+        text.contains("not applicable: no source loads ob:auth"),
+        "{text}"
+    );
+
+    proj.write("src/login.tyl", "local auth = require('ob:auth')\n");
+    let out = run_with_env(proj, &["doctor"], &prod_env(SHORT_SECRET));
+    let text = plain(&out);
+    assert!(text.contains("shorter than 32 characters"), "{text}");
+    assert!(!out.status.success(), "{text}");
+}
+
 #[test]
 fn deprecation_warnings_print_once_and_can_be_silenced() {
     let p = Project::new("deprecation");

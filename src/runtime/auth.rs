@@ -248,7 +248,37 @@ pub fn jwt_verify_hs256(token: &str, secret: &str) -> Result<serde_json::Value, 
 }
 
 /// Builds `require("ob:auth")`: JWT (HS256), signed cookie helpers, and Laravel/Symfony-style Policies/Gates.
+/// Production needs a configured signing secret of at least 32 characters, and it is checked
+/// **when `ob:auth` is loaded**, which for an app is at boot, instead of at the first login.
+///
+/// An app that never loads `ob:auth` needs no secret. `ob routes` only lists routes, so it is
+/// exempt. A secret passed explicitly in code (`jwt_sign(payload, "...")`) bypasses this check;
+/// `ob lint` warns about it.
+const MIN_SECRET_LEN: usize = 32;
+
+fn check_production_secret() -> LuaResult<()> {
+    if crate::runtime::router::dump_mode() {
+        return Ok(());
+    }
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let cfg = crate::config::AppConfig::load(&cwd);
+    if !cfg.is_prod() || cfg.app.secret.chars().count() >= MIN_SECRET_LEN {
+        return Ok(());
+    }
+    let state = if cfg.app.secret.is_empty() {
+        "is not set"
+    } else {
+        "is shorter than 32 characters"
+    };
+    Err(mlua::Error::RuntimeError(format!(
+        "ob:auth: in production APP_SECRET (or [app].secret in config.local.toml) {state}. \
+         Tokens and sessions are signed with it, so it must be at least {MIN_SECRET_LEN} random characters. \
+         Generate one with `openssl rand -hex 32` and set it in the environment."
+    )))
+}
+
 pub fn build_auth_module(lua: &Lua) -> LuaResult<Table> {
+    check_production_secret()?;
     let t = lua.create_table()?;
     let gates: Arc<Mutex<HashMap<String, RegistryKey>>> = Arc::new(Mutex::new(HashMap::new()));
 

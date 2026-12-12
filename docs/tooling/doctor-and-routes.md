@@ -31,7 +31,7 @@ Exit status is `1` when any check fails (and, with `--strict`, when any check wa
 | `ob.toml` | The manifest and its dependency specs | missing or invalid |
 | `config` | Every `config*.toml` is parsed directly (the runtime silently ignores a broken file) | a file does not parse |
 | `entry point` | `src/main.tyl`, `src/main.lua`, `src/server.tyl` | (warns if none) |
-| `production secret`, `url`, `mail`, `database` | Only when `APP_ENV=production` | `APP_SECRET` shorter than 32 characters; warns for `http://` URL, `log` mailer, SQLite |
+| `production secret`, `url`, `mail`, `database` | Only when `APP_ENV=production` | `APP_SECRET` shorter than 32 characters, when a source loads `ob:auth` (otherwise "not applicable"); warns for `http://` URL, `log` mailer, SQLite |
 | `database` | SQLite path, or a TCP connection to PostgreSQL / MySQL | the server is unreachable |
 | `cache`, `mongodb` | Redis / MongoDB reachability, only when configured | the server is unreachable |
 | `migrations` | Pending migrations (needs a reachable database) | (warns) |

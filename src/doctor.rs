@@ -64,7 +64,7 @@ pub fn run_checks(project_dir: &Path) -> Vec<Check> {
         format!("APP_ENV = {}", cfg.app.env),
     ));
     out.extend(check_entry_point(project_dir));
-    out.extend(check_production(&cfg));
+    out.extend(check_production(&cfg, project_uses_auth(project_dir)));
     let db_reachable = check_database(project_dir, &cfg, &mut out);
     check_services(project_dir, &cfg, &mut out);
     if db_reachable {
@@ -214,8 +214,42 @@ fn check_entry_point(dir: &Path) -> Vec<Check> {
     }
 }
 
+/// Does any source file of the project load `ob:auth`? Only then is a signing secret required.
+fn project_uses_auth(dir: &Path) -> bool {
+    fn walk(dir: &Path, depth: usize) -> bool {
+        if depth > 8 {
+            return false;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        for entry in rd.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                let skip = name.starts_with('.')
+                    || matches!(
+                        name.as_str(),
+                        "target" | "dist" | "node_modules" | "storage"
+                    );
+                if !skip && walk(&path, depth + 1) {
+                    return true;
+                }
+            } else if matches!(
+                path.extension().and_then(|e| e.to_str()),
+                Some("tyl" | "lua" | "luax" | "html")
+            ) && std::fs::read_to_string(&path).is_ok_and(|s| s.contains("ob:auth"))
+            {
+                return true;
+            }
+        }
+        false
+    }
+    walk(dir, 0)
+}
+
 /// Things that are fine in development and dangerous in production.
-fn check_production(cfg: &AppConfig) -> Vec<Check> {
+fn check_production(cfg: &AppConfig, uses_auth: bool) -> Vec<Check> {
     if !cfg.is_prod() {
         return vec![Check::ok(
             "production",
@@ -223,10 +257,15 @@ fn check_production(cfg: &AppConfig) -> Vec<Check> {
         )];
     }
     let mut out = Vec::new();
-    if cfg.app.secret.trim().len() < 32 {
+    if !uses_auth {
+        out.push(Check::ok(
+            "production secret",
+            "not applicable: no source loads ob:auth",
+        ));
+    } else if cfg.app.secret.trim().len() < 32 {
         out.push(Check::fail(
             "production secret",
-            "APP_SECRET is missing or shorter than 32 characters; sessions, JWTs and signed URLs need it",
+            "APP_SECRET is missing or shorter than 32 characters; ob:auth refuses to load without it (generate one with `openssl rand -hex 32`)",
         ));
     } else {
         out.push(Check::ok("production secret", "APP_SECRET is set"));
@@ -608,10 +647,10 @@ mod tests {
         let mut cfg = AppConfig::default();
         cfg.app.env = "production".into();
         cfg.app.secret = "short".into();
-        let c = check_production(&cfg);
+        let c = check_production(&cfg, true);
         assert_eq!(find(&c, "production secret").status, Status::Fail);
         cfg.app.secret = "x".repeat(40);
-        let c = check_production(&cfg);
+        let c = check_production(&cfg, true);
         assert_eq!(find(&c, "production secret").status, Status::Ok);
         assert!(
             c.iter()
@@ -619,7 +658,7 @@ mod tests {
         );
         cfg.app.env = "development".into();
         assert!(
-            check_production(&cfg)
+            check_production(&cfg, true)
                 .iter()
                 .all(|c| c.status == Status::Ok)
         );
