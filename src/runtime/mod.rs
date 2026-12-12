@@ -15,6 +15,7 @@ pub mod mail;
 pub mod mongo;
 pub mod observability;
 pub mod problem;
+pub mod request_id;
 pub mod router;
 pub(crate) mod sqlite_core;
 pub mod stdlib;

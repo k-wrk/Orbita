@@ -14,6 +14,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+*Milestone 0.9.2, "Operability".*
+
+### Added
+
+- **Request ids.** Every request gets an id: a valid `X-Request-Id` from the client or the proxy
+  (1 to 128 characters of letters, digits and `-_.:/+=~`), otherwise a generated one. It is
+  `ctx.request_id`, the `X-Request-Id` response header, the `request_id` member of every
+  `problem+json` document (including `ctx:problem` and the framework's own errors), and a field
+  of every `ob:log` line written while the request runs (`context.request_id`). A well-formed W3C
+  `traceparent` header is logged the same way as `context.trace_id`.
+
 ## [0.9.1] - 2026-12-12
 
 *Milestone 0.9.1, "English & safe defaults".*

@@ -319,6 +319,25 @@ impl OrbRouter {
             }
         }
 
+        // Echo the request id so a client (or the proxy) can quote it when reporting a problem.
+        if let (Value::Table(resp_tbl), Ok(id)) = (&resp, ctx_tbl.raw_get::<String>("request_id")) {
+            let hdrs = match resp_tbl.get::<Table>("headers") {
+                Ok(h) => h,
+                Err(_) => {
+                    let h = lua.create_table()?;
+                    resp_tbl.set("headers", h.clone())?;
+                    h
+                }
+            };
+            let already = hdrs
+                .pairs::<String, Value>()
+                .flatten()
+                .any(|(k, _)| k.eq_ignore_ascii_case("x-request-id"));
+            if !already {
+                hdrs.set("X-Request-Id", id)?;
+            }
+        }
+
         Ok(resp)
     }
 }

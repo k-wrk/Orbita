@@ -894,6 +894,72 @@ fn generate_locale_never_overwrites_and_rejects_odd_names() {
     );
 }
 
+const REQUEST_ID_APP: &str = r#"
+local router = require("ob:router")
+local log = require("ob:log")
+local app = router.new()
+    :get("/who", function(ctx)
+        log.info("handling", { path = ctx.path })
+        return ctx:json({ id = ctx.request_id })
+    end)
+    :get("/fail", function(ctx)
+        return ctx:problem(409, "taken", { code = "taken" })
+    end)
+local function call(path, headers)
+    headers = headers or {}
+    headers.accept = "application/json"
+    return app:handle({ method = "GET", path = path, headers = headers })
+end
+local function header(res, name)
+    for k, v in pairs(res.headers or {}) do
+        if k:lower() == name:lower() then return v end
+    end
+end
+local json = require("ob:json")
+-- 1. a client id is used everywhere
+local a = call("/who", { ["x-request-id"] = "client-abc-123", traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" })
+print("A header=" .. tostring(header(a, "x-request-id")) .. " body=" .. json.decode(a.body).id)
+-- 2. no id: one is generated, and it differs per request
+local b = call("/who")
+local c = call("/who")
+print("B generated=" .. tostring(#header(b, "x-request-id") == 32) .. " unique=" .. tostring(header(b, "x-request-id") ~= header(c, "x-request-id")))
+-- 3. an unacceptable id is replaced
+local d = call("/who", { ["x-request-id"] = "bad id <script>" })
+print("D replaced=" .. tostring(header(d, "x-request-id") ~= "bad id <script>" and #header(d, "x-request-id") == 32))
+-- 4. problem documents carry it, framework 404s too
+local e = call("/fail", { ["x-request-id"] = "id-problem" })
+print("E " .. json.decode(e.body).request_id .. " " .. tostring(header(e, "x-request-id")))
+local f = call("/nope", { ["x-request-id"] = "id-404" })
+print("F " .. f.status .. " " .. json.decode(f.body).request_id)
+"#;
+
+#[test]
+fn every_request_has_an_id_that_reaches_the_response_the_problem_and_the_logs() {
+    let p = Project::new("request-id");
+    p.write("rid.tyl", REQUEST_ID_APP);
+    let out = run_with_env(&p, &["run", "rid.tyl", "-A"], &[("LOG_FORMAT", "json")]);
+    let text = plain(&out);
+    assert!(out.status.success(), "{text}");
+    assert!(
+        text.contains("A header=client-abc-123 body=client-abc-123"),
+        "{text}"
+    );
+    assert!(text.contains("B generated=true unique=true"), "{text}");
+    assert!(text.contains("D replaced=true"), "{text}");
+    assert!(text.contains("E id-problem id-problem"), "{text}");
+    assert!(text.contains("F 404 id-404"), "{text}");
+    // The log line written while request A ran carries both ids.
+    let line = text
+        .lines()
+        .find(|l| l.contains("\"msg\":\"handling\"") && l.contains("client-abc-123"))
+        .unwrap_or_else(|| panic!("no log line with the request id:\n{text}"));
+    assert!(line.contains("\"request_id\":\"client-abc-123\""), "{line}");
+    assert!(
+        line.contains("\"trace_id\":\"4bf92f3577b34da6a3ce929d0e0e4736\""),
+        "{line}"
+    );
+}
+
 #[test]
 fn deprecation_warnings_print_once_and_can_be_silenced() {
     let p = Project::new("deprecation");

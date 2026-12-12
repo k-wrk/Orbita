@@ -18,6 +18,15 @@ pub(super) fn ctx_wants_problem(ctx: &Table) -> bool {
     )
 }
 
+/// Adds the request id as the `request_id` extension member, unless the caller already set one.
+pub(super) fn add_request_id(ctx: &Table, extras: &mut serde_json::Map<String, serde_json::Value>) {
+    if let Ok(id) = ctx.raw_get::<String>("request_id") {
+        extras
+            .entry("request_id")
+            .or_insert(serde_json::Value::String(id));
+    }
+}
+
 /// A problem+json response for `status`.
 pub(super) fn build_problem_response(
     lua: &Lua,
@@ -28,6 +37,8 @@ pub(super) fn build_problem_response(
     extras: serde_json::Map<String, serde_json::Value>,
 ) -> LuaResult<Value> {
     let path = ctx.get::<String>("path").unwrap_or_default();
+    let mut extras = extras;
+    add_request_id(ctx, &mut extras);
     let doc = problem::body(status, detail, Some(&path), code, extras);
     build_text_response(lua, &doc.to_string(), status, problem::CONTENT_TYPE)
 }

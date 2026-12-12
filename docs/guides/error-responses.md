@@ -24,6 +24,7 @@ content-type: application/problem+json; charset=utf-8
 | `detail` | What happened this time. Left out when it could expose internals (see below). |
 | `instance` | The request path. |
 | `code` | Optional machine-readable cause, such as `rate_limited` or `csrf_token_invalid`. |
+| `request_id` | The id of the request, the same as the `X-Request-Id` response header. Quote it when you report a problem and it finds the request in the logs. |
 
 Extra members can appear (`retry_after` on a 429).
 

@@ -293,6 +293,7 @@ fn add_response_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
                 let type_override = extras.remove("type");
                 let title_override = extras.remove("title");
                 let path = this.get::<String>("path").unwrap_or_default();
+                add_request_id(&this, &mut extras);
                 let mut doc = crate::runtime::problem::body(
                     status,
                     detail.as_deref(),
@@ -415,6 +416,33 @@ pub(super) fn build_request_ctx(
         Err(_) => lua.create_table()?,
     };
     let raw_cookie = headers.raw_get::<String>("cookie").unwrap_or_default();
+
+    // Request id (client-supplied `X-Request-Id` when acceptable) and trace context. Both go to
+    // `ob:context`, so every `ob:log` line written while this request runs carries them.
+    let header_value = |name: &str| -> Option<String> {
+        headers.raw_get::<String>(name).ok().or_else(|| {
+            headers
+                .pairs::<String, String>()
+                .flatten()
+                .find_map(|(k, v)| k.eq_ignore_ascii_case(name).then_some(v))
+        })
+    };
+    let request_id = crate::runtime::request_id::resolve(header_value("x-request-id").as_deref());
+    crate::runtime::context::set_context_value(
+        "request_id".into(),
+        serde_json::Value::String(request_id.clone()),
+    );
+    match header_value("traceparent")
+        .as_deref()
+        .and_then(crate::runtime::request_id::trace_id)
+    {
+        Some(trace) => crate::runtime::context::set_context_value(
+            "trace_id".into(),
+            serde_json::Value::String(trace),
+        ),
+        None => crate::runtime::context::forget_context_value("trace_id"),
+    }
+    ctx.raw_set("request_id", request_id)?;
     ctx.raw_set("headers", headers)?;
 
     // Parse `Cookie` header into `ctx.cookies` table (skip when empty)
