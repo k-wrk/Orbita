@@ -50,6 +50,9 @@ pub fn luax(data: &[u8]) {
 
 pub fn format_lua(data: &[u8]) {
     if let Ok(s) = std::str::from_utf8(data) {
-        let _ = crate::fmt_lint::format_lua_source(s, 4);
+        // Formatting twice must give the same result as formatting once.
+        let once = crate::fmt_lint::format_lua_source(s, 4);
+        let twice = crate::fmt_lint::format_lua_source(&once, 4);
+        assert_eq!(once, twice, "formatter is not idempotent");
     }
 }

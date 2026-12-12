@@ -2,7 +2,7 @@ local Items = require("./model")
 
 return function(app)
     app:get("/api/v1/items", function(ctx)
-        return ctx:json({ items = Items:order_by("id DESC"):all() })
+        return ctx:json({ items = Items:select():order_by("id", "desc"):all() })
     end)
 
     app:get("/api/v1/items/:id", function(ctx)

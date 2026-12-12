@@ -56,12 +56,108 @@ fn is_supported_file(path: &Path, include_html: bool) -> bool {
     LUA_EXTS.contains(&ext) || (include_html && ext == "html")
 }
 
-/// Formats Lua / TypeLua / Luax source with consistent 4-space indentation,
+/// One structural token on a line: something that opens or closes an indentation level.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Tok {
+    /// `function`, `then`, `do`, `repeat`, `(`, `{`
+    Open,
+    /// `end`, `until`, `)`, `}`
+    Close,
+    /// `else`: closes the current block and opens the next one.
+    Else,
+    /// `elseif`: closes the current block (its `then` opens the next).
+    ElseIf,
+}
+
+/// Scans one line and returns its structural tokens, skipping string literals and comments.
+/// The flag is true when a long string `[[ ... ` is opened and not closed on this line.
+fn scan_line(line: &str) -> (Vec<Tok>, bool) {
+    let b = line.as_bytes();
+    let mut toks = Vec::new();
+    let mut i = 0;
+    // Inside a Luau if-expression (`local x = if a then b elseif c then d else e`): its
+    // `then`/`elseif`/`else` are not blocks and have no `end`.
+    let mut in_if_expr = false;
+    while i < b.len() {
+        let c = b[i];
+        match c {
+            b'-' if b.get(i + 1) == Some(&b'-') => {
+                // `--[[ ... ` opens a long comment; anything else is a line comment.
+                let rest = &line[i + 2..];
+                return (toks, rest.starts_with("[[") && !rest.contains("]]"));
+            }
+            b'"' | b'\'' => {
+                let q = c;
+                i += 1;
+                while i < b.len() && b[i] != q {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+                i += 1;
+            }
+            b'[' if b.get(i + 1) == Some(&b'[') => {
+                return match line[i + 2..].find("]]") {
+                    Some(end) => {
+                        let (rest, open) = scan_line(&line[i + 2 + end + 2..]);
+                        toks.extend(rest);
+                        (toks, open)
+                    }
+                    None => (toks, true),
+                };
+            }
+            b'(' | b'{' => {
+                toks.push(Tok::Open);
+                i += 1;
+            }
+            b')' | b'}' => {
+                toks.push(Tok::Close);
+                i += 1;
+            }
+            c if c.is_ascii_alphabetic() || c == b'_' => {
+                let st = i;
+                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                    i += 1;
+                }
+                // A word preceded by `.` or `:` is a field/method name, not a keyword.
+                let after_dot = st > 0 && matches!(b[st - 1], b'.' | b':');
+                if !after_dot {
+                    match &line[st..i] {
+                        // A statement `if` starts its line; anywhere else it is an expression.
+                        "if" if st > 0 => in_if_expr = true,
+                        "then" | "else" | "elseif" if in_if_expr => {}
+                        "function" | "then" | "do" | "repeat" => toks.push(Tok::Open),
+                        "end" | "until" => toks.push(Tok::Close),
+                        "else" => toks.push(Tok::Else),
+                        "elseif" => toks.push(Tok::ElseIf),
+                        _ => {}
+                    }
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    (toks, false)
+}
+
+/// Indent of the next line: one level in from the line that opened the innermost open block.
+/// Each stack entry is the indent of the line that opened it, so `foo(function()` (two openers
+/// on one line) still indents the body by a single level and `end)` closes both together.
+fn next_indent(stack: &[usize]) -> usize {
+    stack.last().map_or(0, |top| top + 1)
+}
+
+/// Formats Lua / TypeLua / Luax source with consistent indentation (`indent_width` spaces),
 /// trimmed trailing whitespace, LF line endings, and a single trailing newline.
 pub fn format_lua_source(src: &str, indent_width: usize) -> String {
     let mut out = String::with_capacity(src.len() + 16);
-    let mut indent: usize = 0;
+    let mut stack: Vec<usize> = Vec::new();
     let mut in_multiline_str = false;
+    // Method chains (`:use(...)` / `.field` on continuation lines) sit one level in from the
+    // statement. Holds the indent used for chain lines while a chain is active.
+    let mut chain_indent: Option<usize> = None;
+    // Luax markup: `return (` followed by `<tag ...>` lines. The markup keeps its own relative
+    // indentation (shifted by however far the enclosing line moved) up to the closing `)`.
+    let mut last_open_paren: Option<(usize, usize)> = None; // (original indent, new indent)
+    let mut markup_shift: Option<(usize, usize)> = None;
 
     for raw_line in src.replace("\r\n", "\n").lines() {
         let trimmed_end = raw_line.trim_end();
@@ -75,50 +171,117 @@ pub fn format_lua_source(src: &str, indent_width: usize) -> String {
         if in_multiline_str {
             out.push_str(trimmed_end);
             out.push('\n');
-            if trimmed.contains("]]") {
-                in_multiline_str = false;
+            if let Some(pos) = trimmed.find("]]") {
+                // Whatever follows the closing `]]` on this line still counts structurally.
+                let (tail_toks, open) = scan_line(&trimmed[pos + 2..]);
+                in_multiline_str = open;
+                let indent = next_indent(&stack);
+                for t in tail_toks {
+                    match t {
+                        Tok::Open => stack.push(indent),
+                        Tok::Close => {
+                            stack.pop();
+                        }
+                        _ => {}
+                    }
+                }
             }
             continue;
         }
 
-        // Dedent BEFORE emitting line if line begins with a closing keyword/delimiter
-        let starts_closing = trimmed.starts_with("end") && boundary_after(trimmed, 3)
-            || trimmed.starts_with("else") && boundary_after(trimmed, 4)
-            || trimmed.starts_with("elseif") && boundary_after(trimmed, 6)
-            || trimmed.starts_with("until") && boundary_after(trimmed, 5)
-            || trimmed.starts_with('}')
-            || trimmed.starts_with(')');
+        if let Some((orig, new)) = markup_shift {
+            if trimmed.starts_with(')') {
+                markup_shift = None;
+            } else {
+                let lead = raw_line.len() - raw_line.trim_start().len();
+                for _ in 0..(lead + new).saturating_sub(orig) {
+                    out.push(' ');
+                }
+                out.push_str(trimmed);
+                out.push('\n');
+                continue;
+            }
+        } else if trimmed.starts_with('<')
+            && let Some(shift) = last_open_paren.take()
+        {
+            markup_shift = Some(shift);
+            let lead = raw_line.len() - raw_line.trim_start().len();
+            for _ in 0..(lead + shift.1).saturating_sub(shift.0) {
+                out.push(' ');
+            }
+            out.push_str(trimmed);
+            out.push('\n');
+            continue;
+        }
+        last_open_paren = None;
 
-        if starts_closing && indent > 0 {
-            indent -= 1;
+        let (toks, opens_long_string) = scan_line(trimmed);
+
+        // Leading closers (`end`, `)`, `}`, `else`, ...) align with the line that opened them.
+        let mut idx = 0;
+        let mut aligned_with: Option<usize> = None;
+        let mut reopen = false;
+        while idx < toks.len() {
+            match toks[idx] {
+                Tok::Close | Tok::ElseIf => {
+                    aligned_with = stack.pop().or(aligned_with);
+                }
+                Tok::Else => {
+                    aligned_with = stack.pop().or(aligned_with);
+                    reopen = true;
+                }
+                Tok::Open => break,
+            }
+            idx += 1;
         }
 
-        for _ in 0..(indent * indent_width) {
+        let continues_chain =
+            (trimmed.starts_with(':') || trimmed.starts_with('.')) && !trimmed.starts_with("..");
+        // Operator continuation (`or x`, `and y`, `.. z`) hangs one level under its statement.
+        let continues_expr =
+            trimmed.starts_with("or ") || trimmed.starts_with("and ") || trimmed.starts_with(".. ");
+        let level = if let Some(indent) = aligned_with {
+            indent
+        } else if continues_expr {
+            next_indent(&stack) + 1
+        } else if continues_chain {
+            *chain_indent.get_or_insert(next_indent(&stack) + 1)
+        } else {
+            next_indent(&stack)
+        };
+        if !continues_chain && chain_indent.is_some_and(|c| level < c) {
+            chain_indent = None;
+        }
+
+        for _ in 0..(level * indent_width) {
             out.push(' ');
         }
         out.push_str(trimmed);
         out.push('\n');
-
-        // Track multi-line strings `[[ ... ]]`
-        let code_part = strip_line_comment(trimmed);
-        if code_part.contains("[[") && !code_part.contains("]]") {
-            in_multiline_str = true;
-            continue;
+        if trimmed.ends_with('(') {
+            last_open_paren = Some((
+                raw_line.len() - raw_line.trim_start().len(),
+                level * indent_width,
+            ));
         }
 
-        // Compute net indentation change for the next line
-        let opens = count_openers(code_part);
-        let closes = count_closers(code_part);
-        let adjusted_closes = if starts_closing && closes > 0 {
-            closes - 1
-        } else {
-            closes
-        };
-
-        if opens > adjusted_closes {
-            indent += opens - adjusted_closes;
-        } else if adjusted_closes > opens {
-            indent = indent.saturating_sub(adjusted_closes - opens);
+        if reopen {
+            stack.push(level);
+        }
+        for &t in &toks[idx..] {
+            match t {
+                Tok::Open => stack.push(level),
+                Tok::Close | Tok::ElseIf => {
+                    stack.pop();
+                }
+                Tok::Else => {
+                    stack.pop();
+                    stack.push(level);
+                }
+            }
+        }
+        if opens_long_string {
+            in_multiline_str = true;
         }
     }
 
@@ -130,58 +293,6 @@ pub fn format_lua_source(src: &str, indent_width: usize) -> String {
         out.push('\n');
     }
     out
-}
-
-fn boundary_after(s: &str, idx: usize) -> bool {
-    match s.as_bytes().get(idx) {
-        None => true,
-        Some(b) => !(b.is_ascii_alphanumeric() || *b == b'_'),
-    }
-}
-
-fn strip_line_comment(line: &str) -> &str {
-    let bytes = line.as_bytes();
-    let mut in_s = false;
-    let mut in_d = false;
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'\\' && (in_s || in_d) {
-            i += 2;
-            continue;
-        }
-        if b == b'\'' && !in_d {
-            in_s = !in_s;
-        } else if b == b'"' && !in_s {
-            in_d = !in_d;
-        } else if !in_s && !in_d && b == b'-' && bytes.get(i + 1) == Some(&b'-') {
-            return &line[..i];
-        }
-        i += 1;
-    }
-    line
-}
-
-fn count_openers(code: &str) -> usize {
-    let mut count = 0usize;
-    for tok in code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
-        if matches!(tok, "function" | "then" | "do" | "repeat" | "else") {
-            count += 1;
-        }
-    }
-    count += code.chars().filter(|&c| c == '{' || c == '(').count();
-    count
-}
-
-fn count_closers(code: &str) -> usize {
-    let mut count = 0usize;
-    for tok in code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
-        if matches!(tok, "end" | "until" | "else" | "elseif") {
-            count += 1;
-        }
-    }
-    count += code.chars().filter(|&c| c == '}' || c == ')').count();
-    count
 }
 
 pub fn run_fmt(paths: &[PathBuf], check: bool) -> Result<()> {
@@ -401,6 +512,65 @@ pub fn run_lint(paths: &[PathBuf]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn callbacks_inside_calls_get_one_indent_level() {
+        let src = "describe(\"x\", function()\ntest(\"y\", function()\nlocal a = {1, 2}\nexpect(a).to_be(1)\nend)\nend)\n";
+        let want = "describe(\"x\", function()\n    test(\"y\", function()\n        local a = {1, 2}\n        expect(a).to_be(1)\n    end)\nend)\n";
+        assert_eq!(format_lua_source(src, 4), want);
+    }
+
+    #[test]
+    fn luau_if_expressions_are_not_blocks() {
+        let src = "local function f(a)\nlocal c = if a == 1 then \"x\" elseif a == 2 then \"y\" else \"z\"\nreturn c\nend\n";
+        let want = "local function f(a)\n    local c = if a == 1 then \"x\" elseif a == 2 then \"y\" else \"z\"\n    return c\nend\n";
+        assert_eq!(format_lua_source(src, 4), want);
+    }
+
+    #[test]
+    fn luax_markup_keeps_its_relative_indentation() {
+        let src = "local function C()\n    return (\n        <div>\n            <b>{x}</b>\n        </div>\n    )\nend\n";
+        assert_eq!(format_lua_source(src, 4), src);
+        // The enclosing code is re-indented and the markup follows it.
+        let messy =
+            "local function C()\nreturn (\n    <div>\n        <b>{x}</b>\n    </div>\n)\nend\n";
+        assert_eq!(format_lua_source(messy, 4), src);
+    }
+
+    #[test]
+    fn brackets_and_keywords_inside_strings_do_not_indent() {
+        let src = "local a = \"(\"\nlocal b = 'end {'\nlocal c = 1 -- function(\nprint(a)\n";
+        assert_eq!(format_lua_source(src, 4), src);
+    }
+
+    #[test]
+    fn else_branches_and_method_names_are_positioned() {
+        let src = "if a then\nx()\nelseif b then\ny()\nelse\nz()\nend\nt.end_ = 1\nt:do_it()\nlocal e = obj.end\n";
+        let want = "if a then\n    x()\nelseif b then\n    y()\nelse\n    z()\nend\nt.end_ = 1\nt:do_it()\nlocal e = obj.end\n";
+        assert_eq!(format_lua_source(src, 4), want);
+    }
+
+    #[test]
+    fn formatting_is_idempotent_on_the_scaffolds() {
+        for (_, src) in [
+            (
+                "",
+                include_str!("../templates/init_api_project/src/app.tyl"),
+            ),
+            (
+                "",
+                include_str!("../templates/init_api_project/src/apps/items/routes.tyl"),
+            ),
+            (
+                "",
+                include_str!("../templates/init_api_project/src/apps/items/items_test.tyl"),
+            ),
+        ] {
+            let once = format_lua_source(src, 4);
+            assert_eq!(format_lua_source(&once, 4), once);
+            assert_eq!(once, src, "scaffold is not `ob fmt` clean");
+        }
+    }
 
     #[test]
     fn formats_lua_blocks_cleanly() {

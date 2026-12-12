@@ -25,6 +25,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `$in`, `$or`, …) and SQL-style aliases (`>`, `>=`, `<`, `<=`, `=`, `!=`).
   Configured through `[mongo]` in `config.toml` or `MONGODB_URL` / `MONGODB_POOL_SIZE`.
 
+### Fixed (found by the new CLI tests)
+
+- **`ob init --api` produced a project whose own `ob test` failed.** `require("./model")` was
+  never resolved against the calling file (only against the project root and `src/`), although
+  `docs/runtime/modules.md` says it is. `./x` and `../x` now resolve relative to the file that
+  calls `require`, and the module cache is keyed by the resolved path, so two `./model` in
+  different folders no longer collide. The old root/`src/` lookup stays as a fallback.
+- The API scaffold called `Items:order_by(...)`, which does not exist on a table; it now uses
+  `Items:select():order_by("id", "desc")`.
+- **`ob fmt` double-indented callbacks passed as call arguments** (`test("x", function()`), so
+  freshly scaffolded projects failed `ob fmt --check`. The formatter now tracks one indent per
+  opening *line*, ignores brackets and keywords inside strings and comments, understands Luau
+  `if … then … else` expressions, method chains, `or`/`and`/`..` continuation lines and Luax
+  markup blocks. Scaffolds are covered by tests; run `ob fmt` once on existing projects to pick
+  up the new layout.
+
+### Security
+
+- **`require()` could read files outside the project** (`require("../../x")` or an absolute
+  path). Specs with `..` segments that cannot be resolved next to the caller, and absolute
+  paths, are now rejected. Only matters when the module name is built from untrusted input.
+
 ### Fixed (found by fuzzing)
 
 - The JS compiler panicked on non-ASCII input in an expression (a two-byte slice cut a

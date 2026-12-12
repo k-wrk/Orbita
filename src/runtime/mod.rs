@@ -152,6 +152,13 @@ fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
     let ctx_clone = ctx.clone();
 
     let require_fn = lua.create_function(move |lua, spec: String| {
+        // 0. `./x` and `../x` are relative to the calling file (docs/runtime/modules.md); the
+        //    cache is keyed by the resolved project-relative path so two `./model` don't collide.
+        let (spec, fallback) = match caller_relative_spec(lua, &ctx_clone, &spec) {
+            Some(resolved) => (resolved, Some(spec)),
+            None => (spec, None),
+        };
+
         // 1. Verifica cache
         {
             let guard = module_cache
@@ -177,6 +184,11 @@ fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
 
         // 3. Resolução em bundle embutido ou sistema de arquivos (.tyl, .lua, .luax, .ob/packages)
         let (module_name, raw_code) = resolve_module_source(&ctx_clone, &spec)
+            .or_else(|first| match &fallback {
+                // Not found next to the caller: keep the old project-root / `src/` lookup.
+                Some(original) => resolve_module_source(&ctx_clone, original),
+                None => Err(first),
+            })
             .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
 
         let prepared = prepare_source(&raw_code, &module_name)
@@ -199,6 +211,51 @@ fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
 
     globals.set("require", require_fn)?;
     Ok(())
+}
+
+/// Turns `./x` / `../x` into a project-relative spec (`src/apps/items/x`) using the file that
+/// called `require`. `None` when the spec is not relative, the caller is not a file inside the
+/// project (e.g. `eval`), or the result would leave the project directory.
+fn caller_relative_spec(lua: &Lua, ctx: &RuntimeContext, spec: &str) -> Option<String> {
+    if !(spec.starts_with("./") || spec.starts_with("../")) {
+        return None;
+    }
+    // Level 0 is this Rust function; level 1 is the Lua chunk that called `require`.
+    let chunk = lua.inspect_stack(1)?.source().source?.into_owned();
+    let caller = chunk.strip_prefix('@')?;
+    resolve_relative_to_caller(&ctx.project_dir, caller, spec)
+}
+
+fn resolve_relative_to_caller(
+    project_dir: &std::path::Path,
+    caller: &str,
+    spec: &str,
+) -> Option<String> {
+    use std::path::{Component, Path, PathBuf};
+
+    let caller = Path::new(caller);
+    let caller_abs = if caller.is_absolute() {
+        caller.to_path_buf()
+    } else {
+        project_dir.join(caller)
+    };
+    let mut path: PathBuf = caller_abs.parent()?.join(spec.replace('\\', "/"));
+    // Lexical normalisation: no filesystem access, no symlink surprises.
+    let mut norm = PathBuf::new();
+    for c in std::mem::take(&mut path).components() {
+        match c {
+            Component::ParentDir => {
+                if !norm.pop() {
+                    return None;
+                }
+            }
+            Component::CurDir => {}
+            other => norm.push(other.as_os_str()),
+        }
+    }
+    let rel = norm.strip_prefix(project_dir).ok()?;
+    let rel = rel.to_string_lossy().replace('\\', "/");
+    (!rel.is_empty()).then_some(rel)
 }
 
 /// Expands built-in `@src/...` and custom `[paths]` aliases from `ob.toml` (e.g. `@posts/model` -> `src/apps/posts/model`).
@@ -256,6 +313,17 @@ fn resolve_module_source(ctx: &RuntimeContext, spec: &str) -> Result<(String, St
     } else {
         normalized.replace('.', "/")
     };
+
+    // A module spec must stay inside the project: no `..` segments and no absolute paths
+    // (`require("../../etc/x")` or `require("/etc/x")` would otherwise read any file).
+    if dot_as_path.starts_with('/')
+        || dot_as_path.contains(':')
+        || dot_as_path.split('/').any(|seg| seg == "..")
+    {
+        anyhow::bail!(
+            "module '{spec}' is outside the project: require() paths cannot contain '..' or be absolute"
+        );
+    }
 
     // A) Se houver bundle embutido, busca primeiro na memória
     if let Some(ref embedded) = ctx.embedded_files {

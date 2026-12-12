@@ -1,0 +1,271 @@
+//! End-to-end tests of the `ob` binary: scaffolds, generators, migrations, custom commands and
+//! module resolution. Each test works in its own temporary project directory.
+
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+struct Project {
+    dir: PathBuf,
+}
+
+impl Project {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("ob-cli-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Project { dir }
+    }
+
+    fn ob(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_ob"))
+            .args(args)
+            .current_dir(&self.dir)
+            .env("NO_COLOR", "1")
+            .output()
+            .expect("failed to run ob")
+    }
+
+    /// Runs `ob` and asserts a zero exit status; returns stdout + stderr without ANSI colors.
+    fn ok(&self, args: &[&str]) -> String {
+        let out = self.ob(args);
+        let text = plain(&out);
+        assert!(
+            out.status.success(),
+            "`ob {}` failed ({:?}):\n{text}",
+            args.join(" "),
+            out.status.code()
+        );
+        text
+    }
+
+    fn write(&self, rel: &str, content: &str) {
+        let path = self.dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+
+    fn exists(&self, rel: &str) -> bool {
+        self.dir.join(rel).exists()
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn plain(out: &Output) -> String {
+    let mut s = String::from_utf8_lossy(&out.stdout).into_owned();
+    s.push_str(&String::from_utf8_lossy(&out.stderr));
+    // Strip ANSI escapes.
+    let mut clean = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            for n in chars.by_ref() {
+                if n.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            clean.push(c);
+        }
+    }
+    clean
+}
+
+fn assert_files(p: &Project, files: &[&str]) {
+    for f in files {
+        assert!(
+            p.exists(f),
+            "expected '{f}' to exist in {}",
+            p.dir.display()
+        );
+    }
+}
+
+/// A freshly generated project must pass its own checks: lint and format.
+fn assert_self_consistent(p: &Project) {
+    p.ok(&["lint"]);
+    p.ok(&["fmt", "--check"]);
+}
+
+#[test]
+fn version_and_help() {
+    let p = Project::new("version");
+    assert!(p.ok(&["--version"]).contains(env!("CARGO_PKG_VERSION")));
+    assert!(p.ok(&["--help"]).contains("generate"));
+}
+
+#[test]
+fn eval_prints_and_reports_errors_with_a_failing_status() {
+    let p = Project::new("eval");
+    assert_eq!(p.ok(&["eval", "print(1 + 1)"]).trim(), "2");
+    let out = p.ob(&["eval", "error('boom')"]);
+    assert!(!out.status.success());
+    assert!(plain(&out).contains("boom"));
+}
+
+#[test]
+fn running_a_missing_file_fails() {
+    let p = Project::new("missing");
+    assert!(!p.ob(&["run", "nope.tyl"]).status.success());
+}
+
+#[test]
+fn api_scaffold_passes_its_own_tests_lint_and_format() {
+    let p = Project::new("api");
+    p.ok(&["init", "--api"]);
+    assert_files(
+        &p,
+        &[
+            "ob.toml",
+            "config.toml",
+            "DEPLOY.md",
+            "src/main.tyl",
+            "src/app.tyl",
+            "src/apps/items/routes.tyl",
+        ],
+    );
+    let tests = p.ok(&["test"]);
+    assert!(tests.contains("2 passed, 0 failed"), "{tests}");
+    assert_self_consistent(&p);
+}
+
+#[test]
+fn cli_scaffold_passes_its_own_tests_lint_and_format() {
+    let p = Project::new("cli");
+    p.ok(&["init", "--cli"]);
+    assert!(p.ok(&["test"]).contains("1 passed, 0 failed"));
+    assert_self_consistent(&p);
+}
+
+#[test]
+fn web_scaffold_is_lint_and_format_clean() {
+    let p = Project::new("web");
+    p.ok(&["init", "--web"]);
+    assert_files(&p, &["ob.toml", "config.toml", "src/main.tyl"]);
+    assert_self_consistent(&p);
+}
+
+#[test]
+fn init_refuses_to_overwrite_an_existing_project() {
+    let p = Project::new("reinit");
+    p.ok(&["init", "--api"]);
+    p.write("src/main.tyl", "-- mine\n");
+    let _ = p.ob(&["init", "--api"]);
+    assert_eq!(
+        std::fs::read_to_string(p.dir.join("src/main.tyl")).unwrap(),
+        "-- mine\n",
+        "re-running init overwrote user code"
+    );
+}
+
+#[test]
+fn generators_create_files_that_lint_and_format_cleanly() {
+    let p = Project::new("generate");
+    p.ok(&["init", "--web"]);
+    p.ok(&["generate", "app", "blog"]);
+    p.ok(&["generate", "route", "blog/posts/index"]);
+    p.ok(&["generate", "component", "blog/card"]);
+    p.ok(&["generate", "auth"]);
+    assert_files(
+        &p,
+        &[
+            "src/apps/blog/blog_test.tyl",
+            "src/apps/blog/routes/posts/index.tyl",
+            "src/apps/blog/routes/posts/index.html",
+            "src/apps/blog/components/card/card.tyl",
+            "src/apps/blog/components/card/card.html",
+            "src/apps/blog/components/card/card.css",
+            "src/apps/auth/routes/register.tyl",
+        ],
+    );
+    assert_self_consistent(&p);
+    assert!(p.ok(&["test"]).contains("0 failed"));
+}
+
+#[test]
+fn migrations_apply_once_and_show_in_status() {
+    let p = Project::new("migrate");
+    p.ok(&["init", "--web"]);
+    assert!(p.ok(&["db", "status"]).contains("No migrations"));
+    p.ok(&["generate", "migration", "create_posts"]);
+    assert!(p.exists("migrations/001_create_posts.sql"));
+    assert!(p.ok(&["db", "migrate"]).contains("001_create_posts.sql"));
+    let status = p.ok(&["db", "status"]);
+    assert!(
+        status.contains("applied") && status.contains("001_create_posts.sql"),
+        "{status}"
+    );
+    // A second run has nothing left to apply.
+    assert!(!p.ok(&["db", "migrate"]).contains("[OK]"));
+}
+
+#[test]
+fn custom_commands_are_listed_and_run() {
+    let p = Project::new("cmd");
+    p.ok(&["init", "--web"]);
+    assert!(p.ok(&["cmd"]).contains("No custom commands"));
+    p.ok(&["generate", "command", "hello"]);
+    assert!(p.ok(&["cmd"]).contains("ob cmd hello"));
+    assert!(p.ok(&["cmd", "hello"]).contains("executed successfully"));
+    assert!(!p.ob(&["cmd", "does-not-exist"]).status.success());
+}
+
+#[test]
+fn relative_requires_resolve_against_the_calling_file() {
+    let p = Project::new("require");
+    p.write(
+        "ob.toml",
+        "[package]\nname = \"req\"\nversion = \"0.1.0\"\n",
+    );
+    // Two different modules with the same relative name, in different directories.
+    p.write("src/a/model.lua", "return { who = 'a' }\n");
+    p.write("src/b/model.lua", "return { who = 'b' }\n");
+    p.write("src/a/use.lua", "return require('./model').who\n");
+    p.write("src/b/use.lua", "return require('./model').who\n");
+    p.write(
+        "src/shared/fmt.lua",
+        "return function(s) return '<' .. s .. '>' end\n",
+    );
+    p.write(
+        "src/a/deep/up.lua",
+        "return require('../../shared/fmt')('x')\n",
+    );
+    p.write(
+        "src/main.lua",
+        "local a = require('./a/use')\nlocal b = require('./b/use')\nprint(a .. b .. require('./a/deep/up'))\n",
+    );
+    assert_eq!(p.ok(&["run", "src/main.lua"]).trim(), "ab<x>");
+}
+
+#[test]
+fn a_relative_require_cannot_escape_the_project() {
+    let p = Project::new("escape");
+    p.write(
+        "ob.toml",
+        "[package]\nname = \"esc\"\nversion = \"0.1.0\"\n",
+    );
+    let outside = p
+        .dir
+        .parent()
+        .unwrap()
+        .join(format!("ob-secret-{}.lua", std::process::id()));
+    std::fs::write(&outside, "return 'leaked'\n").unwrap();
+    p.write(
+        "src/main.lua",
+        &format!(
+            "local ok = pcall(require, '../../{}')\nprint(ok)\n",
+            outside.file_stem().unwrap().to_string_lossy()
+        ),
+    );
+    let out = p.ok(&["run", "src/main.lua"]);
+    let _ = std::fs::remove_file(&outside);
+    assert_eq!(
+        out.trim(),
+        "false",
+        "a relative require reached outside the project"
+    );
+}
