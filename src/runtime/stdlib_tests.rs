@@ -69,7 +69,7 @@ async fn path_json_and_env_helpers() {
         .eval_source(
             r#"
         local path, json, env = require("ob:path"), require("ob:json"), require("ob:env")
-        assert(path.join("a", "b", "c.txt") == "a/b/c.txt")
+        assert(path.join("a", "b", "c.txt"):gsub("\\", "/") == "a/b/c.txt") -- Windows joins with a backslash
         assert(path.dirname("/x/y/z.lua") == "/x/y")
         assert(path.basename("/x/y/z.lua") == "z.lua")
         assert(path.ext("z.lua") == "lua" or path.ext("z.lua") == ".lua")

@@ -1,0 +1,7 @@
+# Checked out with LF everywhere, Windows included: the formatter, the embedded templates and the
+# snapshot tests compare text byte for byte.
+* text=auto eol=lf
+*.png binary
+*.webp binary
+*.ico binary
+*.woff2 binary

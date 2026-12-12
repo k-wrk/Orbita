@@ -31,7 +31,7 @@ impl Project {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("config.toml"),
-            format!("[database]\npath = \"{}\"\n", dir.join("app.db").display()),
+            format!("[database]\npath = '{}'\n", dir.join("app.db").display()),
         )
         .unwrap();
         Project { dir }

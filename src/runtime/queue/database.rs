@@ -631,7 +631,7 @@ impl Store for DatabaseStore {
                 "INSERT INTO {LOCKS} (lock_key, expires_at, n) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE n = n + ?, expires_at = ?"
             ),
             _ => format!(
-                "INSERT INTO {LOCKS} (lock_key, expires_at, n) VALUES (?, ?, ?) ON CONFLICT (lock_key) DO UPDATE SET n = n + ?, expires_at = ?"
+                "INSERT INTO {LOCKS} (lock_key, expires_at, n) VALUES (?, ?, ?) ON CONFLICT (lock_key) DO UPDATE SET n = {LOCKS}.n + ?, expires_at = ?"
             ),
         };
         self.db.exec(
@@ -677,7 +677,7 @@ impl Store for DatabaseStore {
                 "INSERT INTO {LOCKS} (lock_key, expires_at, n) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE n = n + 1"
             ),
             _ => format!(
-                "INSERT INTO {LOCKS} (lock_key, expires_at, n) VALUES (?, ?, 1) ON CONFLICT (lock_key) DO UPDATE SET n = n + 1"
+                "INSERT INTO {LOCKS} (lock_key, expires_at, n) VALUES (?, ?, 1) ON CONFLICT (lock_key) DO UPDATE SET n = {LOCKS}.n + 1"
             ),
         };
         self.db

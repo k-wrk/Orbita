@@ -20,7 +20,8 @@ pub(super) fn project(tag: &str) -> PathBuf {
     let db = dir.join("app.db");
     std::fs::write(
         dir.join("config.toml"),
-        format!("[database]\npath = \"{}\"\n", db.display()),
+        // A TOML literal string: a Windows path has backslashes.
+        format!("[database]\npath = '{}'\n", db.display()),
     )
     .unwrap();
     dir
