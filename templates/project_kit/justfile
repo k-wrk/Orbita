@@ -1,0 +1,39 @@
+# Project tasks. Install `just` (https://github.com/casey/just) and run `just` to list them.
+set shell := ["bash", "-cu"]
+
+# List the available recipes
+default:
+    @just --list
+
+# Check the environment: config, secrets, database, migrations, lockfile
+doctor:
+    ob doctor
+
+# Start PostgreSQL in Docker (port 5433) and run the app with the dev profile
+up:
+    ./infra/dev.sh
+
+# Run the app with live reload against local SQLite (no Docker needed)
+dev:
+    ob run dev
+
+# Run the test suite
+test:
+    ob test
+
+# Format and lint
+check:
+    ob fmt --check
+    ob lint
+
+# Apply pending database migrations
+migrate:
+    ob db migrate
+
+# Build a single-file executable into dist/
+build:
+    ob run compile
+
+# Stop and remove the development PostgreSQL container (its data volume is kept)
+down:
+    docker rm -f __NAME__-postgres

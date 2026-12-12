@@ -1,3 +1,4 @@
+use super::kit;
 use super::*;
 
 /// Inicializa um projeto web completo no padrão canônico do Orbita Meta-Framework
@@ -38,7 +39,7 @@ entry = "src/main.tyl"
 [permissions]
 read  = ["."]
 write = ["storage", "public"]
-net   = ["127.0.0.1:3000", "0.0.0.0:3000"]
+net   = ["127.0.0.1:3000", "0.0.0.0:3000", "127.0.0.1:5433"]
 env   = ["APP_ENV", "APP_SECRET", "APP_URL", "HOST", "PORT", "DATABASE_URL", "ORBITA_DB", "CACHE_DRIVER", "REDIS_URL"]
 
 [scripts]
@@ -187,6 +188,7 @@ Always prefer built-in modules over external packages:
         &mut created,
     )?;
 
+    kit::write_project_kit(project_dir, &pkg_name, kit::KitKind::Web, &mut created)?;
     Ok(created)
 }
 
@@ -235,6 +237,7 @@ env   = ["*"]
 [scripts]
 dev = "ob run --watch src/main.tyl"
 test = "ob test"
+compile = "ob build src/main.tyl --compile -o dist/{pkg_name}"
 
 [embed]
 include = ["src/**", "migrations/**"]
@@ -285,6 +288,7 @@ include = ["src/**", "migrations/**"]
         &mut created,
     )?;
 
+    kit::write_project_kit(project_dir, &pkg_name, kit::KitKind::Api, &mut created)?;
     Ok(created)
 }
 

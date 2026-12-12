@@ -432,3 +432,57 @@ fn generate_model_rejects_bad_input_and_never_overwrites() {
         "-- mine\n"
     );
 }
+
+#[test]
+fn web_and_api_scaffolds_ship_the_project_kit() {
+    for (kind, name) in [("--web", "kit-web"), ("--api", "kit-api")] {
+        let p = Project::new(name);
+        p.ok(&["init", kind]);
+        assert_files(
+            &p,
+            &[
+                "justfile",
+                "infra/dev.sh",
+                "config.dev.toml",
+                "docs/decisions.md",
+                "README.md",
+            ],
+        );
+        let readme = std::fs::read_to_string(p.dir.join("README.md")).unwrap();
+        for section in [
+            "## Run locally",
+            "## Tests",
+            "## Configuration",
+            "## Structure",
+        ] {
+            assert!(readme.contains(section), "{kind}: README lacks '{section}'");
+        }
+        let just = std::fs::read_to_string(p.dir.join("justfile")).unwrap();
+        for recipe in ["doctor:", "up:", "test:"] {
+            assert!(just.contains(recipe), "{kind}: justfile lacks '{recipe}'");
+        }
+        let dev = std::fs::read_to_string(p.dir.join("infra/dev.sh")).unwrap();
+        assert!(dev.contains("5433") && dev.contains("APP_ENV=dev"), "{dev}");
+        assert!(!dev.contains("__NAME__") && !dev.contains("__DB__"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(p.dir.join("infra/dev.sh"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o111, 0o111, "infra/dev.sh is not executable");
+        }
+        // The dev profile is a valid config and the project is still healthy and clean.
+        p.ok(&["doctor"]);
+        assert_self_consistent(&p);
+    }
+}
+
+#[test]
+fn the_web_scaffold_may_reach_the_dev_postgres_port() {
+    let p = Project::new("kit-perms");
+    p.ok(&["init", "--web"]);
+    let manifest = std::fs::read_to_string(p.dir.join("ob.toml")).unwrap();
+    assert!(manifest.contains("127.0.0.1:5433"), "{manifest}");
+}

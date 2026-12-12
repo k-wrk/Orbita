@@ -1,0 +1,6 @@
+# The `dev` profile: selected by APP_ENV=dev (`just up`). Overrides config.toml.
+# DATABASE_URL comes from infra/dev.sh, so nothing about the database is set here.
+
+[log]
+level  = "debug"
+format = "pretty"

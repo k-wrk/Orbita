@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Project kit in the `--web` and `--api` scaffolds**: a `justfile` (`dev`, `up`, `doctor`,
+  `test`, `check`, `migrate`, `build`, `down`), `infra/dev.sh` (PostgreSQL in Docker on port
+  **5433**, then the app with the `dev` profile), `config.dev.toml`, a README with run / tests /
+  configuration / structure sections, and `docs/decisions.md` with the first ADR. The web
+  scaffold's network permission now includes `127.0.0.1:5433`, and the API scaffold gained a
+  `compile` script.
 - `ob g model Post title:string age:integer` — generates the model (typed schema DSL), a
   migration for the configured dialect and a passing test. Fields take `:required` / `:unique`.
 

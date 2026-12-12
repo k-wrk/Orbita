@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 
 mod generate;
 mod helpers;
+mod kit;
 mod model;
 mod projects;
 

@@ -91,8 +91,29 @@ mod tests {
 
         let api_dir = tmp.join("my_api");
         let api_files = init_api_project(&api_dir, Some("my-api".into())).unwrap();
-        assert_eq!(api_files.len(), 10);
+        assert_eq!(api_files.len(), 15);
         assert!(api_dir.join("config.local.example.toml").is_file());
+        for kit_file in [
+            "README.md",
+            "justfile",
+            "infra/dev.sh",
+            "config.dev.toml",
+            "docs/decisions.md",
+        ] {
+            assert!(api_dir.join(kit_file).is_file(), "{kit_file}");
+        }
+        // The container and database names are derived from the package name.
+        let dev_sh = std::fs::read_to_string(api_dir.join("infra/dev.sh")).unwrap();
+        assert!(dev_sh.contains("my-api-postgres") && dev_sh.contains("DB=\"my_api\""));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(api_dir.join("infra/dev.sh"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert!(mode & 0o111 != 0, "infra/dev.sh must be executable");
+        }
         assert!(api_dir.join("src/app.tyl").is_file());
         assert!(api_dir.join("src/apps/items/routes.tyl").is_file());
         assert!(!api_dir.join("public").exists());
