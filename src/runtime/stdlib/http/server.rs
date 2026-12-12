@@ -1,0 +1,558 @@
+use super::*;
+
+/// Default number of simultaneous connections the embedded server accepts.
+pub(super) const DEFAULT_MAX_CONNECTIONS: usize = 512;
+
+/// How long the server waits for a request body.
+pub(super) const BODY_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How long a request handler may run before the request is abandoned.
+pub(super) const HANDLER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+pub(super) async fn bind_reuseport_listener(bind_addr: &str) -> std::io::Result<TcpListener> {
+    let sock_addr: std::net::SocketAddr = bind_addr.parse().map_err(|e| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("invalid addr: {e}"),
+        )
+    })?;
+    let domain = if sock_addr.is_ipv6() {
+        socket2::Domain::IPV6
+    } else {
+        socket2::Domain::IPV4
+    };
+    let socket = socket2::Socket::new(domain, socket2::Type::STREAM, Some(socket2::Protocol::TCP))?;
+    socket.set_reuse_address(true)?;
+    #[cfg(unix)]
+    socket.set_reuse_port(true)?;
+    socket.set_nonblocking(true)?;
+    socket.bind(&sock_addr.into())?;
+    socket.listen(1024)?;
+    TcpListener::from_std(socket.into())
+}
+
+pub(super) async fn handle_hyper_request(
+    lua: Lua,
+    req: Request<Incoming>,
+    handler: Function,
+    max_body_size: usize,
+    remote_ip: String,
+    compress: bool,
+    compress_min_bytes: usize,
+) -> Response<Full<Bytes>> {
+    let req_start = std::time::Instant::now();
+    let http_metrics = crate::runtime::observability::metrics();
+    http_metrics.in_flight.fetch_add(1, Ordering::Relaxed);
+    let resp = handle_hyper_request_inner(
+        lua,
+        req,
+        handler,
+        max_body_size,
+        remote_ip,
+        compress,
+        compress_min_bytes,
+    )
+    .await;
+    http_metrics.in_flight.fetch_sub(1, Ordering::Relaxed);
+    http_metrics.record(
+        resp.status().as_u16(),
+        req_start.elapsed().as_micros() as u64,
+    );
+    resp
+}
+
+pub(super) async fn handle_hyper_request_inner(
+    lua: Lua,
+    req: Request<Incoming>,
+    handler: Function,
+    max_body_size: usize,
+    remote_ip: String,
+    compress: bool,
+    compress_min_bytes: usize,
+) -> Response<Full<Bytes>> {
+    let method = req.method().as_str().to_string();
+    let path = req.uri().path().to_string();
+    let query_str = req.uri().query().unwrap_or("").to_string();
+
+    let mut accepts_gzip = false;
+    let headers_tbl = match lua.create_table_with_capacity(0, req.headers().len()) {
+        Ok(t) => t,
+        Err(e) => return plain_error_response(500, &e.to_string()),
+    };
+
+    for (k, v) in req.headers() {
+        // Hyper HeaderName::as_str() is already guaranteed lowercase
+        let key = k.as_str();
+        // A header value that is not valid ASCII (or contains bytes that are
+        // not allowed in a header) used to be dropped **silently**, so
+        // `ctx.headers["x-token"]` would be `nil` and an auth check written
+        // against it would pass empty instead of failing. Non-ASCII values
+        // are now exposed with their raw bytes.
+        let val = match v.to_str() {
+            Ok(text) => text.to_string(),
+            Err(_) => String::from_utf8_lossy(v.as_bytes()).into_owned(),
+        };
+        if compress && key == "accept-encoding" && val.contains("gzip") {
+            accepts_gzip = true;
+        }
+        let _ = headers_tbl.raw_set(key, val);
+    }
+
+    // Lê body binário com limite de tamanho (proteção contra DoS / OOM + uploads binários intactos)
+    //
+    // O limite de bytes não impede um *trickle*: o cliente envia os headers
+    // depressa e vai despejando o body aos poucos, retendo a conexão
+    // indefinidamente. Um prazo de leitura fecha essa janela.
+    let limited_body = Limited::new(req.into_body(), max_body_size);
+    let body_bytes = match tokio::time::timeout(BODY_READ_TIMEOUT, limited_body.collect()).await {
+        Ok(Ok(collected)) => collected.to_bytes(),
+        Ok(Err(_)) => return plain_error_response(413, "Payload Too Large"),
+        Err(_) => return plain_error_response(408, "Request Timeout"),
+    };
+    let body_lua = if body_bytes.is_empty() {
+        match lua.create_string("") {
+            Ok(s) => s,
+            Err(e) => return plain_error_response(500, &e.to_string()),
+        }
+    } else {
+        match lua.create_string(&body_bytes) {
+            Ok(s) => s,
+            Err(e) => return plain_error_response(500, &e.to_string()),
+        }
+    };
+
+    let query_tbl = match lua.create_table() {
+        Ok(t) => t,
+        Err(e) => return plain_error_response(500, &e.to_string()),
+    };
+    if !query_str.is_empty() {
+        for pair in query_str.split('&') {
+            if let Some((k, v)) = pair.split_once('=') {
+                let _ = query_tbl.raw_set(k, v);
+            } else if !pair.is_empty() {
+                let _ = query_tbl.raw_set(pair, "");
+            }
+        }
+    }
+
+    let req_tbl = match lua.create_table_with_capacity(0, 8) {
+        Ok(t) => t,
+        Err(e) => return plain_error_response(500, &e.to_string()),
+    };
+    let _ = req_tbl.raw_set("method", method);
+    let _ = req_tbl.raw_set("path", path);
+    let _ = req_tbl.raw_set("remote_addr", remote_ip);
+    let _ = req_tbl.raw_set("query_string", query_str);
+    let _ = req_tbl.raw_set("query", query_tbl);
+    let _ = req_tbl.raw_set("headers", headers_tbl);
+    let _ = req_tbl.raw_set("body", body_lua);
+
+    // Um handler pendurado consome a conexão e a task indefinidamente.
+    let res_val = match tokio::time::timeout(
+        HANDLER_TIMEOUT,
+        crate::runtime::context::with_task_context(handler.call_async::<Value>(req_tbl)),
+    )
+    .await
+    {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => Err(e),
+        Err(_) => {
+            return plain_error_response(504, "Gateway Timeout");
+        }
+    };
+    let res_val = match res_val {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("HTTP handler error: {e}");
+            return plain_error_response(500, &format!("Internal Server Error: {e}"));
+        }
+    };
+
+    let (status, content_type, extra_headers, mut resp_body) = match extract_http_response(res_val)
+    {
+        Ok(tuple) => tuple,
+        Err(e) => return plain_error_response(500, &format!("Response error: {e}")),
+    };
+
+    let mut gzipped = false;
+    if compress
+        && accepts_gzip
+        && resp_body.len() >= compress_min_bytes
+        && is_compressible_mime(&content_type)
+    {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        if encoder.write_all(&resp_body).is_ok()
+            && let Ok(compressed) = encoder.finish()
+            && compressed.len() < resp_body.len()
+        {
+            resp_body = compressed;
+            gzipped = true;
+        }
+    }
+
+    let status_code = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
+    let mut builder = Response::builder()
+        .status(status_code)
+        .header(hyper::header::CONTENT_TYPE, content_type);
+
+    if gzipped {
+        builder = builder
+            .header(hyper::header::CONTENT_ENCODING, "gzip")
+            .header(hyper::header::VARY, "Accept-Encoding");
+    }
+
+    for (k, v) in extra_headers {
+        if let (Ok(name), Ok(val)) = (
+            HeaderName::from_bytes(k.as_bytes()),
+            HeaderValue::from_str(&v),
+        ) {
+            builder = builder.header(name, val);
+        }
+    }
+
+    builder
+        .body(Full::new(Bytes::from(resp_body)))
+        .unwrap_or_else(|_| plain_error_response(500, "Failed to build HTTP response"))
+}
+
+pub(super) fn is_compressible_mime(ct: &str) -> bool {
+    let lower = ct.to_ascii_lowercase();
+    lower.starts_with("text/")
+        || lower.contains("application/json")
+        || lower.contains("application/javascript")
+        || lower.contains("image/svg+xml")
+        || lower.contains("application/xml")
+}
+
+pub(super) fn plain_error_response(status: u16, msg: &str) -> Response<Full<Bytes>> {
+    Response::builder()
+        .status(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR))
+        .header(hyper::header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .body(Full::new(Bytes::from(msg.to_string())))
+        .unwrap()
+}
+
+pub(super) fn prepend_doctype_if_html(html: String) -> String {
+    let trimmed = html.trim_start();
+    if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("<html") {
+        format!("<!DOCTYPE html>{html}")
+    } else {
+        html
+    }
+}
+
+pub(super) fn extract_http_response(
+    val: Value,
+) -> LuaResult<(u16, String, Vec<(String, String)>, Vec<u8>)> {
+    match val {
+        Value::String(s) => {
+            let bytes = s.as_bytes().to_vec();
+            let ct = if let Ok(text) = std::str::from_utf8(&bytes)
+                && text.trim_start().starts_with('<')
+            {
+                "text/html; charset=utf-8"
+            } else {
+                "text/plain; charset=utf-8"
+            };
+            Ok((200, ct.to_string(), Vec::new(), bytes))
+        }
+        Value::Table(tbl) => {
+            // Se retornou diretamente um VNode de .luax / ob:html
+            if tbl.get::<bool>("__orb_vnode").unwrap_or(false) {
+                let html = prepend_doctype_if_html(render_vnode(&Value::Table(tbl))?);
+                return Ok((
+                    200,
+                    "text/html; charset=utf-8".to_string(),
+                    Vec::new(),
+                    html.into_bytes(),
+                ));
+            }
+
+            let status = tbl.get::<u16>("status").unwrap_or(200);
+            let mut content_type = "text/plain; charset=utf-8".to_string();
+            let mut extra = Vec::new();
+            if let Ok(hdrs) = tbl.get::<Table>("headers") {
+                for pair in hdrs.pairs::<String, Value>() {
+                    let (k, v) = pair?;
+                    match v {
+                        Value::String(s) => {
+                            let sv = s.to_str()?.to_string();
+                            if k.eq_ignore_ascii_case("content-type") {
+                                content_type = sv;
+                            } else {
+                                extra.push((k, sv));
+                            }
+                        }
+                        Value::Table(arr) => {
+                            // Suporte a múltiplos headers com mesmo nome (ex: Set-Cookie)
+                            let len = arr.raw_len();
+                            for i in 1..=len {
+                                if let Ok(s) = arr.raw_get::<String>(i) {
+                                    extra.push((k.clone(), s));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+
+            let body_val = tbl.get::<Value>("body").unwrap_or(Value::Nil);
+            let body = match body_val {
+                Value::String(s) => s.as_bytes().to_vec(),
+                Value::Table(bt) if bt.get::<bool>("__orb_vnode").unwrap_or(false) => {
+                    if content_type == "text/plain; charset=utf-8" {
+                        content_type = "text/html; charset=utf-8".to_string();
+                    }
+                    prepend_doctype_if_html(render_vnode(&Value::Table(bt))?).into_bytes()
+                }
+                Value::Nil => Vec::new(),
+                other => format!("{other:?}").into_bytes(),
+            };
+
+            Ok((status, content_type, extra, body))
+        }
+        Value::Nil => Ok((
+            204,
+            "text/plain; charset=utf-8".to_string(),
+            Vec::new(),
+            Vec::new(),
+        )),
+        other => Ok((
+            200,
+            "text/plain; charset=utf-8".to_string(),
+            Vec::new(),
+            format!("{other:?}").into_bytes(),
+        )),
+    }
+}
+
+pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<()> {
+    // http.serve(handler) ou http.serve(opts, handler)
+    let perms = ctx.permissions.clone();
+    let project_dir = ctx.project_dir.clone();
+    t.set(
+        "serve",
+        lua.create_async_function(move |lua, (first, second): (Value, Option<Function>)| {
+            let perms = perms.clone();
+            let project_dir = project_dir.clone();
+            async move {
+                let app_cfg = crate::config::AppConfig::load(&project_dir);
+                let (opts, handler) = match (first, second) {
+                    (Value::Function(h), None) => (Value::Nil, h),
+                    (o, Some(h)) => (o, h),
+                    _ => {
+                        return Err(mlua::Error::RuntimeError(
+                            "http.serve expects (handler) or (opts, handler)".into(),
+                        ));
+                    }
+                };
+
+                let default_compress = std::env::var("ORBITA_COMPRESS")
+                    .map(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+                    .unwrap_or(true);
+                let default_workers = std::env::var("ORBITA_WORKERS")
+                    .ok()
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .max(1);
+                let (host, port, max_requests, max_body_size, compress, compress_min_bytes, workers, ws_handler) =
+                    match opts {
+                        Value::Integer(p) => (
+                            app_cfg.server.host,
+                            p as u16,
+                            None,
+                            10 * 1024 * 1024,
+                            default_compress,
+                            1024usize,
+                            default_workers,
+                            None,
+                        ),
+                        Value::Number(p) => (
+                            app_cfg.server.host,
+                            p as u16,
+                            None,
+                            10 * 1024 * 1024,
+                            default_compress,
+                            1024usize,
+                            default_workers,
+                            None,
+                        ),
+                        Value::Table(tbl) => {
+                            let h = tbl
+                                .get::<String>("host")
+                                .unwrap_or_else(|_| app_cfg.server.host.clone());
+                            let p = tbl.get::<u16>("port").unwrap_or(app_cfg.server.port);
+                            let max = tbl.get::<usize>("max_requests").ok();
+                            let max_body = tbl
+                                .get::<usize>("max_body_size")
+                                .unwrap_or(10 * 1024 * 1024);
+                            let comp = tbl.get::<bool>("compress").unwrap_or(default_compress);
+                            let comp_min = tbl.get::<usize>("compress_min_bytes").unwrap_or(1024);
+                            let w = tbl.get::<usize>("workers").unwrap_or(default_workers).max(1);
+                            let ws = tbl.get::<Function>("ws").ok();
+                            (h, p, max, max_body, comp, comp_min, w, ws)
+                        }
+                        _ => (
+                            app_cfg.server.host,
+                            app_cfg.server.port,
+                            None,
+                            10 * 1024 * 1024,
+                            default_compress,
+                            1024usize,
+                            default_workers,
+                            None,
+                        ),
+                    };
+
+                let bind_addr = format!("{host}:{port}");
+                perms
+                    .check_net(&bind_addr)
+                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+
+                // Multi-core SO_REUSEPORT cluster mode when `workers > 1` and not already a worker
+                if workers > 1 && std::env::var("ORBITA_WORKER_ID").is_err() {
+                    let exe = std::env::current_exe().map_err(|e| {
+                        mlua::Error::RuntimeError(format!("http.serve workers current_exe: {e}"))
+                    })?;
+                    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+                    println!(
+                        "Orbita HTTP cluster starting {workers} SO_REUSEPORT workers on http://{bind_addr}"
+                    );
+                    let mut children = Vec::with_capacity(workers);
+                    for id in 1..=workers {
+                        let child = tokio::process::Command::new(&exe)
+                            .args(&raw_args)
+                            .env("ORBITA_WORKER_ID", id.to_string())
+                            .spawn()
+                            .map_err(|e| {
+                                mlua::Error::RuntimeError(format!("spawn worker {id}: {e}"))
+                            })?;
+                        children.push(child);
+                    }
+                    let _ = tokio::signal::ctrl_c().await;
+                    println!("\nShutting down {workers} Orbita workers...");
+                    for mut child in children {
+                        let _ = child.kill().await;
+                    }
+                    return Ok(());
+                }
+
+                let listener = bind_reuseport_listener(&bind_addr).await.map_err(|e| {
+                    mlua::Error::RuntimeError(format!("http.serve bind '{bind_addr}': {e}"))
+                })?;
+
+                let local_addr = listener
+                    .local_addr()
+                    .map(|a| a.to_string())
+                    .unwrap_or_else(|_| bind_addr.clone());
+                if let Ok(wid) = std::env::var("ORBITA_WORKER_ID") {
+                    println!("Orbita worker #{wid} listening on http://{local_addr}");
+                } else {
+                    println!("Orbita HTTP server listening on http://{local_addr}");
+                }
+
+                let graceful = GracefulShutdown::new();
+                let served = Arc::new(AtomicUsize::new(0));
+                // Limite de conexões simultâneas: cada uma ocupa uma task.
+                let max_connections = std::env::var("ORBITA_MAX_CONNECTIONS")
+                    .ok()
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .filter(|n| *n > 0)
+                    .unwrap_or(DEFAULT_MAX_CONNECTIONS);
+                let conn_semaphore = Arc::new(tokio::sync::Semaphore::new(max_connections));
+                let mut ctrl_c = std::pin::pin!(tokio::signal::ctrl_c());
+
+                loop {
+                    let accept_res = tokio::select! {
+                        res = listener.accept() => res,
+                        _ = &mut ctrl_c => {
+                            println!("\nOrbita HTTP server shutting down gracefully...");
+                            break;
+                        }
+                    };
+
+                    let (stream, peer_addr) = match accept_res {
+                        Ok(pair) => pair,
+                        Err(e) => {
+                            eprintln!("HTTP accept error: {e}");
+                            continue;
+                        }
+                    };
+
+                    let io = TokioIo::new(stream);
+                    let lua_conn = lua.clone();
+                    let handler_conn = handler.clone();
+                    let ws_conn = ws_handler.clone();
+                    let served_conn = served.clone();
+                    let remote_ip = peer_addr.ip().to_string();
+
+                    let service = service_fn(move |req: Request<Incoming>| {
+                        let lua_req = lua_conn.clone();
+                        let handler_req = handler_conn.clone();
+                        let ws_req = ws_conn.clone();
+                        let served_req = served_conn.clone();
+                        let ip = remote_ip.clone();
+                        async move {
+                            served_req.fetch_add(1, Ordering::Relaxed);
+                            if let Some(ws_fn) = ws_req
+                                && hyper_tungstenite::is_upgrade_request(&req) {
+                                    return Ok::<_, std::convert::Infallible>(
+                                        handle_ws_upgrade(lua_req, req, ws_fn, ip),
+                                    );
+                                }
+                            Ok::<_, std::convert::Infallible>(
+                                handle_hyper_request(
+                                    lua_req,
+                                    req,
+                                    handler_req,
+                                    max_body_size,
+                                    ip,
+                                    compress,
+                                    compress_min_bytes,
+                                )
+                                .await,
+                            )
+                        }
+                    });
+
+                    let mut builder = AutoServerBuilder::new(TokioExecutor::new());
+                    builder
+                        .http1()
+                        .timer(hyper_util::rt::TokioTimer::new())
+                        .header_read_timeout(Duration::from_secs(15));
+                    let conn = builder
+                        .serve_connection_with_upgrades(io, service)
+                        .into_owned();
+                    let watched = graceful.watch(conn);
+
+                    // Cada conexão ocupa uma task. Sem um semáforo, um
+                    // atacante abre conexões até esgotar os recursos do
+                    // processo. O limite é aplicado *antes* do spawn.
+                    let conn_permit = conn_semaphore.clone().acquire_owned().await.ok();
+                    let handle = tokio::spawn(async move {
+                        let _permit = conn_permit;
+                        if let Err(e) = watched.await {
+                            let msg = e.to_string();
+                            if !msg.contains("connection closed before message completed") {
+                                eprintln!("HTTP connection error: {msg}");
+                            }
+                        }
+                    });
+
+                    if let Some(limit) = max_requests {
+                        let _ = handle.await;
+                        if served.load(Ordering::Relaxed) >= limit {
+                            break;
+                        }
+                    }
+                }
+
+                // Drena conexões em andamento por até 5 segundos no shutdown
+                let _ = tokio::time::timeout(Duration::from_secs(5), graceful.shutdown()).await;
+                Ok(())
+            }
+        })?,
+    )?;
+    Ok(())
+}

@@ -1,0 +1,17 @@
+use super::*;
+
+mod client;
+mod server;
+mod ws;
+
+use server::*;
+use ws::*;
+
+pub(super) fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
+    let t = lua.create_table()?;
+
+    client::register(lua, &ctx, &t)?;
+    server::register(lua, &ctx, &t)?;
+
+    Ok(t)
+}
