@@ -70,7 +70,10 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Run unit & runtime tests
-        run: cargo test
+        run: cargo test --locked
+
+      - name: Run the documentation examples
+        run: cargo test --locked --doc
 
       - name: Source size report
         run: ./scripts/size_report.sh
@@ -126,6 +129,28 @@ jobs:
               print("ALL INTEGRATION SERVICES PASSED!")
             '
 
+
+  # The declared minimum Rust version must keep compiling. A dependency bump that needs a newer
+  # compiler fails here instead of for the users who install from source.
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the declared MSRV
+        id: msrv
+        run: echo "version=$(grep -m1 '^rust-version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust ${{ steps.msrv.outputs.version }}
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check on the MSRV
+        run: cargo check --locked --lib --bins
 
   audit:
     runs-on: ubuntu-latest
