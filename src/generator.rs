@@ -16,6 +16,8 @@ pub fn init_web_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 
     let mut created = Vec::new();
 
+    write_if_missing(&project_dir.join("DEPLOY.md"), DEPLOY_CHECKLIST, &mut created)?;
+
     write_if_missing(
         &project_dir.join(".gitignore"),
         ".ob/\ndist/\n.env\nconfig.local.toml\nstorage/*.db\nstorage/*.db-*\nstorage/.app_secret\n.DS_Store\n",
@@ -776,6 +778,8 @@ pub fn init_api_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 
     let mut created = Vec::new();
 
+    write_if_missing(&project_dir.join("DEPLOY.md"), DEPLOY_CHECKLIST, &mut created)?;
+
     write_if_missing(
         &project_dir.join(".gitignore"),
         ".ob/\ndist/\n.env\nconfig.local.toml\nstorage/*.db\nstorage/*.db-*\nstorage/.app_secret\n.DS_Store\n",
@@ -1000,6 +1004,8 @@ pub fn init_cli_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 
     let mut created = Vec::new();
 
+    write_if_missing(&project_dir.join("DEPLOY.md"), DEPLOY_CHECKLIST, &mut created)?;
+
     write_if_missing(
         &project_dir.join(".gitignore"),
         ".ob/\ndist/\n.DS_Store\n",
@@ -1193,7 +1199,7 @@ mod tests {
 
         let api_dir = tmp.join("my_api");
         let api_files = init_api_project(&api_dir, Some("my-api".into())).unwrap();
-        assert_eq!(api_files.len(), 9);
+        assert_eq!(api_files.len(), 10);
         assert!(api_dir.join("config.local.example.toml").is_file());
         assert!(api_dir.join("src/app.tyl").is_file());
         assert!(api_dir.join("src/apps/items/routes.tyl").is_file());
@@ -1202,3 +1208,22 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
     }
 }
+
+/// Production checklist emitted by every scaffold (`ob init`).
+const DEPLOY_CHECKLIST: &str = "# Production checklist
+
+Before you deploy, confirm each item:
+
+- [ ] `APP_ENV=production` is set (otherwise stack traces and `/__orbita/debug` stay on).
+- [ ] `APP_SECRET` is a strong random value (`openssl rand -hex 32`), set through the
+      environment, never committed. Rotating it invalidates sessions and signed URLs.
+- [ ] TLS terminates in front of the app (reverse proxy or platform). Cookies are `Secure`.
+- [ ] `router.security_headers()` is registered (web scaffold: already on).
+- [ ] `router.csrf()` is on for browser apps; only `Authorization: Bearer` APIs are exempt.
+- [ ] `router.cors({ origins = { ... } })` lists exact origins, not `*`, when credentials are used.
+- [ ] `router.rate_limit(...)` is on; set `trust_proxy = true` ONLY behind a proxy you control.
+- [ ] Database URLs use `sslmode=verify-full` (PostgreSQL) or `tls=true` (MongoDB).
+- [ ] The `[permissions]` allowlist in `ob.toml` is as narrow as possible (no blanket `--allow-net`).
+- [ ] `.env`, `config.local.toml` and `storage/.app_secret` are not in version control.
+- [ ] Dependencies are up to date (`cargo audit` on the runtime you deploy).
+";
