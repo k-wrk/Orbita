@@ -167,7 +167,24 @@ Orbita is heading to **v1.0.0**. Every release is summarised in
 | **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |
 
 Until 1.0, a minor version may change public APIs; a patch release never does. Breaking
-changes are always called out in the release notes.
+changes are always called out in the release notes and, with the steps to take, in
+[`UPGRADE.md`](UPGRADE.md).
+
+### The 1.0 compatibility promise
+
+From 1.0.0, [semantic versioning](https://semver.org/) applies to everything listed in
+[`tests/snapshots/surface.txt`](tests/snapshots/surface.txt), which a test compares with the real
+binary on every change:
+
+- the `ob:*` modules, their functions and the methods of their objects;
+- the fields of `ctx`;
+- the `config.toml` sections and keys that `ob config check` validates;
+- the CLI commands and flags;
+- the shape of the `problem+json` error documents.
+
+A `1.x.0` release may add to these. It never removes or changes the meaning of one: that needs
+`2.0.0`. A feature is deprecated for at least one minor release, with a warning, before it is
+removed. Modules marked **experimental** (today `ob:admin`) are outside the promise.
 
 ---
 

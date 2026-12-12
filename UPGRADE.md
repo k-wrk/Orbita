@@ -1,0 +1,288 @@
+# Upgrade guide
+
+Each section below covers one minor version of Orbita and lists the changes you need
+to make to your application when you upgrade to it.
+
+## How to read this guide
+
+- **Before 1.0**, a new minor version (for example `0.6.0`) may change the framework's
+  public API. Patch releases (for example `0.5.1`) never require changes to your
+  application.
+- Each change is rated by how likely it is to affect you:
+  - 🔴 **Breaking** — you almost certainly need to change something.
+  - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
+  - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
+
+## Upgrading
+
+```bash
+# 1. Read the section below for the version you are moving to.
+# 2. Update your dependency or reinstall the binary.
+cargo install --git https://github.com/k-wrk/Orbita.git --tag v<new version>
+#    or download the archive from the release page and replace `ob`
+
+# 3. Check your project against the new version.
+ob doctor && ob lint && ob fmt --check
+
+# 4. Run your tests.
+ob test
+```
+
+`ob doctor` reports configuration problems, pending migrations and dependency drift, so it
+is the fastest way to find out whether an upgrade affected you. `ob lint` and
+`ob fmt --check` catch syntax and layout drift.
+
+---
+
+## 0.9.1
+
+### 🟡 Validation messages are English
+
+`ctx:validate` returned fixed Portuguese text and ignored `[app] locale`. It is English now.
+
+To keep the previous text exactly:
+
+```bash
+ob g locale pt-BR
+```
+
+```toml
+# config.toml
+[app]
+locale = "pt-BR"
+```
+
+For a compiled binary add `locales/**` to `[embed]` in `ob.toml`. Code that compared the message
+text (tests, front ends) must be updated; the keys of the errors table are the field names, unchanged.
+
+### 🟡 Production needs a 32-character `APP_SECRET` when `ob:auth` is used
+
+An app that loads `ob:auth` refuses to start in production unless `APP_SECRET` is set with at
+least 32 characters. `ob doctor` reports it before you deploy.
+
+```bash
+export APP_SECRET=$(openssl rand -hex 32)
+```
+
+A new secret invalidates tokens and sessions signed with the old one. Apps that do not use
+`ob:auth` are not affected. `ob lint` now warns (`W003`) about a secret written as a literal in code.
+
+### 🟡 `ob test` uses the `test` environment
+
+Add the profile to existing projects so the tests stop writing to your development database:
+
+```toml
+# config.test.toml
+[database]
+url = ":memory:"
+```
+
+`ob test --reset` now needs a database whose name contains `test`; rename the target
+(`storage/suite.db` becomes `storage/suite_test.db`).
+
+## 0.9.0
+
+### 🔴 Breaking
+
+None. Everything below keeps working; nothing was removed.
+
+### 🟠 Look at it now
+
+- **`auth.jwt_sign(payload, secret, { ttl = "24h" })` used to issue tokens that never expire.** The
+  duration string was dropped. It is fixed, but **tokens already issued without `exp` stay valid**:
+  rotate `APP_SECRET` if that matters. A `ttl` that cannot be read (`"soon"`, `-5`, `true`) is now an
+  error instead of a silent non-expiring token.
+
+### 🟡 Likely
+
+- New deprecation warnings (removed in 2.0): the `jwt_sign` option `expires_in` (use `ttl`), the
+  `loader` export of a route file (use `load`), and legacy `ob_sha256$` password hashes (re-hash on
+  login with `crypto.needs_rehash`). See `docs/guides/deprecations.md`.
+- The `--api` scaffold dropped `price` on create. If you copied its route, add
+  `price = "number|min:0"` to the `ctx:validate` rules.
+
+### 🟢 Optional
+
+- `ob:admin` (experimental), `Table:columns()`, the task guides, and docs checks in `cargo test`.
+
+---
+
+## 0.8.0
+
+### 🔴 Breaking
+
+- **Invalid configuration now stops the app.** `ob run`, `ob test`, `ob routes`, `ob db ...`,
+  `ob console` and `ob cmd` refuse to start when a built-in section (`[app]`, `[server]`,
+  `[database]`, `[mongo]`, `[cache]`, `[mail]`, `[storage]`, `[log]`) has an unknown key, a value of the
+  wrong type, or when a `config*.toml` file is not valid TOML. Before, these fell back to defaults
+  silently. **To migrate:** run `ob config show` (or `ob doctor`), fix every problem it names, and
+  delete misspelt keys. Custom sections such as `[features]` are unaffected.
+- **Framework errors are `application/problem+json` for API clients.** 404, 405, 500, CSRF and
+  signed-URL 403, 429, 413 and 408 answer `{type, title, status, detail, instance}` when `Accept`
+  includes `application/json`, or `Accept` is missing or `*/*` and the path is under `/api/` or the
+  body is JSON. **To migrate:** clients that parsed the old bodies must read the new members: the
+  signed-URL 403 `error` is now `code`, and the development 500 JSON `error` is now `detail`
+  (`kind`, `file`, `line` are unchanged). Browsers (`Accept: text/html`) see no change.
+
+### 🟡 Likely
+
+- `router.rate_limit({ window_secs = N })` now really sets the window (it used to be ignored and the
+  default window applied) and prints a deprecation warning. Rename it to `window`.
+
+### 🟢 Optional
+
+- `GET /_orbita/health` and `GET /_orbita/ready` exist in every app; use them for container and
+  Kubernetes probes in place of hand-written `/healthz` routes.
+- `ob db prepare`, `ob test --database <url> [--reset]`, `ob config show`, `ctx:problem(...)`,
+  `ob.deprecate(...)`.
+
+---
+
+## 0.7.0
+
+### 🟢 Optional
+
+- `ob docs <topic>` now prints the complete guide for a topic instead of a summary, and every
+  guide is reachable by path (`ob docs stdlib/db`) or unique file name (`ob docs testing-guide`).
+  `ob search` covers all guides instead of ten summaries. The binary grows by about 350 KB.
+  (An earlier version of this file listed this under 0.6.0; it was not in that release.)
+- **`ob g model Post title:string age:integer`** writes a model, a migration for your configured
+  database and a passing test. `ob g` gains a subcommand; existing subcommands are unchanged.
+- **`ob db migrate --generate [--name <name>]`** writes a migration from the difference between your
+  `conn:table(...)` models and the database. It is opt-in: plain `ob db migrate` behaves exactly as
+  before, and `--generate` never applies anything.
+- **New scaffolds** (`ob init --web` / `--api`) include a `justfile`, `docker-compose.yml`,
+  `infra/dev.sh`, `config.dev.toml`, a README, `docs/decisions.md` and four agent skills under
+  `.agents/skills/`. Existing projects are not touched. To adopt them, run `ob init --web` (or
+  `--api`) in the project: it only creates files that do not exist yet.
+- The `--web` scaffold's `ob.toml` now allows `127.0.0.1:5433`, `:6380` and `:27018` for the
+  development containers. Add them to `[permissions].net` if you want `just up` to work in an
+  older project.
+
+---
+
+## 0.6.0
+
+### 🟢 Optional
+
+- `ob.lock` gains an optional `modes_sha256` per package. Run `ob sync` once and commit the
+  updated lockfile; older `ob` versions ignore the field.
+
+### 🟡 Likely
+
+- **`ob fmt` output changed** for callbacks inside call arguments (one indent level instead of
+  two). Run `ob fmt` once and commit.
+- **`require()` rejects `..` and absolute paths that do not resolve next to the calling file.**
+  Relative requires (`./x`, `../x`) are resolved against the calling file first, so normal
+  code is unaffected.
+
+- **`ob:sqlite` error messages changed.** `ob:sqlite` and the SQLite backend of `ob:db` now share one
+  query implementation. Errors read `ob:sqlite prepare: … (SQL: …)` / `ob:sqlite query: …` /
+  `ob:sqlite row: …` instead of `sqlite.query prepare: …`. Only code that matches the old
+  message text is affected; results, types and writer/reader routing are unchanged.
+
+### 🔴 Breaking
+
+- **Minimum Rust version is now 1.94.1** (was 1.85), required by the patched `mongodb`.
+- **`router.cors` rejects unknown options** with an error instead of ignoring them.
+  If you passed a misspelt option, fix it. `origins = { ... }` now works as documented.
+- **`[embed]` patterns that match files outside the project root are skipped** (with a warning).
+- **`http.fetch` fails on bodies over 10 MiB** and has a 60 s total timeout.
+
+*Documentation and diagnostics. No public API changes.*
+
+### 🟢 Optional
+
+- `ob search <query>` searches every bundled guide. Previously it searched only twelve
+  summaries, so it may now return additional, more relevant results.
+
+### 🟢 New commands
+
+- `ob doctor [--json] [--strict]` — checks configuration, production secrets, database
+  reachability, pending migrations and dependency drift. Exits non-zero when a check fails.
+- `ob routes [file] [--json]` — prints the routing table. It runs your entry point with
+  `http.serve` disabled, so top-level code executes but nothing listens on a port.
+
+---
+
+## Breaking changes in this cycle
+
+### CSRF tokens are now required for JSON requests
+
+The CSRF check used to be skipped for any request whose `Content-Type`
+contained `application/json`. The content type is chosen by the client, and
+`text/plain; application/json` is still a CORS-simple request that needs no
+preflight — so the whole defence could be skipped by a third-party site.
+
+**What to do if your app breaks:** send the token.
+
+```lua
+-- Server-rendered form: already works, nothing changes.
+<input type="hidden" name="_csrf" value="{{ ctx.csrf_token }}" />
+
+-- fetch() from an island or an inline script:
+fetch("/issues/42/close", {
+  method: "POST",
+  headers: { ["X-CSRF-Token"]: csrfToken, ["Content-Type"]: "application/json" },
+})
+```
+
+`csrfToken` is a global binding published by the client runtime, which reads it
+from the `<meta name="csrf-token">` tag — the web scaffold now includes that
+tag in its layout. If you have your own layout, add it:
+
+```html
+<meta name="csrf-token" content="{{ ctx.csrf_token }}" />
+```
+
+For a **stateless API** authenticated with a bearer token, there is no session
+cookie for a cross-site attacker to ride on, so those requests are exempt
+automatically when they carry an `Authorization: Bearer …` header. For webhooks
+and other machine-to-machine routes, exempt the prefix:
+
+```lua
+app:use(router.csrf({ exempt = { "/api/", "/webhooks/" } }))
+```
+
+### `ctx:redirect()` only accepts relative paths by default
+
+A redirect to another host (`//evil.com`, `https://evil.com`) is an open
+redirect. Absolute URLs pointing at the application's **own** host are still
+accepted; to redirect somewhere else, opt in:
+
+```lua
+ctx:redirect("https://payments.example/return", { allow_external = true })
+```
+
+### A component that returns a string is now escaped
+
+A string returned by a component is rendered as text. To emit markup, say so:
+
+```lua
+return html.raw("<b>bold</b>")
+```
+
+`ob lint` reports this as **W002**. Components built with `html.template(...)`
+are unaffected — they return a vnode, not a string.
+
+---
+
+## 1.0.0
+
+*Not yet released.*
+
+See the [roadmap](ROADMAP.md) for what is planned.
+
+## 0.9.2
+
+No breaking changes. `ob db migrate` may wait for another instance (`ORBITA_MIGRATION_LOCK_TIMEOUT`).
+Scaffolds should add `storage/*.migrate.lock` to `.gitignore`. On PostgreSQL, text values for numeric
+columns are now converted instead of failing with a 500.
+
+## 0.9.3
+
+No breaking changes.
+
+## 0.9.4
+
+No breaking changes. Date, numeric, JSON and UUID columns that read as `nil` (PostgreSQL) or as a debug dump (MySQL) now return text.
