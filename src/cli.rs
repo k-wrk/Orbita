@@ -148,6 +148,12 @@ pub enum Commands {
         kind: GenerateKind,
     },
 
+    /// Keep generated code in step with resources/<name>.toml: `diff` shows the changes, `apply` writes them
+    Resource {
+        #[command(subcommand)]
+        command: ResourceCommand,
+    },
+
     /// Add a dependency to ob.toml and sync the project
     Add {
         /// Package spec in `owner/repo@version` or `alias=owner/repo@version` format
@@ -398,6 +404,20 @@ pub enum Commands {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum ResourceCommand {
+    /// Show what `apply` would change, without writing anything
+    Diff {
+        /// Resource name; every resource of the project when omitted
+        name: Option<String>,
+    },
+    /// Rewrite the generated files and write the migration for the changes
+    Apply {
+        /// Resource name; every resource of the project when omitted
+        name: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum GenerateKind {
     /// Generate a modular app in src/apps/<name>/
     App {
@@ -420,6 +440,16 @@ pub enum GenerateKind {
         name: String,
         /// Fields as `name:type[:required][:unique]`; types: string, integer, real, boolean, datetime, blob
         fields: Vec<String>,
+    },
+    /// Generate a resource from resources/<name>.toml (written from the fields when it is new): model, CRUD routes, validation, migration and test
+    Resource {
+        /// Resource name (e.g. post, blog_post)
+        name: String,
+        /// Fields as `name:type[:required][:unique]` for a new resource; types: string, integer, real, boolean, datetime
+        fields: Vec<String>,
+        /// Where the data lives: `sql` (ob:db) or `mongo` (ob:mongo)
+        #[arg(long, default_value = "sql")]
+        store: String,
     },
     /// Generate a sequential SQL migration in migrations/
     Migration {

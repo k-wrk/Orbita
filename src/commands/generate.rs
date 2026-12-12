@@ -46,6 +46,19 @@ pub fn generate(cwd: &Path, kind: GenerateKind) -> Result<()> {
             }
             println!("\nApply the migration with `ob db migrate`; run the test with `ob test`.");
         }
+        GenerateKind::Resource {
+            name,
+            fields,
+            store,
+        } => {
+            let store = match store.as_str() {
+                "sql" => generator::Store::Sql,
+                "mongo" => generator::Store::Mongo,
+                other => anyhow::bail!("unknown store '{other}': use sql or mongo"),
+            };
+            let applied = generator::generate_resource(cwd, &name, &fields, store)?;
+            super::resource::print_applied(cwd, &applied);
+        }
         GenerateKind::Migration { name } => {
             let path = migrations::generate_migration(cwd, &name)?;
             let rel = path.strip_prefix(cwd).unwrap_or(&path);

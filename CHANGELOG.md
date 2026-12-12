@@ -14,6 +14,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-12
+
+*Milestone 0.9.7, "Resources".*
+
+### Added
+
+- **Resources.** `resources/<name>.toml` describes a thing in your app: typed fields (`required`,
+  `unique`, `default`, `min_length`, `max_length`, `one_of`, `format = "email"`, `hidden`, `label`,
+  `readonly`), the actions to expose, a URL path, a page size and an `[admin]` section (`list`, `search`,
+  `filters`, `order`, `per_page`). `ob g resource <name> field:type ...` writes the file and applies it.
+- **`ob resource diff` and `ob resource apply`** compare the file with the copy of the last apply
+  (`resources/.applied/<name>.toml`), show what would change, rewrite the generated files and write the
+  migration for what is safe on a table that has rows. A new `NOT NULL`-without-default or `UNIQUE`
+  column, a removed field and a changed type are reported as notes for a hand-written migration.
+- **Two stores.** `store = "sql"` (`ob:db`, with a migration) or `store = "mongo"` (`ob:mongo`, no
+  migration, a unique index for each `unique` field). The CRUD routes behave the same on both: a page
+  with `total`, `404` and `422` problem documents, `409` on a duplicate, hidden fields never returned.
+- **A clear line between generated and yours.** `*.generated.tyl` files are rewritten on every apply;
+  `model.tyl`, `routes.tyl` and the test are written once and never touched again.
+- `CollectedColumn::from_model_column`, so the generator asks the same questions as `ob db migrate --generate`.
+
+### Fixed
+
+- The queue's lock and counter upsert on PostgreSQL (`SET n = n + 1` was ambiguous when the row existed),
+  which broke `rate_limit` and batch counters there.
+- The SQS driver lists, retries and flushes the failed jobs of every queue in use, not only `default`
+  (found by running `ob queue check-driver` against ElasticMQ).
+- Permissions: a path that does not exist yet is compared with a folder that does, on Windows too.
+- Tests and CI on Windows: LF checkouts (`.gitattributes`), TOML literal paths and `\` separators.
+
 ## [0.9.6] - 2026-12-12
 
 *Milestone 0.9.6, "Queues".*
@@ -600,7 +630,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.6...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.7...HEAD
+[0.9.7]: https://github.com/k-wrk/Orbita/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/k-wrk/Orbita/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/k-wrk/Orbita/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/k-wrk/Orbita/compare/v0.9.3...v0.9.4

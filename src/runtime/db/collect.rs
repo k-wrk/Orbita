@@ -39,6 +39,21 @@ impl CollectedColumn {
         }
     }
 
+    /// A column of a generated resource, so `ob resource apply` can ask the same questions
+    /// (`ddl`, `add_column_blocker`) as the schema diff does.
+    pub fn from_model_column(c: &super::ModelColumn) -> Self {
+        let mut spec = ColumnSpec::new(c.sql_type);
+        spec.primary_key = c.primary_key;
+        spec.auto_increment = c.auto_increment;
+        spec.not_null = c.not_null;
+        spec.unique = c.unique;
+        spec.default_sql = c.default_sql.clone();
+        Self {
+            name: c.name.clone(),
+            spec,
+        }
+    }
+
     /// The column definition as `CREATE TABLE` / `ADD COLUMN` write it for `dialect`.
     pub fn ddl(&self, dialect: DbDialect) -> String {
         self.spec.to_ddl_for(&self.name, dialect)

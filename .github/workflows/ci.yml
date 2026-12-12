@@ -15,6 +15,7 @@ jobs:
       ORBITA_TEST_MYSQL_URL: mysql://root:orbita_password@127.0.0.1:3306/orbita_test
       ORBITA_TEST_REDIS_URL: redis://127.0.0.1:6379/
       ORBITA_TEST_AMQP_URL: amqp://guest:guest@127.0.0.1:5672/%2f
+      ORBITA_TEST_MONGO_URL: mongodb://127.0.0.1:27017/orbita_resource_test
     services:
       postgres:
         image: postgres:16-alpine

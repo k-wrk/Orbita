@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://k-wrk.github.io/Orbita/"><img src="https://img.shields.io/badge/docs-k--wrk.github.io%2FOrbita-1d4ed8?style=flat-square" alt="Documentation" /></a>
-    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.6"><img src="https://img.shields.io/badge/version-v0.9.6-f59e0b?style=flat-square" alt="Version v0.7.0" /></a>
+    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.7"><img src="https://img.shields.io/badge/version-v0.9.7-f59e0b?style=flat-square" alt="Version v0.7.0" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/ci.yml?label=ci&style=flat-square" alt="CI Workflow" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/docs.yml?label=docs&style=flat-square" alt="Docs Workflow" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache-2.0 License" /></a>
@@ -156,7 +156,8 @@ ob worker --queue default --concurrency 8   # retries, timeouts and graceful SIG
 | Command | Description |
 | :--- | :--- |
 | `ob init [name] [--web \| --api \| --cli \| --agent-init]` | Scaffold a project or generate `AGENTS.md` |
-| `ob g app\|route\|component\|migration\|model\|auth\|command` | Rails/Laravel-style code generators (`ob g model Post title:string` writes model, migration and test) |
+| `ob g app\|route\|component\|migration\|model\|resource\|auth\|command` | Rails/Laravel-style code generators (`ob g model Post title:string` writes model, migration and test) |
+| `ob g resource`, `ob resource diff\|apply` | A resource file (`resources/post.toml`) becomes a model, CRUD routes, validation, a migration and a test; edit it and `diff`/`apply` keep the code in step |
 | `ob run [--watch] <file\|script>` | Run TypeLua/Lua with optional Live Reload |
 | `ob db migrate [--generate] \| rollback \| seed \| status \| prepare` | SQL migrations & seeds (SQLite, Postgres, MySQL); `--generate` writes a migration from your models |
 | `ob docs ob:mongo` | MongoDB document store & ORM reference |
@@ -190,6 +191,7 @@ Orbita is heading to **v1.0.0**. Every release is summarised in
 | **0.9.3** | Distribution & tooling — `ob test --filter`, Linux ARM64 and checksums, MSRV in CI |
 | **0.9.4** | Column types — dates, decimals, JSON and UUIDs read and write on PostgreSQL and MySQL |
 | **0.9.5** | Trust — access log, guides checked by running them, tests on macOS and Windows, the 1.0 promise |
+| **0.9.7** | Resources — `resources/<name>.toml` generates model, CRUD routes, validation, migration and test for SQL or MongoDB; `ob resource diff` and `apply` follow your edits |
 | **0.9.6** | Queues — `ob worker`, retries and backoff, unique jobs, chains, batches, middleware, schedules; database, Redis, SQS and RabbitMQ drivers, or your own in Lua |
 | **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |
 

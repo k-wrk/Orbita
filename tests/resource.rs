@@ -1,0 +1,268 @@
+//! `ob g resource`, `ob resource diff` and `ob resource apply`, end to end.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+struct Project {
+    dir: PathBuf,
+}
+
+impl Project {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("ob-resource-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = Project { dir };
+        p.run(&["init", "--api"], &[]);
+        p
+    }
+
+    fn run(&self, args: &[&str], env: &[(&str, &str)]) -> (bool, String) {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_ob"));
+        c.args(args).current_dir(&self.dir).env("NO_COLOR", "1");
+        for (k, v) in env {
+            c.env(k, v);
+        }
+        let out = c.output().expect("failed to run ob");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (out.status.success(), text)
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let (ok, text) = self.run(args, &[]);
+        assert!(ok, "`ob {}` failed:\n{text}", args.join(" "));
+        text
+    }
+
+    fn read(&self, rel: &str) -> String {
+        std::fs::read_to_string(self.dir.join(rel)).unwrap_or_else(|_| panic!("{rel} is missing"))
+    }
+
+    /// Registers the routes of a resource in the scaffold's `src/app.tyl`.
+    fn register(&self, name: &str) {
+        let app = self.read("src/app.tyl");
+        let app = app.replace(
+            "    register_items(app)",
+            &format!("    register_items(app)\n    require(\"./apps/{name}/routes\")(app)"),
+        );
+        std::fs::write(self.dir.join("src/app.tyl"), app).unwrap();
+    }
+}
+
+#[test]
+fn a_new_resource_gets_a_model_routes_a_migration_and_passing_tests() {
+    let p = Project::new("new");
+    let out = p.ok(&[
+        "g",
+        "resource",
+        "post",
+        "title:string:required:unique",
+        "views:integer",
+    ]);
+    assert!(out.contains("migrations/"), "{out}");
+    for f in [
+        "resources/post.toml",
+        "resources/.applied/post.toml",
+        "src/apps/post/model.generated.tyl",
+        "src/apps/post/routes.generated.tyl",
+        "src/apps/post/resource.generated.tyl",
+        "src/apps/post/model.tyl",
+        "src/apps/post/routes.tyl",
+        "src/apps/post/post_test.tyl",
+    ] {
+        assert!(p.dir.join(f).is_file(), "{f} was not written");
+    }
+    assert!(
+        p.read("src/apps/post/routes.generated.tyl")
+            .contains("GENERATED")
+    );
+    p.register("post");
+    p.ok(&["db", "migrate"]);
+    let tests = p.ok(&["test"]);
+    assert!(tests.contains("0 failed"), "{tests}");
+    assert!(tests.contains("Post resource"), "{tests}");
+}
+
+#[test]
+fn diff_shows_the_changes_and_apply_keeps_what_the_project_wrote() {
+    let p = Project::new("diff");
+    p.ok(&["g", "resource", "post", "title:string:required"]);
+    // Nothing changed yet.
+    assert!(p.ok(&["resource", "diff"]).contains("up to date"));
+
+    // The project's own code, and an edit of the resource.
+    let mine = format!("{}\n-- mine\n", p.read("src/apps/post/routes.tyl"));
+    std::fs::write(p.dir.join("src/apps/post/routes.tyl"), &mine).unwrap();
+    let resource = p.read("resources/post.toml")
+        + "\n[[fields]]\nname = \"stock\"\ntype = \"integer\"\ndefault = 0\n\n[[fields]]\nname = \"sku\"\ntype = \"string\"\nunique = true\n";
+    std::fs::write(p.dir.join("resources/post.toml"), resource).unwrap();
+
+    let diff = p.ok(&["resource", "diff", "post"]);
+    assert!(diff.contains("+ field stock (integer)"), "{diff}");
+    assert!(
+        diff.contains("ALTER TABLE posts ADD COLUMN stock INTEGER DEFAULT 0"),
+        "{diff}"
+    );
+    assert!(
+        diff.contains("posts.sku was not added: it is UNIQUE"),
+        "{diff}"
+    );
+    // A diff writes nothing.
+    assert!(
+        !p.read("src/apps/post/routes.generated.tyl")
+            .contains("stock")
+    );
+
+    let applied = p.ok(&["resource", "apply", "post"]);
+    assert!(applied.contains("alter_posts"), "{applied}");
+    assert!(
+        p.read("src/apps/post/routes.generated.tyl")
+            .contains("stock")
+    );
+    assert_eq!(
+        p.read("src/apps/post/routes.tyl"),
+        mine,
+        "routes.tyl is the project's"
+    );
+    let migration = std::fs::read_dir(p.dir.join("migrations"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|f| f.to_string_lossy().contains("alter_posts"))
+        .expect("the alter migration");
+    let sql = std::fs::read_to_string(migration).unwrap();
+    assert!(
+        sql.contains("ADD COLUMN stock") && sql.contains("DROP COLUMN stock"),
+        "{sql}"
+    );
+
+    // Applied: nothing left to do.
+    assert!(p.ok(&["resource", "diff"]).contains("up to date"));
+}
+
+#[test]
+fn a_bad_resource_file_is_refused_with_the_reason() {
+    let p = Project::new("bad");
+    std::fs::create_dir_all(p.dir.join("resources")).unwrap();
+    let cases = [
+        (
+            "[[fields]]\nname = \"id\"\ntype = \"integer\"\n",
+            "reserved",
+        ),
+        (
+            "[[fields]]\nname = \"a\"\ntype = \"string\"\nmin_length = 9\nmax_length = 3\n",
+            "above max_length",
+        ),
+        (
+            "[[fields]]\nname = \"a\"\ntype = \"integer\"\none_of = [\"x\"]\n",
+            "apply to string fields",
+        ),
+        (
+            "[[fields]]\nname = \"a\"\ntype = \"integer\"\ndefault = \"x\"\n",
+            "default does not match",
+        ),
+        (
+            "[[fields]]\nname = \"a\"\ntype = \"string\"\n[admin]\nlist = [\"nope\"]\n",
+            "not a field",
+        ),
+        (
+            "store = \"redis\"\n[[fields]]\nname = \"a\"\ntype = \"string\"\n",
+            "unknown variant",
+        ),
+        (
+            "colour = 1\n[[fields]]\nname = \"a\"\ntype = \"string\"\n",
+            "unknown field",
+        ),
+        ("", "at least one"),
+    ];
+    for (i, (toml, why)) in cases.iter().enumerate() {
+        std::fs::write(p.dir.join("resources/bad.toml"), toml).unwrap();
+        let (ok, text) = p.run(&["resource", "apply", "bad"], &[]);
+        assert!(!ok, "case {i} was accepted:\n{text}");
+        assert!(text.contains(why), "case {i}: expected '{why}' in:\n{text}");
+    }
+    assert!(
+        !p.dir.join("src/apps/bad").exists(),
+        "nothing is written for a bad file"
+    );
+}
+
+#[test]
+fn the_store_and_the_table_cannot_change_once_applied() {
+    let p = Project::new("frozen");
+    p.ok(&["g", "resource", "post", "title:string"]);
+    let original = p.read("resources/post.toml");
+    std::fs::write(
+        p.dir.join("resources/post.toml"),
+        original.replace("store = \"sql\"", "store = \"mongo\""),
+    )
+    .unwrap();
+    let (ok, text) = p.run(&["resource", "apply", "post"], &[]);
+    assert!(!ok && text.contains("store cannot change"), "{text}");
+    std::fs::write(
+        p.dir.join("resources/post.toml"),
+        format!("table = \"articles\"\n{original}"),
+    )
+    .unwrap();
+    let (ok, text) = p.run(&["resource", "apply", "post"], &[]);
+    assert!(!ok && text.contains("table cannot change"), "{text}");
+}
+
+#[test]
+fn hidden_fields_are_never_returned_and_unique_ones_answer_409() {
+    let p = Project::new("hidden");
+    p.ok(&[
+        "g",
+        "resource",
+        "member",
+        "email:string:required:unique",
+        "secret:string",
+    ]);
+    let toml = p.read("resources/member.toml").replace(
+        "name = \"secret\"\ntype = \"string\"",
+        "name = \"secret\"\ntype = \"string\"\nhidden = true",
+    );
+    std::fs::write(p.dir.join("resources/member.toml"), toml).unwrap();
+    p.ok(&["resource", "apply", "member"]);
+    p.register("member");
+    let test = "local json = require(\"ob:json\")\nlocal router = require(\"ob:router\")\ndescribe(\"extra\", function()\n    test(\"hidden and unique\", function()\n        local app = router.new()\n        require(\"./routes\")(app)\n        local function post(email)\n            return app:handle({ method = \"POST\", path = \"/api/v1/members\", headers = { [\"content-type\"] = \"application/json\" }, body = json.encode({ email = email, secret = \"s3\" }) })\n        end\n        local first = post(\"a@example.com\")\n        expect(first.status).to_be(201)\n        expect(json.decode(first.body).member.secret).to_be(nil)\n        expect(post(\"a@example.com\").status).to_be(409)\n    end)\nend)\n";
+    std::fs::write(p.dir.join("src/apps/member/extra_test.tyl"), test).unwrap();
+    p.ok(&["db", "migrate"]);
+    let tests = p.ok(&["test"]);
+    assert!(tests.contains("0 failed"), "{tests}");
+}
+
+/// The same flow on a real MongoDB, when `ORBITA_TEST_MONGO_URL` names one.
+#[test]
+fn a_mongo_resource_passes_its_generated_tests() {
+    let Ok(url) = std::env::var("ORBITA_TEST_MONGO_URL") else {
+        return;
+    };
+    let p = Project::new("mongo");
+    let out = p.ok(&[
+        "g",
+        "resource",
+        "note",
+        "title:string:required:unique",
+        "stars:integer",
+        "--store",
+        "mongo",
+    ]);
+    assert!(
+        !out.contains("migrations/"),
+        "a mongo resource has no SQL migration:\n{out}"
+    );
+    assert!(
+        p.read("src/apps/note/model.generated.tyl")
+            .contains("create_index")
+    );
+    p.register("note");
+    let twice = "local json = require(\"ob:json\")\nlocal router = require(\"ob:router\")\ndescribe(\"extra\", function()\n    test(\"a duplicate is a 409\", function()\n        local app = router.new()\n        require(\"./routes\")(app)\n        local title = \"dup-\" .. tostring(os.time()) .. tostring(math.random(1, 1000000))\n        local function post()\n            return app:handle({ method = \"POST\", path = \"/api/v1/notes\", headers = { [\"content-type\"] = \"application/json\" }, body = json.encode({ title = title }) })\n        end\n        expect(post().status).to_be(201)\n        expect(post().status).to_be(409)\n    end)\nend)\n";
+    std::fs::write(p.dir.join("src/apps/note/extra_test.tyl"), twice).unwrap();
+    let (ok, text) = p.run(&["test", "src/apps/note"], &[("MONGODB_URL", &url)]);
+    assert!(ok && text.contains("0 failed"), "{text}");
+}

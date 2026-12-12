@@ -65,6 +65,7 @@ nav = [
             { "Formatting, Linting & LSP" = "tooling/editor-and-quality.md" },
             { "Doctor & Routes" = "tooling/doctor-and-routes.md" },
             { "Worker & Queue (ob worker, ob queue)" = "tooling/worker-and-queue.md" },
+            { "Resources (ob g resource)" = "tooling/resources.md" },
             { "Project Kit & Agent Skills" = "tooling/project-kit.md" },
             { "Single-File Binary & Embed" = "tooling/build-compile.md" },
             { "AI Agents (llms.txt & ob docs)" = "tooling/agents.md" },
@@ -126,6 +127,7 @@ nav = [
     ]},
     { "Blog" = [
         { "All Posts" = "blog/index.md" },
+        { "Orbita v0.9.7 — Resources" = "blog/v0.9.7.md" },
         { "Orbita v0.9.6 — Queues" = "blog/v0.9.6.md" },
         { "Orbita v0.9.5 — Trust" = "blog/v0.9.5.md" },
         { "Orbita v0.9.4 — Column types" = "blog/v0.9.4.md" },

@@ -81,6 +81,7 @@ Edit them freely; they belong to your project. See [AI Agents](agents.md) for `o
 
 ```bash
 ob g model Post title:string:required views:integer   # model + migration + test
+ob g resource post title:string:required              # model + CRUD routes + migration + test, from resources/post.toml
 ob db migrate --generate                              # migration from model changes
 ```
 

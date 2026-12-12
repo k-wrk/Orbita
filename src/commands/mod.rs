@@ -8,4 +8,5 @@ pub mod exec;
 pub mod generate;
 pub mod init;
 pub mod queue;
+pub mod resource;
 pub mod routes;

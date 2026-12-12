@@ -34,6 +34,16 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 0.9.7
+
+### 🟢 Nothing to change
+
+Resources are new: `resources/<name>.toml`, `ob g resource` and `ob resource diff|apply` do nothing to a
+project that does not use them. Your hand-written models, routes and migrations are not touched. To move
+an existing model under a resource file, create the resource with the same table name and fields, run
+`ob resource diff` (it will propose `CREATE TABLE IF NOT EXISTS`, which is harmless on a table that
+exists) and keep your own code in `model.tyl` and `routes.tyl`.
+
 ## 0.9.6
 
 ### 🟡 The queue moved to new tables

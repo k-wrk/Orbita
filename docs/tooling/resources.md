@@ -1,0 +1,150 @@
+# Resources (`ob g resource`, `ob resource`)
+
+A **resource** is one file, `resources/<name>.toml`, that says what a thing in your app is: its fields,
+how they are validated, which endpoints it has and how an admin screen should show it. Orbita turns the
+file into a model, CRUD routes, validation, a migration and a test, and keeps them in step when the file
+changes.
+
+```bash
+ob g resource post title:string:required:unique body:string views:integer
+ob resource diff            # what would change, nothing is written
+ob resource apply           # write it
+```
+
+## Create one
+
+`ob g resource <name> [field:type[:required][:unique] ...]` writes `resources/<name>.toml` from the
+fields you give and applies it. If the file already exists, give no fields: edit the file, then run
+`ob resource apply <name>`.
+
+```bash
+ob g resource post title:string:required:unique body:string
+ob g resource note title:string:required --store mongo      # ob:mongo instead of ob:db
+```
+
+Types are `string`, `integer`, `real`, `boolean` and `datetime`. It writes:
+
+| File | Whose | Contents |
+| :--- | :--- | :--- |
+| `src/apps/<name>/model.generated.tyl` | generated | The `ob:db` table (or the `ob:mongo` collection, with a unique index for each `unique` field) |
+| `src/apps/<name>/routes.generated.tyl` | generated | The endpoints, with validation and problem-document errors |
+| `src/apps/<name>/resource.generated.tyl` | generated | The resource as a Lua table, for tools such as an admin |
+| `src/apps/<name>/model.tyl` | **yours** | Starts as `return require("./model.generated")`; add model methods here |
+| `src/apps/<name>/routes.tyl` | **yours** | Calls the generated routes; add your own endpoints here |
+| `src/apps/<name>/<name>_test.tyl` | **yours** | A test for every action the resource has |
+| `migrations/NNN_create_<table>.sql` | yours once written | SQL resources only |
+
+Files named `*.generated.tyl` are rewritten every time you apply. Nothing else is ever overwritten, so
+put your code in `model.tyl` and `routes.tyl`. Register the routes once in your app:
+
+```lua
+require("./apps/post/routes")(app)
+```
+
+## The resource file
+
+```toml
+store = "sql"                       # "sql" (default) or "mongo"
+table = "posts"                     # table or collection; the plural of the name by default
+path = "/api/v1/posts"              # URL prefix; /api/v1/<table> by default
+actions = ["index", "show", "create", "update", "delete"]
+per_page = 20                       # page size of index, at most 200
+
+[[fields]]
+name = "title"
+type = "string"
+required = true
+unique = true
+min_length = 2
+max_length = 120
+label = "Title"
+
+[[fields]]
+name = "status"
+type = "string"
+one_of = ["draft", "live"]
+default = "draft"
+
+[[fields]]
+name = "author_email"
+type = "string"
+format = "email"
+
+[[fields]]
+name = "password_hash"
+type = "string"
+hidden = true                       # never returned by the API, never shown by an admin
+
+[admin]
+label = "Posts"
+list = ["title", "status"]
+search = ["title"]
+filters = ["status"]
+order = "-created_at"
+per_page = 50
+```
+
+| Field key | Meaning |
+| :--- | :--- |
+| `name`, `type` | Required. `id`, `_id` and `created_at` are reserved: the model adds them |
+| `required` | The create endpoint rejects a body without it (a field with a `default` is not demanded) |
+| `unique` | A `UNIQUE` column (SQL) or unique index (Mongo); a duplicate answers `409` |
+| `default` | The value when the body has none; must match the type |
+| `min_length`, `max_length`, `one_of`, `format = "email"` | Validation of string fields |
+| `label`, `readonly` | Read by an admin screen |
+| `hidden` | Left out of every API response |
+
+The file is checked before anything is written: an unknown key, a reserved or repeated name, a default
+of the wrong type, `min_length` above `max_length` or an `[admin]` list naming a missing field is
+refused with the reason, and no file is touched.
+
+## The endpoints
+
+With the defaults, a resource `post` answers:
+
+| Endpoint | Does |
+| :--- | :--- |
+| `GET /api/v1/posts` | A page: `{ "posts": [...], "page": 1, "per_page": 20, "total": 42 }`; `?page=` and `?per_page=` |
+| `GET /api/v1/posts/:id` | `{ "post": {...} }`, or a `404` problem document |
+| `POST /api/v1/posts` | Validates, creates, answers `201`; `422` with the errors, `409` on a duplicate |
+| `PUT /api/v1/posts/:id` | Updates the fields that are in the body; `404` if it does not exist |
+| `DELETE /api/v1/posts/:id` | `{ "deleted": true }` |
+
+Only the actions listed in `actions` exist.
+
+## Change it: `diff` and `apply`
+
+Edit the file, then look before you write:
+
+```bash
+$ ob resource diff post
+post:
+  + field published (boolean)
+  + field sku (string, unique)
+  - field views
+  migration up: ALTER TABLE posts ADD COLUMN published INTEGER DEFAULT 0;
+  note: column posts.sku was not added: it is UNIQUE. Write a migration by hand.
+  note: field views was removed: the code stops using it, but the data stays in posts.
+```
+
+`ob resource apply` rewrites the generated files and, for a SQL resource, writes the migration for what
+is safe on a table that has rows: a new column that is nullable or has a default. It compares the file
+with `resources/.applied/<name>.toml`, the copy it keeps of the last apply (commit it). Without a name,
+`diff` and `apply` cover every resource.
+
+What it leaves to you, as a `note:`:
+
+- a **new column that is `NOT NULL` without a default, or `UNIQUE`**: existing rows would have no value;
+- a **removed field**: the code stops using it, the column stays;
+- a **changed type, `required`, `unique` or `default`** of an existing field: the table is not altered.
+
+The generated model already lists the new column, so write the migration before you run the app.
+The `store` and the `table` cannot change once applied; `apply` refuses with the reason.
+
+A Mongo resource has no migration: a new field needs nothing, and a `unique` field gets its index when
+the model loads.
+
+## Related
+
+- [Project kit & generators](project-kit.md) covers the other `ob g` generators.
+- [Database](../stdlib/db.md) and [MongoDB](../stdlib/mongo.md) describe the two stores.

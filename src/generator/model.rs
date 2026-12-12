@@ -111,7 +111,7 @@ pub fn parse_field(raw: &str) -> Result<FieldSpec> {
 }
 
 /// `BlogPost` / `blog_post` / `blog-post` -> (`BlogPost`, `blog_post`).
-fn model_names(raw: &str) -> Result<(String, String)> {
+pub(super) fn model_names(raw: &str) -> Result<(String, String)> {
     let trimmed = raw.trim();
     let valid = !trimmed.is_empty()
         && trimmed

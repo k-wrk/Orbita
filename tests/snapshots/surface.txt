@@ -356,6 +356,8 @@ ob generate component
 ob generate locale
 ob generate migration
 ob generate model
+ob generate resource
+ob generate resource --store
 ob generate route
 ob init
 ob init --agent-init
@@ -379,6 +381,9 @@ ob repl --allow-net
 ob repl --allow-read
 ob repl --allow-run
 ob repl --allow-write
+ob resource
+ob resource apply
+ob resource diff
 ob routes
 ob routes --allow-all
 ob routes --allow-env

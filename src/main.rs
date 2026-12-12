@@ -8,7 +8,7 @@ use clap::Parser;
 
 use orbita::cli::{CacheCommands, Cli, Commands};
 use orbita::commands::{
-    build, cache, config, db, deps, doctor, exec, generate, init, queue, routes,
+    build, cache, config, db, deps, doctor, exec, generate, init, queue, resource, routes,
 };
 use orbita::runtime::OrbRuntime;
 use orbita::{bundler, docs_cli, error_fmt, fmt_lint, lsp, repl, tailwind};
@@ -70,6 +70,7 @@ async fn run() -> Result<ExitCode> {
             agent_init,
         } => init::init(&cwd, name, web, api, cli, agent_init)?,
         Commands::Generate { kind } => generate::generate(&cwd, kind)?,
+        Commands::Resource { command } => resource::resource(&cwd, command)?,
         Commands::Db { command } => db::db(&cwd, command).await?,
         Commands::Add { spec } => deps::cmd_add(&cwd, &spec).await?,
         Commands::Remove { alias } => deps::cmd_remove(&cwd, &alias)?,
