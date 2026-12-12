@@ -63,14 +63,14 @@ Returns the job id, or `nil` when `unique_key` found the same job already waitin
 | `unique_key` | Only one job with this key may be waiting or running; a second dispatch returns `nil` |
 | `unique_for` | Seconds after which the key is released even if the job is still unfinished |
 
-Inside `db:transaction(...)`, a dispatch **waits for the commit**: with the `database` driver the job is in
+Inside `conn:transaction(...)` (the `ob:db` connection), a dispatch **waits for the commit**: with the `database` driver the job is in
 the same transaction (it exists only if the transaction commits); with every other driver it is sent after
 the commit and dropped on rollback. You never get a job for data that was rolled back.
 
 ```lua
-db:transaction(function(tx)
-    local order = tx:table("orders"):insert({ total = 90 })
-    queue.dispatch("send_receipt", { order_id = order }, { unique_key = "receipt:" .. order })
+conn:transaction(function()
+    local order = Orders:create({ total = 90 })
+    queue.dispatch("send_receipt", { order_id = order.id }, { unique_key = "receipt:" .. order.id })
 end)
 ```
 

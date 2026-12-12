@@ -82,7 +82,7 @@ ob run build && ./dist/my-tool greet --shout
 
 ---
 
-## Code Glimpse
+## What the code looks like
 
 ### Fullstack Route with `ob:cache`, `ob:db` & `@src/` Alias
 
@@ -125,6 +125,30 @@ end)
 app:run()
 ```
 
+### Background jobs with `ob:queue` and `ob worker`
+
+```lua
+-- src/jobs.tyl: required by the web server and by the worker
+local queue = require("ob:queue")
+
+queue.define("send_welcome", { tries = 5, backoff = { "10s", "1m", "10m" }, timeout = "30s" },
+    function(payload, job)
+        send_mail(payload.email)
+    end)
+```
+
+```lua
+-- in a route: the job exists only if the transaction commits
+conn:transaction(function()
+    local user = Users:create({ email = email })
+    queue.dispatch("send_welcome", { email = email }, { unique_key = "welcome:" .. user.id })
+end)
+```
+
+```bash
+ob worker --queue default --concurrency 8   # retries, timeouts and graceful SIGTERM included
+```
+
 ---
 
 ## CLI Cheat Sheet
@@ -144,6 +168,7 @@ app:run()
 | `ob tailwind [args...]` | Zero-Node standalone Tailwind CSS v4 CLI |
 | `ob fmt` / `ob lint` / `ob lsp` | Formatter, linter, and Language Server |
 | `ob config show [--json]` | Prints the resolved configuration with secrets masked |
+| `ob worker [file] [--queue q1,q2] [--concurrency N]` / `ob queue stats\|failed\|retry\|flush\|pause\|check-driver` | Run the job worker; inspect and operate the queue |
 | `ob doctor [--json] [--strict]` | Checks config, production secrets, database, migrations and lockfile drift |
 | `ob routes [file] [--json]` | Prints the routing table without serving |
 
