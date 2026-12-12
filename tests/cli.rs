@@ -308,3 +308,66 @@ fn routes_fails_clearly_without_an_entry_point() {
     assert!(plain(&out).contains("no entry point"));
     assert!(!p.ob(&["routes", "missing.tyl"]).status.success());
 }
+
+#[test]
+fn doctor_passes_on_a_fresh_scaffold() {
+    let p = Project::new("doctor-ok");
+    p.ok(&["init", "--api"]);
+    let report = p.ok(&["doctor"]);
+    assert!(report.contains("[ok  ] ob.toml"), "{report}");
+    assert!(report.contains("0 failed"), "{report}");
+    let json: serde_json::Value = serde_json::from_str(&p.ok(&["doctor", "--json"])).unwrap();
+    assert!(
+        json.as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["status"] != "fail")
+    );
+}
+
+#[test]
+fn doctor_fails_on_a_broken_project() {
+    let p = Project::new("doctor-bad");
+    // No ob.toml at all.
+    let out = p.ob(&["doctor"]);
+    assert!(!out.status.success());
+    assert!(plain(&out).contains("[FAIL] ob.toml"));
+
+    // A config file that does not parse.
+    let q = Project::new("doctor-badcfg");
+    q.ok(&["init", "--api"]);
+    q.write("config.toml", "[server\n");
+    let out = q.ob(&["doctor"]);
+    assert!(!out.status.success());
+    assert!(plain(&out).contains("config.toml"));
+}
+
+#[test]
+fn doctor_requires_a_secret_in_production_and_strict_fails_on_warnings() {
+    let p = Project::new("doctor-prod");
+    p.ok(&["init", "--api"]);
+    let out = Command::new(env!("CARGO_BIN_EXE_ob"))
+        .arg("doctor")
+        .current_dir(&p.dir)
+        .env("APP_ENV", "production")
+        .env_remove("APP_SECRET")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(plain(&out).contains("APP_SECRET"));
+
+    // With a secret only warnings remain (http url, log mailer, SQLite): fine, unless --strict.
+    let run = |strict: bool| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_ob"));
+        c.arg("doctor")
+            .current_dir(&p.dir)
+            .env("APP_ENV", "production")
+            .env("APP_SECRET", "x".repeat(40));
+        if strict {
+            c.arg("--strict");
+        }
+        c.output().unwrap()
+    };
+    assert!(run(false).status.success());
+    assert!(!run(true).status.success());
+}

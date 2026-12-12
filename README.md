@@ -142,6 +142,8 @@ app:run()
 | `ob docs [topic]` / `ob search <query>` | Built-in offline documentation reference |
 | `ob tailwind [args...]` | Zero-Node standalone Tailwind CSS v4 CLI |
 | `ob fmt` / `ob lint` / `ob lsp` | Formatter, linter, and Language Server |
+| `ob doctor [--json] [--strict]` | Checks config, production secrets, database, migrations and lockfile drift |
+| `ob routes [file] [--json]` | Prints the routing table without serving |
 
 ---
 
@@ -153,8 +155,8 @@ Orbita is heading to **v1.0.0**. The plan is public and tracked in
 
 | Milestone | Theme |
 | :--- | :--- |
-| **0.6.0** | Foundations — full guides bundled in the binary, CI gates, security hardening, fuzzing, CLI tests |
-| **0.7.0** | Developer kit — `ob doctor`, `ob routes`, project scaffolding with `just`/`infra`, `ob g model`, schema-derived migrations |
+| **0.6.0** | Foundations — full guides bundled in the binary, CI gates, `ob doctor`, `ob routes`, security hardening, fuzzing, CLI tests |
+| **0.7.0** | Developer kit — project scaffolding with `just`/`infra`, `ob g model`, schema-derived migrations |
 | **0.8.0** | Operations — health endpoints, Problem+JSON, tests against real databases |
 | **0.9.0** | Stabilisation — task-oriented guides, polish, feature freeze |
 | **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |

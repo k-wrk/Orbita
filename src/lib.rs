@@ -20,6 +20,7 @@ pub mod commands;
 pub mod config;
 pub mod doc_contract;
 pub mod docs_cli;
+pub mod doctor;
 pub mod error_fmt;
 pub mod fetcher;
 pub mod fmt_lint;

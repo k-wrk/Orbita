@@ -1,0 +1,645 @@
+//! `ob doctor`: answers "is this project's environment sane?".
+//!
+//! Every check is a small function returning [`Check`]s, so each can be tested on its own.
+//! A `Fail` makes the command exit non-zero; a `Warn` only does with `--strict`.
+
+use std::net::{TcpListener, TcpStream, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::config::AppConfig;
+use crate::lockfile::Lockfile;
+use crate::manifest::Manifest;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Ok,
+    Warn,
+    Fail,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Check {
+    pub name: &'static str,
+    pub status: Status,
+    pub message: String,
+}
+
+impl Check {
+    fn ok(name: &'static str, message: impl Into<String>) -> Self {
+        Check {
+            name,
+            status: Status::Ok,
+            message: message.into(),
+        }
+    }
+    fn warn(name: &'static str, message: impl Into<String>) -> Self {
+        Check {
+            name,
+            status: Status::Warn,
+            message: message.into(),
+        }
+    }
+    fn fail(name: &'static str, message: impl Into<String>) -> Self {
+        Check {
+            name,
+            status: Status::Fail,
+            message: message.into(),
+        }
+    }
+}
+
+/// Runs every check against the project in `project_dir`.
+pub fn run_checks(project_dir: &Path) -> Vec<Check> {
+    let mut out = Vec::new();
+    out.extend(check_manifest(project_dir));
+    out.extend(check_config_files(project_dir));
+    let cfg = AppConfig::load(project_dir);
+    out.push(Check::ok(
+        "environment",
+        format!("APP_ENV = {}", cfg.app.env),
+    ));
+    out.extend(check_entry_point(project_dir));
+    out.extend(check_production(&cfg));
+    let db_reachable = check_database(project_dir, &cfg, &mut out);
+    check_services(project_dir, &cfg, &mut out);
+    if db_reachable {
+        out.extend(check_migrations(project_dir));
+    }
+    out.extend(check_lockfile(project_dir));
+    out.push(check_port(&cfg));
+    out.extend(check_gitignore(project_dir));
+    out
+}
+
+/// The exit status `ob doctor` should use for these results.
+pub fn exit_failed(checks: &[Check], strict: bool) -> bool {
+    checks.iter().any(|c| match c.status {
+        Status::Fail => true,
+        Status::Warn => strict,
+        Status::Ok => false,
+    })
+}
+
+pub fn format_report(checks: &[Check]) -> String {
+    let width = checks.iter().map(|c| c.name.len()).max().unwrap_or(0);
+    let mut out = String::new();
+    for c in checks {
+        let mark = match c.status {
+            Status::Ok => "ok  ",
+            Status::Warn => "warn",
+            Status::Fail => "FAIL",
+        };
+        out.push_str(&format!("[{mark}] {:<width$}  {}\n", c.name, c.message));
+    }
+    let (w, f) = (
+        checks.iter().filter(|c| c.status == Status::Warn).count(),
+        checks.iter().filter(|c| c.status == Status::Fail).count(),
+    );
+    out.push_str(&format!(
+        "\n{} check(s): {} failed, {} warning(s).\n",
+        checks.len(),
+        f,
+        w
+    ));
+    out
+}
+
+fn check_manifest(dir: &Path) -> Vec<Check> {
+    match Manifest::load(dir) {
+        Ok(m) => match m.parsed_dependencies() {
+            Ok(deps) => vec![Check::ok(
+                "ob.toml",
+                format!(
+                    "valid, {} dependenc{}",
+                    deps.len(),
+                    if deps.len() == 1 { "y" } else { "ies" }
+                ),
+            )],
+            Err(e) => vec![Check::fail("ob.toml", format!("invalid dependency: {e}"))],
+        },
+        Err(e) => vec![Check::fail(
+            "ob.toml",
+            format!("{e} (is this an Orbita project?)"),
+        )],
+    }
+}
+
+/// Parses each config file directly: the runtime silently ignores a broken one.
+fn check_config_files(dir: &Path) -> Vec<Check> {
+    let mut found = Vec::new();
+    let mut bad = Vec::new();
+    let mut names = vec!["config.toml".to_string(), "config.local.toml".to_string()];
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n.starts_with("config.") && n.ends_with(".toml") && !names.contains(&n) {
+                names.push(n);
+            }
+        }
+    }
+    for n in names {
+        let p = dir.join(&n);
+        if !p.is_file() {
+            continue;
+        }
+        found.push(n.clone());
+        match std::fs::read_to_string(&p) {
+            Ok(raw) => {
+                if let Err(e) = toml::from_str::<toml::Value>(&raw) {
+                    bad.push(format!("{n}: {}", e.message()));
+                }
+            }
+            Err(e) => bad.push(format!("{n}: {e}")),
+        }
+    }
+    if !bad.is_empty() {
+        return vec![Check::fail("config", bad.join("; "))];
+    }
+    if found.is_empty() {
+        return vec![Check::warn(
+            "config",
+            "no config.toml; built-in defaults are in use",
+        )];
+    }
+    vec![Check::ok(
+        "config",
+        format!("{} parse(s) cleanly", found.join(", ")),
+    )]
+}
+
+fn check_entry_point(dir: &Path) -> Vec<Check> {
+    const ENTRIES: &[&str] = &[
+        "src/main.tyl",
+        "src/main.lua",
+        "src/server.tyl",
+        "src/server.lua",
+    ];
+    match ENTRIES.iter().find(|e| dir.join(e).is_file()) {
+        Some(e) => vec![Check::ok("entry point", *e)],
+        None => vec![Check::warn(
+            "entry point",
+            "none of src/main.tyl, src/main.lua, src/server.tyl found (scripts in ob.toml may still run)",
+        )],
+    }
+}
+
+/// Things that are fine in development and dangerous in production.
+fn check_production(cfg: &AppConfig) -> Vec<Check> {
+    if !cfg.is_prod() {
+        return vec![Check::ok(
+            "production",
+            "not in production mode; production checks skipped",
+        )];
+    }
+    let mut out = Vec::new();
+    if cfg.app.secret.trim().len() < 32 {
+        out.push(Check::fail(
+            "production secret",
+            "APP_SECRET is missing or shorter than 32 characters; sessions, JWTs and signed URLs need it",
+        ));
+    } else {
+        out.push(Check::ok("production secret", "APP_SECRET is set"));
+    }
+    if !cfg.app.url.starts_with("https://") {
+        out.push(Check::warn(
+            "production url",
+            format!(
+                "APP_URL is '{}'; production should be served over https",
+                cfg.app.url
+            ),
+        ));
+    }
+    if cfg.mail.driver == "log" {
+        out.push(Check::warn(
+            "production mail",
+            "mail driver is 'log': emails are written to the log, not sent",
+        ));
+    }
+    if matches!(backend(&cfg.database.path), Backend::Sqlite) {
+        out.push(Check::warn(
+            "production database",
+            "SQLite in production is fine for a single node only; use PostgreSQL or MySQL to scale out",
+        ));
+    }
+    out
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Backend {
+    Sqlite,
+    Postgres,
+    Mysql,
+}
+
+pub fn backend(url_or_path: &str) -> Backend {
+    let lower = url_or_path.to_ascii_lowercase();
+    if lower.starts_with("postgres://") || lower.starts_with("postgresql://") {
+        Backend::Postgres
+    } else if lower.starts_with("mysql://") {
+        Backend::Mysql
+    } else {
+        Backend::Sqlite
+    }
+}
+
+/// `scheme://[user[:pass]@]host[:port][/...]` -> `(host, port)`. The credentials are dropped, so
+/// they can never end up in the report.
+pub fn host_port(url: &str, default_port: u16) -> Option<(String, u16)> {
+    let rest = url.split_once("://")?.1;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let hostport = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    if hostport.is_empty() || hostport.starts_with('[') {
+        return None;
+    }
+    match hostport.rsplit_once(':') {
+        Some((h, p)) if !h.is_empty() => Some((h.to_string(), p.parse().ok()?)),
+        _ => Some((hostport.to_string(), default_port)),
+    }
+}
+
+fn tcp_reachable(host: &str, port: u16) -> Result<(), String> {
+    let addr = (host, port)
+        .to_socket_addrs()
+        .map_err(|e| format!("cannot resolve {host}: {e}"))?
+        .next()
+        .ok_or_else(|| format!("no address for {host}"))?;
+    TcpStream::connect_timeout(&addr, Duration::from_secs(2))
+        .map(|_| ())
+        .map_err(|e| format!("cannot connect to {host}:{port}: {e}"))
+}
+
+/// Returns whether the database can be used for the migration check.
+fn check_database(dir: &Path, cfg: &AppConfig, out: &mut Vec<Check>) -> bool {
+    let target = &cfg.database.path;
+    match backend(target) {
+        Backend::Sqlite => {
+            if target == ":memory:" || target.is_empty() {
+                out.push(Check::ok("database", "SQLite in memory"));
+                return false;
+            }
+            let path = resolve(dir, target.trim_start_matches("sqlite://"));
+            match path.parent() {
+                Some(parent) if parent.as_os_str().is_empty() || parent.is_dir() => {
+                    let state = if path.is_file() {
+                        "exists"
+                    } else {
+                        "will be created on first use"
+                    };
+                    out.push(Check::ok(
+                        "database",
+                        format!("SQLite {} ({state})", path.display()),
+                    ));
+                    path.is_file()
+                }
+                Some(parent) => {
+                    // The runtime creates the directory on first use.
+                    out.push(Check::ok(
+                        "database",
+                        format!(
+                            "SQLite {} (directory {} will be created on first use)",
+                            path.display(),
+                            parent.display()
+                        ),
+                    ));
+                    false
+                }
+                None => false,
+            }
+        }
+        b => {
+            let (label, default_port) = if b == Backend::Postgres {
+                ("PostgreSQL", 5432)
+            } else {
+                ("MySQL", 3306)
+            };
+            let Some((host, port)) = host_port(target, default_port) else {
+                out.push(Check::fail(
+                    "database",
+                    format!("cannot read host and port from the {label} URL"),
+                ));
+                return false;
+            };
+            match tcp_reachable(&host, port) {
+                Ok(()) => {
+                    out.push(Check::ok(
+                        "database",
+                        format!("{label} reachable at {host}:{port}"),
+                    ));
+                    true
+                }
+                Err(e) => {
+                    out.push(Check::fail("database", format!("{label}: {e}")));
+                    false
+                }
+            }
+        }
+    }
+}
+
+/// Optional services: only checked when the project actually configures them.
+fn check_services(dir: &Path, cfg: &AppConfig, out: &mut Vec<Check>) {
+    if cfg.cache.driver == "redis" {
+        match host_port(&cfg.cache.url, 6379) {
+            Some((h, p)) => out.push(match tcp_reachable(&h, p) {
+                Ok(()) => Check::ok("cache", format!("Redis reachable at {h}:{p}")),
+                Err(e) => Check::fail("cache", format!("Redis: {e}")),
+            }),
+            None => out.push(Check::fail(
+                "cache",
+                "cannot read host and port from the Redis URL",
+            )),
+        }
+    }
+    let merged = AppConfig::load_merged_toml(dir);
+    let mongo_configured = merged.get("mongo").is_some()
+        || std::env::var("MONGODB_URL").is_ok()
+        || std::env::var("ORBITA_MONGO").is_ok();
+    if mongo_configured {
+        match host_port(&cfg.mongo.url, 27017) {
+            Some((h, p)) => out.push(match tcp_reachable(&h, p) {
+                Ok(()) => Check::ok("mongodb", format!("reachable at {h}:{p}")),
+                Err(e) => Check::fail("mongodb", e),
+            }),
+            // `mongodb+srv://` resolves through DNS SRV records; nothing to probe here.
+            None => out.push(Check::ok(
+                "mongodb",
+                "configured (SRV or unusual URL; not probed)",
+            )),
+        }
+    }
+}
+
+fn check_migrations(dir: &Path) -> Vec<Check> {
+    if !crate::migrations::migrations_dir(dir).is_dir() {
+        return vec![Check::ok("migrations", "no migrations/ directory")];
+    }
+    match crate::migrations::migration_status(dir) {
+        Ok(list) => {
+            let pending: Vec<_> = list
+                .iter()
+                .filter(|m| !m.applied)
+                .map(|m| m.name.as_str())
+                .collect();
+            if pending.is_empty() {
+                vec![Check::ok(
+                    "migrations",
+                    format!("{} applied, none pending", list.len()),
+                )]
+            } else {
+                vec![Check::warn(
+                    "migrations",
+                    format!(
+                        "{} pending ({}); run `ob db migrate`",
+                        pending.len(),
+                        pending.join(", ")
+                    ),
+                )]
+            }
+        }
+        Err(e) => vec![Check::warn(
+            "migrations",
+            format!("could not read migration status: {e}"),
+        )],
+    }
+}
+
+/// `ob.toml` against `ob.lock` and `.ob/packages/`.
+fn check_lockfile(dir: &Path) -> Vec<Check> {
+    let Ok(manifest) = Manifest::load(dir) else {
+        return Vec::new();
+    };
+    let Ok(deps) = manifest.parsed_dependencies() else {
+        return Vec::new();
+    };
+    let lock = match Lockfile::load_or_default(dir) {
+        Ok(l) => l,
+        Err(e) => return vec![Check::fail("ob.lock", e.to_string())],
+    };
+    let mut problems = Vec::new();
+    for (alias, spec) in &deps {
+        match lock.get(alias) {
+            None => problems.push(format!("'{alias}' is not locked")),
+            Some(entry) if !entry.matches_spec(&spec.source(), &spec.reference) => {
+                problems.push(format!("'{alias}' in ob.lock differs from ob.toml"));
+            }
+            Some(_) => {
+                if !dir.join(".ob/packages").join(alias).is_dir() {
+                    problems.push(format!("'{alias}' is locked but not installed"));
+                }
+            }
+        }
+    }
+    for p in &lock.package {
+        if !deps.iter().any(|(a, _)| a == &p.name) {
+            problems.push(format!("'{}' is locked but no longer in ob.toml", p.name));
+        }
+    }
+    if problems.is_empty() {
+        vec![Check::ok(
+            "dependencies",
+            format!("{} in sync with ob.lock", deps.len()),
+        )]
+    } else {
+        vec![Check::warn(
+            "dependencies",
+            format!("{}; run `ob sync`", problems.join("; ")),
+        )]
+    }
+}
+
+fn check_port(cfg: &AppConfig) -> Check {
+    let (host, port) = (cfg.server.host.as_str(), cfg.server.port);
+    match TcpListener::bind((host, port)) {
+        Ok(_) => Check::ok("port", format!("{host}:{port} is free")),
+        Err(e) => Check::warn(
+            "port",
+            format!("{host}:{port} cannot be bound ({e}); is the app already running?"),
+        ),
+    }
+}
+
+/// Local secrets must not be committed.
+fn check_gitignore(dir: &Path) -> Vec<Check> {
+    if !dir.join(".git").exists() && !dir.join(".gitignore").is_file() {
+        return Vec::new();
+    }
+    let ignore = std::fs::read_to_string(dir.join(".gitignore")).unwrap_or_default();
+    let ignored = |name: &str| {
+        ignore.lines().map(str::trim).any(|l| {
+            l == name
+                || l == format!("/{name}")
+                || (l.ends_with('*') && name.starts_with(l.trim_end_matches('*')) && !l.is_empty())
+        })
+    };
+    let mut leaks = Vec::new();
+    for secret in [".env", "config.local.toml", "storage/.app_secret"] {
+        if dir.join(secret).exists() && !ignored(secret) {
+            leaks.push(secret);
+        }
+    }
+    if leaks.is_empty() {
+        vec![Check::ok(
+            "secrets",
+            "local secret files are git-ignored (or absent)",
+        )]
+    } else {
+        vec![Check::warn(
+            "secrets",
+            format!("{} exist(s) but are not in .gitignore", leaks.join(", ")),
+        )]
+    }
+}
+
+fn resolve(dir: &Path, p: &str) -> PathBuf {
+    let path = Path::new(p);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        dir.join(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ob-doctor-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn find<'a>(checks: &'a [Check], name: &str) -> &'a Check {
+        checks
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("no check '{name}' in {checks:#?}"))
+    }
+
+    #[test]
+    fn host_port_drops_credentials_and_defaults_the_port() {
+        assert_eq!(
+            host_port("postgres://u:secret@db.internal:6432/app", 5432),
+            Some(("db.internal".into(), 6432))
+        );
+        assert_eq!(
+            host_port("mysql://root@localhost/app?ssl=1", 3306),
+            Some(("localhost".into(), 3306))
+        );
+        assert_eq!(
+            host_port("redis://127.0.0.1:6379/0", 6379),
+            Some(("127.0.0.1".into(), 6379))
+        );
+        assert_eq!(host_port("postgres://u:p@h:notaport/x", 5432), None);
+        assert_eq!(host_port("not a url", 1), None);
+        assert!(!format!("{:?}", host_port("postgres://u:secret@h/x", 1)).contains("secret"));
+    }
+
+    #[test]
+    fn backend_is_detected_from_the_url() {
+        assert_eq!(backend("postgresql://x"), Backend::Postgres);
+        assert_eq!(backend("MYSQL://x"), Backend::Mysql);
+        assert_eq!(backend("storage/app.db"), Backend::Sqlite);
+    }
+
+    #[test]
+    fn exit_status_follows_failures_and_strict_warnings() {
+        let ok = vec![Check::ok("a", "")];
+        let warn = vec![Check::ok("a", ""), Check::warn("b", "")];
+        let fail = vec![Check::fail("c", "")];
+        assert!(!exit_failed(&ok, true));
+        assert!(!exit_failed(&warn, false));
+        assert!(exit_failed(&warn, true));
+        assert!(exit_failed(&fail, false));
+    }
+
+    #[test]
+    fn a_directory_without_ob_toml_fails() {
+        let d = tmp("empty");
+        let checks = run_checks(&d);
+        assert_eq!(find(&checks, "ob.toml").status, Status::Fail);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_broken_config_file_is_reported_not_ignored() {
+        let d = tmp("badcfg");
+        std::fs::write(d.join("config.toml"), "[server\nport = 1").unwrap();
+        let c = check_config_files(&d);
+        assert_eq!(c[0].status, Status::Fail);
+        assert!(c[0].message.contains("config.toml"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn production_requires_a_long_secret() {
+        let mut cfg = AppConfig::default();
+        cfg.app.env = "production".into();
+        cfg.app.secret = "short".into();
+        let c = check_production(&cfg);
+        assert_eq!(find(&c, "production secret").status, Status::Fail);
+        cfg.app.secret = "x".repeat(40);
+        let c = check_production(&cfg);
+        assert_eq!(find(&c, "production secret").status, Status::Ok);
+        assert!(
+            c.iter()
+                .any(|c| c.name == "production url" && c.status == Status::Warn)
+        );
+        cfg.app.env = "development".into();
+        assert!(
+            check_production(&cfg)
+                .iter()
+                .all(|c| c.status == Status::Ok)
+        );
+    }
+
+    #[test]
+    fn lockfile_drift_is_a_warning() {
+        let d = tmp("lock");
+        std::fs::write(d.join("ob.toml"), "[package]\nname = \"x\"\nversion = \"0.1.0\"\n\n[dependencies]\njson = \"acme/json@v1\"\n").unwrap();
+        let c = check_lockfile(&d);
+        assert_eq!(c[0].status, Status::Warn);
+        assert!(c[0].message.contains("not locked"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn unreachable_database_fails() {
+        let d = tmp("db");
+        let mut cfg = AppConfig::default();
+        // Port 1 on localhost: nothing listens there.
+        cfg.database.path = "postgres://u:pw@127.0.0.1:1/app".into();
+        let mut out = Vec::new();
+        assert!(!check_database(&d, &cfg, &mut out));
+        assert_eq!(out[0].status, Status::Fail);
+        assert!(
+            !out[0].message.contains("pw"),
+            "credentials leaked: {}",
+            out[0].message
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_unignored_secret_file_is_flagged() {
+        let d = tmp("git");
+        std::fs::write(d.join(".gitignore"), "target\n").unwrap();
+        std::fs::write(d.join(".env"), "A=1\n").unwrap();
+        assert_eq!(check_gitignore(&d)[0].status, Status::Warn);
+        std::fs::write(d.join(".gitignore"), "target\n.env\n").unwrap();
+        assert_eq!(check_gitignore(&d)[0].status, Status::Ok);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn report_lists_every_check_and_a_summary() {
+        let r = format_report(&[Check::ok("a", "fine"), Check::fail("bb", "broken")]);
+        assert!(r.contains("[ok  ] a ") && r.contains("[FAIL] bb"));
+        assert!(r.contains("2 check(s): 1 failed, 0 warning(s)."));
+    }
+}

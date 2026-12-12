@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `$in`, `$or`, …) and SQL-style aliases (`>`, `>=`, `<`, `<=`, `=`, `!=`).
   Configured through `[mongo]` in `config.toml` or `MONGODB_URL` / `MONGODB_POOL_SIZE`.
 
+- `ob doctor` — checks `ob.toml`, config files, production secrets, database / Redis /
+  MongoDB reachability, pending migrations, `ob.lock` drift, the server port and git-ignored
+  secrets. `--json` for CI, `--strict` to fail on warnings. Credentials are never printed.
+- `ob routes` — prints the routing table (method, path, kind, source) without starting the
+  server; `--json` for tooling.
 - `orbita` library crate (`src/lib.rs`); `ob` is now a thin binary over it.
 - `fuzz/`: eight `cargo-fuzz` targets with seed corpora, and a CI smoke job.
 - Tests: 128 unit tests, 12 end-to-end CLI tests (`tests/cli.rs`), regression tests for the
@@ -39,7 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Internal reorganisation, no behaviour change: `router`, `stdlib`, `db`, `mongo` and
   `cache` are directory modules; `main.rs` dispatches to `src/commands/`; scaffold
-  templates live in `templates/`. See `ARCHITECTURE.md`. CI now enforces `cargo fmt`,
+  templates live in `templates/`; `js_compiler`, `storage` and `generator` are directory
+  modules too, so no source file exceeds 800 lines. See `ARCHITECTURE.md`. CI now enforces `cargo fmt`,
   `clippy -D warnings` and a 1000-line file budget.
 - `ob:sqlite` and the SQLite backend of `ob:db` share one query implementation; `ob:sqlite`
   error messages now start with `ob:sqlite prepare|query|row` (see `UPGRADE.md`).

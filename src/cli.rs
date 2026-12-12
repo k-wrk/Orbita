@@ -163,6 +163,17 @@ pub enum Commands {
     /// Sync dependencies according to ob.toml and ob.lock
     Sync,
 
+    /// Check that the project environment is sane (config, secrets, database, migrations, lockfile)
+    Doctor {
+        /// Machine-readable JSON output
+        #[arg(long)]
+        json: bool,
+
+        /// Treat warnings as failures (exit 1)
+        #[arg(long)]
+        strict: bool,
+    },
+
     /// Print the routing table (method, path, kind, source). Runs the entry point without serving.
     Routes {
         /// Entry file to run (default: src/main.tyl, src/main.lua or src/server.tyl)
