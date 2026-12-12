@@ -10,7 +10,6 @@ pub mod jobs;
 pub mod mail;
 pub mod mongo;
 pub mod observability;
-pub mod pg_tls;
 pub mod router;
 pub mod stdlib;
 pub mod storage;

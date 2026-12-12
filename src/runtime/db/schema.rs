@@ -1,0 +1,190 @@
+use super::*;
+
+// ============================================================================
+// Column definition builder (Kotlin Exposed style)
+// ============================================================================
+
+#[derive(Debug, Clone)]
+pub(super) struct ColumnSpec {
+    pub(super) sql_type: String,
+    pub(super) primary_key: bool,
+    pub(super) auto_increment: bool,
+    pub(super) not_null: bool,
+    pub(super) unique: bool,
+    pub(super) default_sql: Option<String>,
+    pub(super) references: Option<(String, String)>,
+}
+
+impl ColumnSpec {
+    pub(super) fn new(sql_type: &str) -> Self {
+        Self {
+            sql_type: sql_type.to_string(),
+            primary_key: false,
+            auto_increment: false,
+            not_null: false,
+            unique: false,
+            default_sql: None,
+            references: None,
+        }
+    }
+
+    pub(super) fn to_ddl_for(&self, name: &str, dialect: DbDialect) -> String {
+        let mut parts = vec![name.to_string()];
+
+        match dialect {
+            DbDialect::Sqlite => {
+                parts.push(self.sql_type.clone());
+                if self.primary_key {
+                    parts.push("PRIMARY KEY".to_string());
+                }
+                if self.auto_increment {
+                    parts.push("AUTOINCREMENT".to_string());
+                }
+            }
+            DbDialect::Postgres => {
+                if self.primary_key && self.auto_increment {
+                    parts.push("BIGSERIAL PRIMARY KEY".to_string());
+                } else {
+                    let pg_type = match self.sql_type.as_str() {
+                        "REAL" => "DOUBLE PRECISION",
+                        "BLOB" => "BYTEA",
+                        other => other,
+                    };
+                    parts.push(pg_type.to_string());
+                    if self.primary_key {
+                        parts.push("PRIMARY KEY".to_string());
+                    }
+                }
+            }
+            DbDialect::Mysql => {
+                let my_type = match self.sql_type.as_str() {
+                    "INTEGER" => "BIGINT",
+                    "TEXT" if self.unique || self.primary_key => "VARCHAR(255)",
+                    "REAL" => "DOUBLE",
+                    other => other,
+                };
+                parts.push(my_type.to_string());
+                if self.primary_key {
+                    parts.push("PRIMARY KEY".to_string());
+                }
+                if self.auto_increment {
+                    parts.push("AUTO_INCREMENT".to_string());
+                }
+            }
+        }
+
+        if self.not_null {
+            parts.push("NOT NULL".to_string());
+        }
+        if self.unique {
+            parts.push("UNIQUE".to_string());
+        }
+        if let Some(ref def) = self.default_sql {
+            let norm_def = if dialect != DbDialect::Sqlite && def == "(datetime('now'))" {
+                "CURRENT_TIMESTAMP"
+            } else {
+                def.as_str()
+            };
+            parts.push(format!("DEFAULT {norm_def}"));
+        }
+        if let Some((ref r_tbl, ref r_col)) = self.references {
+            parts.push(format!("REFERENCES {r_tbl}({r_col})"));
+        }
+        parts.join(" ")
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct ColumnBuilder {
+    pub(super) spec: Arc<Mutex<ColumnSpec>>,
+}
+
+impl ColumnBuilder {
+    pub(super) fn new(sql_type: &str) -> Self {
+        Self {
+            spec: Arc::new(Mutex::new(ColumnSpec::new(sql_type))),
+        }
+    }
+
+    pub(super) fn snapshot(&self) -> ColumnSpec {
+        self.spec.lock().unwrap().clone()
+    }
+}
+
+impl UserData for ColumnBuilder {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_function("primary_key", |_, ud: AnyUserData| {
+            ud.borrow::<ColumnBuilder>()?
+                .spec
+                .lock()
+                .unwrap()
+                .primary_key = true;
+            Ok(ud)
+        });
+        methods.add_function("auto_increment", |_, ud: AnyUserData| {
+            ud.borrow::<ColumnBuilder>()?
+                .spec
+                .lock()
+                .unwrap()
+                .auto_increment = true;
+            Ok(ud)
+        });
+        methods.add_function("not_null", |_, ud: AnyUserData| {
+            ud.borrow::<ColumnBuilder>()?.spec.lock().unwrap().not_null = true;
+            Ok(ud)
+        });
+        methods.add_function("unique", |_, ud: AnyUserData| {
+            ud.borrow::<ColumnBuilder>()?.spec.lock().unwrap().unique = true;
+            Ok(ud)
+        });
+        methods.add_function("default_now", |_, ud: AnyUserData| {
+            ud.borrow::<ColumnBuilder>()?
+                .spec
+                .lock()
+                .unwrap()
+                .default_sql = Some("(datetime('now'))".to_string());
+            Ok(ud)
+        });
+        methods.add_function("default", |_, (ud, val): (AnyUserData, Value)| {
+            // A column default is embedded as a SQL literal, so only scalar
+            // values are accepted. Any other type used to be rendered with
+            // its Lua debug representation (`table: 0x7f...`), producing a
+            // literal that is at best meaningless and at worst an injection
+            // vector.
+            let sql = match val {
+                Value::Integer(n) => n.to_string(),
+                Value::Number(f) => f.to_string(),
+                Value::Boolean(b) => if b { "1" } else { "0" }.to_string(),
+                Value::String(s) => {
+                    let escaped = s.to_str()?.replace('\'', "''");
+                    format!("'{escaped}'")
+                }
+                Value::Nil => "NULL".to_string(),
+                other => {
+                    return Err(mlua::Error::RuntimeError(format!(
+                        "ob:db default() accepts a string, number, boolean or nil (got {other:?})"
+                    )));
+                }
+            };
+            ud.borrow::<ColumnBuilder>()?
+                .spec
+                .lock()
+                .unwrap()
+                .default_sql = Some(sql);
+            Ok(ud)
+        });
+        methods.add_function(
+            "references",
+            |_, (ud, table, col): (AnyUserData, String, String)| {
+                validate_ident(&table)?;
+                validate_ident(&col)?;
+                ud.borrow::<ColumnBuilder>()?
+                    .spec
+                    .lock()
+                    .unwrap()
+                    .references = Some((table, col));
+                Ok(ud)
+            },
+        );
+    }
+}
