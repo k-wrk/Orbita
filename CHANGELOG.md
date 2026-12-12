@@ -14,6 +14,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-12
+
+*Milestone 0.9.6, "Queues".*
+
+### Changed (BREAKING for jobs already waiting)
+
+- **The queue lives in new tables**, `_orbita_queue_jobs`, `_orbita_queue_state` and
+  `_orbita_queue_locks`, in the application's database (SQLite, PostgreSQL or MySQL) instead of the
+  SQLite-only `_orbita_jobs`. The 0.9.5 API (`queue.open`, `q:push`, `q:process_once`, `q:stats`) is
+  unchanged and now runs on them. **Jobs waiting in `_orbita_jobs` are not seen until you run
+  `ob queue import-legacy`** (once; it marks the old rows `imported`).
+- A dispatch inside `db:transaction` waits for the commit: with the `database` driver the job is part
+  of the transaction, with the others it is sent after the commit and dropped on rollback.
+- `/_orbita/ready` checks the queue backend again, and `ob db migrate --generate` ignores every
+  `_orbita_*` table.
+
+### Added
+
+- **`ob worker`**: loads the job definitions (`src/worker.tyl`) and runs jobs with `--queue` priority
+  order, `--concurrency`, `--max-jobs`, `--max-time`, `--stop-when-empty`, per-job timeouts, and a
+  graceful stop on SIGTERM/SIGINT (`--grace`).
+- **`queue.define` / `queue.dispatch`**: `tries`, `backoff` lists, `timeout`, `delay`, `queue`,
+  results kept for `queue.status`, request id carried from the request to the job.
+- **Batches**: `queue.batch(jobs, { on_success, on_failure, on_finish, allow_failures })`,
+  `queue.batch_status(id)` and `queue.cancel_batch(id)`; callbacks run once, a delivery repeated by
+  the broker is counted once.
+- **Unique jobs** (`unique_key`, `unique_for`), **chains** (`queue.chain` with `on_failure`), **job
+  middleware** (`without_overlapping`, `rate_limit`, `queue.release`), **schedules**
+  (`queue.schedule` with `every` / `daily_at`, claimed once per tick across all workers).
+- **Operating the queue**: `queue.stats/status/failed/retry/forget/flush/prune/pause/resume` and
+  `ob queue stats | failed | retry | forget | flush | prune | pause | resume`, retention
+  (`[queue] keep_done`, `keep_failed`), and `orbita_queue_*` metrics.
+- **Drivers**: `database` (default), `redis` (Streams, Redis ≥ 6.2), `sqs` (SigV4 over SQS's JSON
+  protocol, no AWS SDK; delays up to 15 minutes), `rabbitmq` (quorum queues, TTL wait queues, new
+  dependency `lapin`), `sync`; and **custom drivers in Lua** with `queue.register_driver` and
+  `[queue] driver_module`. `ob queue check-driver` runs the contract against any of them.
+- **Testing**: `queue.fake()`, `assert_pushed`, `assert_not_pushed`, `assert_nothing_pushed`, `pushed`.
+- **`ob queue import-legacy`**, an `ob doctor` queue check, `ob init` scaffolds (`src/jobs.tyl`,
+  `src/worker.tyl`, `just worker`), and two guides: *Background jobs in production* and *Writing a
+  queue driver*.
+
 ## [0.9.5] - 2026-12-12
 
 *Milestone 0.9.5, "Trust".*
@@ -559,7 +600,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.5...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.6...HEAD
+[0.9.6]: https://github.com/k-wrk/Orbita/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/k-wrk/Orbita/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/k-wrk/Orbita/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/k-wrk/Orbita/compare/v0.9.2...v0.9.3
