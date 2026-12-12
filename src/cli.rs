@@ -375,6 +375,11 @@ pub enum GenerateKind {
     },
     /// Generate a complete Auth module (Users model, Argon2id login/register/logout, signed session middleware)
     Auth,
+    /// Publish the message catalogue for a language into locales/<language>.toml (`ob g locale pt-BR`)
+    Locale {
+        /// Language tag (e.g. pt-BR, es, fr); `en` and `pt-BR` ship translated
+        language: String,
+    },
     /// Generate a custom project command in src/commands/<name>.tyl (Artisan style)
     Command {
         /// Command name (e.g. users:prune or report_daily)

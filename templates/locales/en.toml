@@ -1,0 +1,16 @@
+# Orbita messages, English.
+#
+# Orbita looks messages up in `locales/<locale>.toml` of your project (the locale is
+# `[app] locale` in config.toml), and falls back to the English text built into the binary for
+# any key that is missing, so you only need the keys you want to change.
+#
+# Placeholders: :field is the field name, :min / :max the limits, :values the allowed list.
+
+[validation]
+required = "The :field field is required."
+min = "The :field field must be at least :min characters."
+max = "The :field field must be at most :max characters."
+in = "The :field field must be one of: :values."
+number = "The :field field must be a number."
+integer = "The :field field must be an integer."
+email = "The :field field must be a valid email address."

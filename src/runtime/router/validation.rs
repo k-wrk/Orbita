@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::validation_messages::message;
 
 pub(super) fn validate_input(lua: &Lua, input: &Table, rules: &Table) -> LuaResult<MultiValue> {
     let validated = lua.create_table()?;
@@ -23,7 +24,7 @@ pub(super) fn validate_input(lua: &Lua, input: &Table, rules: &Table) -> LuaResu
         for rule in rule_str.split('|').map(str::trim).filter(|r| !r.is_empty()) {
             if rule == "required" {
                 if is_empty {
-                    field_err = Some(format!("O campo '{field}' é obrigatório"));
+                    field_err = Some(message(lua, "required", &[("field", &field)]));
                     break;
                 }
             } else if is_empty {
@@ -33,8 +34,10 @@ pub(super) fn validate_input(lua: &Lua, input: &Table, rules: &Table) -> LuaResu
                 if let Ok(min) = min_str.parse::<usize>() {
                     let s = str_val.as_deref().unwrap_or("");
                     if s.chars().count() < min {
-                        field_err = Some(format!(
-                            "O campo '{field}' deve ter no mínimo {min} caracteres"
+                        field_err = Some(message(
+                            lua,
+                            "min",
+                            &[("field", &field), ("min", &min.to_string())],
                         ));
                         break;
                     }
@@ -43,8 +46,10 @@ pub(super) fn validate_input(lua: &Lua, input: &Table, rules: &Table) -> LuaResu
                 if let Ok(max) = max_str.parse::<usize>() {
                     let s = str_val.as_deref().unwrap_or("");
                     if s.chars().count() > max {
-                        field_err = Some(format!(
-                            "O campo '{field}' deve ter no máximo {max} caracteres"
+                        field_err = Some(message(
+                            lua,
+                            "max",
+                            &[("field", &field), ("max", &max.to_string())],
                         ));
                         break;
                     }
@@ -53,22 +58,23 @@ pub(super) fn validate_input(lua: &Lua, input: &Table, rules: &Table) -> LuaResu
                 let s = str_val.as_deref().unwrap_or("");
                 let list: Vec<&str> = allowed.split(',').map(str::trim).collect();
                 if !list.contains(&s) {
-                    field_err = Some(format!(
-                        "O campo '{field}' deve ser um de: {}",
-                        list.join(", ")
+                    field_err = Some(message(
+                        lua,
+                        "in",
+                        &[("field", &field), ("values", &list.join(", "))],
                     ));
                     break;
                 }
             } else if rule == "number" {
                 let s = str_val.as_deref().unwrap_or("");
                 if s.parse::<f64>().is_err() {
-                    field_err = Some(format!("O campo '{field}' deve ser numérico"));
+                    field_err = Some(message(lua, "number", &[("field", &field)]));
                     break;
                 }
             } else if rule == "integer" {
                 let s = str_val.as_deref().unwrap_or("");
                 if s.parse::<i64>().is_err() {
-                    field_err = Some(format!("O campo '{field}' deve ser um número inteiro"));
+                    field_err = Some(message(lua, "integer", &[("field", &field)]));
                     break;
                 }
             } else if rule == "email" {
@@ -78,7 +84,7 @@ pub(super) fn validate_input(lua: &Lua, input: &Table, rules: &Table) -> LuaResu
                     .map(|(u, d)| !u.is_empty() && d.contains('.') && !d.ends_with('.'))
                     .unwrap_or(false);
                 if !valid {
-                    field_err = Some(format!("O campo '{field}' deve ser um e-mail válido"));
+                    field_err = Some(message(lua, "email", &[("field", &field)]));
                     break;
                 }
             }

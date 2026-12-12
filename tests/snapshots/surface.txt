@@ -316,6 +316,7 @@ ob generate app
 ob generate auth
 ob generate command
 ob generate component
+ob generate locale
 ob generate migration
 ob generate model
 ob generate route

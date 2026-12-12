@@ -33,7 +33,7 @@ Instead of hunting through dozens of third-party packages for routing, SQL pools
 | :--- | :--- | :--- |
 | [`ob:auth`](auth.md) | HS256 JWTs, HMAC-SHA256 signed cookies, and declarative Gates & Policies (`define`, `can`, `authorize`) | None |
 | [`ob:crypto`](data.md) | Argon2id password hashing (`hash_password` / `verify_password`), `sha256`, `hex_encode`, `random_hex` | None |
-| [`ob:i18n`](../guides/modular-architecture.md) | TOML/JSON locale catalogs, interpolation, and per-request locale switching | `--allow-read` |
+| [`ob:i18n`](i18n.md) | TOML/JSON locale catalogs, interpolation, and per-request locale switching | `--allow-read` |
 
 ### Background Jobs, Mail & Observability
 | Module | Purpose | Required Permission |

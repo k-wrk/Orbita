@@ -771,6 +771,129 @@ fn doctor_requires_the_secret_only_for_apps_that_use_ob_auth() {
     assert!(!out.status.success(), "{text}");
 }
 
+const VALIDATE_APP: &str = r#"
+local router = require("ob:router")
+local app = router.new():post("/check", function(ctx)
+    local data, errors = ctx:validate({ name = "required|min:3", age = "integer", kind = "in:a,b", mail = "email" })
+    if errors then
+        return ctx:json(errors, 422)
+    end
+    return ctx:json({ ok = true })
+end)
+local res = app:handle({
+    method = "POST",
+    path = "/check",
+    headers = { ["content-type"] = "application/json" },
+    body = '{"name":"ab","age":"x","kind":"z","mail":"nope"}',
+})
+print(res.body)
+local empty = app:handle({
+    method = "POST",
+    path = "/check",
+    headers = { ["content-type"] = "application/json" },
+    body = '{}',
+})
+print(empty.body)
+"#;
+
+fn validation_output(p: &Project) -> String {
+    let out = p.ob(&["run", "check.tyl", "-A"]);
+    assert!(out.status.success(), "{}", plain(&out));
+    plain(&out)
+}
+
+#[test]
+fn validation_messages_are_english_and_follow_the_configured_locale() {
+    let p = Project::new("l10n");
+    p.write("check.tyl", VALIDATE_APP);
+
+    // Default: English, whatever the project contains.
+    let text = validation_output(&p);
+    assert!(
+        text.contains("The name field must be at least 3 characters."),
+        "{text}"
+    );
+    assert!(text.contains("The age field must be an integer."), "{text}");
+    assert!(
+        text.contains("The kind field must be one of: a, b."),
+        "{text}"
+    );
+    assert!(
+        text.contains("The mail field must be a valid email address."),
+        "{text}"
+    );
+    assert!(text.contains("The name field is required."), "{text}");
+
+    // `ob g locale pt-BR` publishes the Portuguese texts of 0.9.0; `locale` selects them.
+    let out = p.ok(&["g", "locale", "pt-BR"]);
+    assert!(out.contains("locales/pt-BR.toml"), "{out}");
+    assert!(p.dir.join("locales/pt-BR.toml").is_file());
+    // Published but not selected yet: still English.
+    assert!(validation_output(&p).contains("The name field is required."));
+    p.write("config.toml", "[app]\nlocale = \"pt-BR\"\n");
+    let text = validation_output(&p);
+    assert!(
+        text.contains("O campo 'name' deve ter no mínimo 3 caracteres"),
+        "{text}"
+    );
+    assert!(
+        text.contains("O campo 'kind' deve ser um de: a, b"),
+        "{text}"
+    );
+    assert!(text.contains("O campo 'name' é obrigatório"), "{text}");
+
+    // The app owns the file: one key changed, the others fall back to English.
+    p.write(
+        "locales/pt-BR.toml",
+        "[validation]\nrequired = \"Informe :field.\"\n",
+    );
+    let text = validation_output(&p);
+    assert!(text.contains("Informe name."), "{text}");
+    assert!(text.contains("The age field must be an integer."), "{text}");
+
+    // A locale with no file at all is English, not blank.
+    p.write("config.toml", "[app]\nlocale = \"fr\"\n");
+    assert!(validation_output(&p).contains("The name field is required."));
+}
+
+#[test]
+fn generate_locale_never_overwrites_and_rejects_odd_names() {
+    let p = Project::new("l10n-gen");
+    p.ok(&["g", "locale", "es"]);
+    let es = std::fs::read_to_string(p.dir.join("locales/es.toml")).unwrap();
+    assert!(es.contains("TODO: translate"), "{es}");
+    assert!(
+        es.contains("required = \"The :field field is required.\""),
+        "{es}"
+    );
+
+    std::fs::write(
+        p.dir.join("locales/es.toml"),
+        "[validation]\nrequired = \"mine\"\n",
+    )
+    .unwrap();
+    let again = p.ob(&["g", "locale", "es"]);
+    assert!(!again.status.success());
+    assert!(
+        plain(&again).contains("already exists"),
+        "{}",
+        plain(&again)
+    );
+    assert!(
+        std::fs::read_to_string(p.dir.join("locales/es.toml"))
+            .unwrap()
+            .contains("mine")
+    );
+
+    let bad = p.ob(&["g", "locale", "../etc"]);
+    assert!(!bad.status.success());
+    assert!(
+        plain(&bad).contains("not a language tag"),
+        "{}",
+        plain(&bad)
+    );
+}
+
 #[test]
 fn deprecation_warnings_print_once_and_can_be_silenced() {
     let p = Project::new("deprecation");

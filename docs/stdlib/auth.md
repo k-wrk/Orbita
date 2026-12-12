@@ -22,8 +22,8 @@ ob g auth
 
 Both signed session cookies and HS256 JWTs rely on your application's cryptographic secret, configured via the `APP_SECRET` environment variable (or `[app].secret` in `config.toml`).
 
-- **In Development (`APP_ENV != "production"`)**: If `APP_SECRET` is omitted, Orbita uses a deterministic local development key so you can start coding immediately.
-- **In Production (`APP_ENV=production`)**: Orbita **strictly enforces** that `APP_SECRET` is set and refuses to sign or verify tokens with any fallback key. Generate a strong 256-bit secret before deploying:
+- **In Development (`APP_ENV != "production"`)**: If `APP_SECRET` is omitted, Orbita generates a local development key in `storage/.app_secret` so you can start coding immediately.
+- **In Production (`APP_ENV=production`)**: Orbita **strictly enforces** that `APP_SECRET` is set and has at least 32 characters. An app that loads `ob:auth` does not start without it, and there is no fallback key. Apps that never load `ob:auth` need no secret. Generate a strong 256-bit secret before deploying:
 
 ```bash
 export APP_SECRET="$(openssl rand -hex 32)"

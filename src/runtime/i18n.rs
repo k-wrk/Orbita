@@ -10,7 +10,10 @@ struct I18nState {
     catalogs: HashMap<String, serde_json::Value>,
 }
 
-fn load_locale_from_disk_or_embed(ctx: &RuntimeContext, locale: &str) -> Option<serde_json::Value> {
+pub(crate) fn load_locale_from_disk_or_embed(
+    ctx: &RuntimeContext,
+    locale: &str,
+) -> Option<serde_json::Value> {
     let candidates = [
         format!("locales/{locale}.toml"),
         format!("locales/{locale}.json"),
@@ -80,8 +83,10 @@ fn interpolate(template: &str, params: Option<&Table>) -> LuaResult<String> {
 /// Builds `require("ob:i18n")`: lightweight TOML/JSON localization with dot-keys and interpolation.
 pub fn build_i18n_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     let t = lua.create_table()?;
+    // `[app] locale` is where the app picks its language; `i18n.set_locale` overrides it.
+    let configured = crate::config::AppConfig::load(&ctx.project_dir).app.locale;
     let state = Arc::new(RwLock::new(I18nState {
-        default_locale: "en".to_string(),
+        default_locale: configured,
         catalogs: HashMap::new(),
     }));
 

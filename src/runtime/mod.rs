@@ -21,6 +21,7 @@ pub mod stdlib;
 #[cfg(test)]
 mod stdlib_tests;
 pub mod storage;
+pub(crate) mod validation_messages;
 pub mod workflow;
 
 use std::collections::HashMap;
@@ -56,6 +57,9 @@ impl OrbRuntime {
             script_args: Arc::new(script_args),
         };
 
+        // Native helpers that only get the `Lua` handle (for example the text of validation
+        // errors) read the project from here.
+        lua.set_app_data(ctx.clone());
         setup_globals_and_require(&lua, &ctx)?;
 
         Ok(Self { lua, ctx })

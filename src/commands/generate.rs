@@ -56,6 +56,17 @@ pub fn generate(cwd: &Path, kind: GenerateKind) -> Result<()> {
                 println!("  + {}", rel.display());
             }
         }
+        GenerateKind::Locale { language } => {
+            let (path, translated) = generator::generate_locale(cwd, &language)?;
+            let rel = path.strip_prefix(cwd).unwrap_or(&path);
+            println!("Published messages:\n  + {}", rel.display());
+            if !translated {
+                println!(
+                    "\nNo translation ships for '{language}': the file holds the English defaults to translate."
+                );
+            }
+            println!("\nTurn it on in config.toml:\n  [app]\n  locale = \"{language}\"");
+        }
         GenerateKind::Command { name } => {
             let path = generator::generate_command(cwd, &name)?;
             let rel = path.strip_prefix(cwd).unwrap_or(&path);

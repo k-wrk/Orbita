@@ -1,0 +1,126 @@
+//! The text of `ctx:validate` errors.
+//!
+//! Lookup order for `validation.<rule>`:
+//!
+//! 1. the project's `locales/<locale>.toml` (or `.json`), where `<locale>` is `[app] locale`
+//!    (`pt-BR` also tries `pt`);
+//! 2. the English text built into the binary.
+//!
+//! Only English is built in. Other languages are published into the project with
+//! `ob g locale <language>`, so a missing key or a missing file never produces a blank message.
+
+use std::sync::{Arc, OnceLock};
+
+use mlua::Lua;
+
+use crate::runtime::i18n::load_locale_from_disk_or_embed;
+use crate::runtime::stdlib::RuntimeContext;
+
+const BUILTIN_EN: &str = include_str!("../../templates/locales/en.toml");
+
+fn builtin() -> &'static serde_json::Value {
+    static EN: OnceLock<serde_json::Value> = OnceLock::new();
+    EN.get_or_init(|| {
+        toml::from_str::<toml::Value>(BUILTIN_EN)
+            .ok()
+            .and_then(|v| serde_json::to_value(v).ok())
+            .unwrap_or(serde_json::Value::Null)
+    })
+}
+
+fn lookup<'a>(root: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    root.get("validation")?.get(key)?.as_str()
+}
+
+/// The catalogue the app provides for its configured locale, loaded once per runtime.
+struct AppCatalog(Option<serde_json::Value>);
+
+fn app_catalog(lua: &Lua) -> Arc<AppCatalog> {
+    if let Some(found) = lua.app_data_ref::<Arc<AppCatalog>>() {
+        return found.clone();
+    }
+    let loaded = lua
+        .app_data_ref::<RuntimeContext>()
+        .map(|ctx| load_for_config(&ctx))
+        .unwrap_or(None);
+    let catalog = Arc::new(AppCatalog(loaded));
+    lua.set_app_data(catalog.clone());
+    catalog
+}
+
+fn load_for_config(ctx: &RuntimeContext) -> Option<serde_json::Value> {
+    let locale = crate::config::AppConfig::load(&ctx.project_dir).app.locale;
+    let mut candidates = vec![locale.clone()];
+    if let Some((language, _)) = locale.split_once(['-', '_']) {
+        candidates.push(language.to_string());
+    }
+    candidates
+        .iter()
+        .find_map(|l| load_locale_from_disk_or_embed(ctx, l))
+}
+
+/// Replaces `:name` placeholders in one pass, so a value that contains `:max` is left alone.
+fn fill(template: &str, params: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len() + 16);
+    let mut rest = template;
+    'scan: while let Some(at) = rest.find(':') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let mut best: Option<(&str, &str)> = None;
+        for (name, value) in params {
+            let boundary = after
+                .strip_prefix(name)
+                .is_some_and(|tail| !tail.starts_with(|c: char| c.is_alphanumeric() || c == '_'));
+            if boundary && best.is_none_or(|(n, _)| name.len() > n.len()) {
+                best = Some((name, value));
+            }
+        }
+        if let Some((name, value)) = best {
+            out.push_str(value);
+            rest = &after[name.len()..];
+            continue 'scan;
+        }
+        out.push(':');
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The message for a validation rule (`required`, `min`, `max`, `in`, `number`, `integer`, `email`).
+pub(crate) fn message(lua: &Lua, rule: &str, params: &[(&str, &str)]) -> String {
+    let app = app_catalog(lua);
+    let template = app
+        .0
+        .as_ref()
+        .and_then(|c| lookup(c, rule))
+        .or_else(|| lookup(builtin(), rule))
+        .unwrap_or(rule);
+    fill(template, params)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placeholders_are_filled_in_one_pass() {
+        let p = [("field", "name"), ("min", "3")];
+        assert_eq!(
+            fill("The :field field must be at least :min characters.", &p),
+            "The name field must be at least 3 characters."
+        );
+        // A value that looks like a placeholder is not expanded again.
+        let p = [("field", ":min"), ("min", "3")];
+        assert_eq!(fill(":field / :min", &p), ":min / 3");
+        // `:minimum` is not `:min`; a lone colon stays.
+        assert_eq!(fill("a: :minimum :min", &[("min", "3")]), "a: :minimum 3");
+    }
+
+    #[test]
+    fn the_builtin_catalogue_covers_every_rule() {
+        for rule in ["required", "min", "max", "in", "number", "integer", "email"] {
+            assert!(lookup(builtin(), rule).is_some(), "missing {rule}");
+        }
+    }
+}

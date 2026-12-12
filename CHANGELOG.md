@@ -27,8 +27,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ob doctor` applies the same rule: `production secret` fails only when a source loads `ob:auth`,
   and reports "not applicable" otherwise.
 
+- **BREAKING (message text): validation errors are English by default.** `ctx:validate` used to
+  return seven fixed Portuguese messages and ignored `[app] locale`. It now returns English
+  (`The name field is required.`) and reads `validation.<rule>` from `locales/<locale>.toml`, with
+  the English text built into the binary for any missing key. Migration to keep the old text,
+  byte for byte: `ob g locale pt-BR`, then `locale = "pt-BR"` under `[app]`. Code that compared the
+  message text must change; the keys of the errors table (the field names) are unchanged.
+- `ob:i18n` starts in the locale configured in `[app] locale` instead of always `en`.
+
 ### Added
 
+- **`ob g locale <language>`** publishes a message catalogue into `locales/<language>.toml` and
+  never overwrites. `en` and `pt-BR` ship translated; any other language starts from the English
+  text with a `TODO` header. A compiled binary carries the catalogue only if `locales/**` is in
+  `[embed]`, and the guide says so.
+- `docs/stdlib/i18n.md`: choosing the language, the keys and placeholders, overriding one message.
 - `ob lint` warns (`W003`) about a signing secret written as a string literal in code.
 - **The frozen public surface is recorded and tested** (`tests/surface.rs`, snapshot in
   `tests/snapshots/surface.txt`): the exports of every `ob:*` module, the `ctx` methods, the

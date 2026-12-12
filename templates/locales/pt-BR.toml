@@ -1,0 +1,15 @@
+# Mensagens do Orbita, português do Brasil.
+#
+# Ative com `locale = "pt-BR"` na seção [app] do config.toml. As chaves que faltarem aqui usam o
+# texto em inglês embutido no binário, então só é preciso manter as que você quer mudar.
+#
+# Marcadores: :field é o nome do campo, :min / :max os limites, :values a lista permitida.
+
+[validation]
+required = "O campo ':field' é obrigatório"
+min = "O campo ':field' deve ter no mínimo :min caracteres"
+max = "O campo ':field' deve ter no máximo :max caracteres"
+in = "O campo ':field' deve ser um de: :values"
+number = "O campo ':field' deve ser numérico"
+integer = "O campo ':field' deve ser um número inteiro"
+email = "O campo ':field' deve ser um e-mail válido"
