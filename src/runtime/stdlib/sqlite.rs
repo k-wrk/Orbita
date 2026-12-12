@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::db::lua_table_to_sql_params;
 
 // ============================================================================
 // orb:sqlite (rusqlite bundled — prepared statement cache + WAL reader pool)
@@ -145,27 +146,6 @@ impl UserData for SqliteDb {
             Ok(())
         });
     }
-}
-
-pub(super) fn lua_table_to_sql_params(params: Option<Table>) -> LuaResult<Vec<SqlValue>> {
-    let mut out = Vec::new();
-    let Some(tbl) = params else {
-        return Ok(out);
-    };
-    let len = tbl.raw_len();
-    for i in 1..=len {
-        let v: Value = tbl.raw_get(i)?;
-        let sv = match v {
-            Value::Nil => SqlValue::Null,
-            Value::Boolean(b) => SqlValue::Integer(if b { 1 } else { 0 }),
-            Value::Integer(n) => SqlValue::Integer(n as i64),
-            Value::Number(f) => SqlValue::Real(f),
-            Value::String(s) => SqlValue::Text(s.to_str()?.to_string()),
-            other => SqlValue::Text(format!("{other:?}")),
-        };
-        out.push(sv);
-    }
-    Ok(out)
 }
 
 pub(super) fn build_sqlite_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {

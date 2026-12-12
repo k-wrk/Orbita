@@ -11,7 +11,7 @@ pub(super) fn lua_val_to_sql(v: Value) -> LuaResult<SqlValue> {
     })
 }
 
-pub(super) fn lua_table_to_sql_params(params: Option<Table>) -> LuaResult<Vec<SqlValue>> {
+pub(crate) fn lua_table_to_sql_params(params: Option<Table>) -> LuaResult<Vec<SqlValue>> {
     let mut out = Vec::new();
     let Some(tbl) = params else {
         return Ok(out);

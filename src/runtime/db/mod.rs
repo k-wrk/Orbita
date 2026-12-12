@@ -26,6 +26,7 @@ mod update;
 mod validate;
 
 use conn::*;
+pub(crate) use convert::lua_table_to_sql_params;
 use convert::*;
 use delete::*;
 pub use dialect::*;
