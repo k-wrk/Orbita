@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 *Milestone 0.9.2, "Operability".*
 
+### Fixed
+
+- **`SIGTERM` now drains in-flight requests.** The server only listened for `SIGINT` (Ctrl+C), so
+  the stop signal that systemd, Docker and Kubernetes send killed the process at once and cut off
+  the requests being served, although the deployment guides promised a graceful shutdown. It now
+  stops accepting connections and finishes what is running (up to 5 s) on `SIGTERM` as well. With
+  `workers`, the parent forwards `SIGTERM` to each worker and waits for them instead of killing them.
+
 ### Added
 
 - **Request ids.** Every request gets an id: a valid `X-Request-Id` from the client or the proxy
@@ -24,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `problem+json` document (including `ctx:problem` and the framework's own errors), and a field
   of every `ob:log` line written while the request runs (`context.request_id`). A well-formed W3C
   `traceparent` header is logged the same way as `context.trace_id`.
+- **`docs/guides/operating-contract.md`**: what is per instance (TLS, rate limiting, in-memory
+  cache, realtime channels, metrics, cron, the job queue), what is shared, the limits that are built
+  in, request ids, and a checklist for running more than one instance.
 - **Migration lock.** `ob db migrate`, `rollback`, `prepare` and `ob test --reset` take a lock
   before they read which migrations are applied, so two instances that start together (a rolling
   deploy, a scaled-out release job) apply each migration once: the second waits, then finds the work

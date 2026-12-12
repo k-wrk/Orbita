@@ -14,6 +14,7 @@ Reference pages tell you what a function does. These tell you **what to do next*
 | Test what I wrote | [Testing](testing.md) |
 | Put it on a server or a platform | [Deploying](deploying.md) |
 | Run it well after launch | [Production Operations](production-operations.md) |
+| Run more than one instance, or know what Orbita leaves to the platform | [The Operating Contract](operating-contract.md) |
 | Return consistent errors | [Error Responses](error-responses.md) |
 | Handle a deprecation warning | [Deprecations](deprecations.md) |
 | Try a generated CRUD admin (experimental) | [Admin UI](admin.md) |

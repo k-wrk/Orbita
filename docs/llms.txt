@@ -15,6 +15,7 @@
 - [Deploying](https://k-wrk.github.io/Orbita/guides/deploying/)
 - [Auth, Sessions, API Keys & RBAC](https://k-wrk.github.io/Orbita/guides/auth-and-rbac/)
 - [Production Operations, Docker & Backups](https://k-wrk.github.io/Orbita/guides/production-operations/)
+- [The Operating Contract (per-instance limits, request ids, multi-instance checklist)](https://k-wrk.github.io/Orbita/guides/operating-contract/)
 - [Multi-Core Scaling & Performance Tuning](https://k-wrk.github.io/Orbita/guides/scaling-and-performance/)
 - [Modular Monolith & Layered Architecture](https://k-wrk.github.io/Orbita/guides/modular-architecture/)
 - [Error Responses: Problem Details (RFC 7807) and ctx:problem](https://k-wrk.github.io/Orbita/guides/error-responses/)

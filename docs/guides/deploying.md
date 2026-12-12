@@ -24,7 +24,7 @@ install on the target.
 | `APP_SECRET` | A random value from the environment (`openssl rand -hex 32`). Signs tokens, sessions and signed URLs. Rotating it invalidates them. |
 | A database that survives restarts | A file on a persistent volume for SQLite, or `DATABASE_URL` for PostgreSQL or MySQL. |
 | TLS in front | A proxy or the platform terminates it. Cookies are `Secure`. |
-| Migrations applied | Run `ob db migrate` (or `ob db prepare`) as a deploy step. |
+| Migrations applied | Run `ob db migrate` (or `ob db prepare`) as a deploy step. Instances that start together are safe: one migrates at a time. |
 
 `DEPLOY.md` in your project is the same list as a checklist with the security items (CORS, CSRF,
 rate limiting, narrow `[permissions]`).

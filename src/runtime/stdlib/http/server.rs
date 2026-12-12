@@ -9,6 +9,51 @@ pub(super) const BODY_READ_TIMEOUT: std::time::Duration = std::time::Duration::f
 /// How long a request handler may run before the request is abandoned.
 pub(super) const HANDLER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// Resolves when the process is asked to stop: `SIGINT` (Ctrl+C) and, on Unix, `SIGTERM`, which is
+/// what systemd, Docker and Kubernetes send. Without `SIGTERM` a deploy would cut off the requests
+/// in flight.
+pub(super) async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+/// Asks every worker to stop (`SIGTERM`, so each drains its own requests), then waits for them for
+/// a little longer than the drain takes, and only then kills the stragglers.
+pub(super) async fn stop_workers(children: Vec<tokio::process::Child>) {
+    let mut children = children;
+    #[cfg(unix)]
+    for child in &children {
+        if let Some(pid) = child.id() {
+            let _ = tokio::process::Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .status()
+                .await;
+        }
+    }
+    #[cfg(not(unix))]
+    for child in &mut children {
+        let _ = child.kill().await;
+    }
+    for child in &mut children {
+        if tokio::time::timeout(std::time::Duration::from_secs(8), child.wait())
+            .await
+            .is_err()
+        {
+            let _ = child.kill().await;
+        }
+    }
+}
+
 pub(super) async fn bind_reuseport_listener(bind_addr: &str) -> std::io::Result<TcpListener> {
     let sock_addr: std::net::SocketAddr = bind_addr.parse().map_err(|e| {
         std::io::Error::new(
@@ -466,11 +511,9 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                             })?;
                         children.push(child);
                     }
-                    let _ = tokio::signal::ctrl_c().await;
+                    shutdown_signal().await;
                     println!("\nShutting down {workers} Orbita workers...");
-                    for mut child in children {
-                        let _ = child.kill().await;
-                    }
+                    stop_workers(children).await;
                     return Ok(());
                 }
 
@@ -497,12 +540,12 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     .filter(|n| *n > 0)
                     .unwrap_or(DEFAULT_MAX_CONNECTIONS);
                 let conn_semaphore = Arc::new(tokio::sync::Semaphore::new(max_connections));
-                let mut ctrl_c = std::pin::pin!(tokio::signal::ctrl_c());
+                let mut stop = std::pin::pin!(shutdown_signal());
 
                 loop {
                     let accept_res = tokio::select! {
                         res = listener.accept() => res,
-                        _ = &mut ctrl_c => {
+                        _ = &mut stop => {
                             println!("\nOrbita HTTP server shutting down gracefully...");
                             break;
                         }

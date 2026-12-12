@@ -1017,6 +1017,99 @@ fn simultaneous_migrations_apply_each_migration_once() {
     assert_eq!((rows, ledger), (2_000_000, 1));
 }
 
+#[cfg(unix)]
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// Starts a server whose only route takes about 1.5 s, asks it to stop with SIGTERM while that
+/// request is in flight, and returns what the client got and whether the server exited cleanly.
+#[cfg(unix)]
+fn sigterm_during_a_request(name: &str, workers: &str) -> (String, bool) {
+    use std::io::{Read, Write};
+    let p = Project::new(name);
+    let port = free_port();
+    p.write(
+        "slow.tyl",
+        &format!(
+            r#"local http = require("ob:http")
+local router = require("ob:router")
+local app = router.new():get("/slow", function(ctx)
+    local t = os.clock()
+    while os.clock() - t < 1.5 do end
+    return ctx:text("finished")
+end)
+http.serve({{ host = "127.0.0.1", port = {port} }}, app:handler())
+"#
+        ),
+    );
+    let mut server = Command::new(env!("CARGO_BIN_EXE_ob"))
+        .args(["run", "slow.tyl", "-A"])
+        .current_dir(&p.dir)
+        .env("ORBITA_WORKERS", workers)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    // Wait until it accepts connections.
+    let addr = format!("127.0.0.1:{port}");
+    let up = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::net::TcpStream::connect(&addr).is_ok()
+    });
+    assert!(up, "the server did not start");
+
+    let mut stream = std::net::TcpStream::connect(&addr).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    stream
+        .write_all(b"GET /slow HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    Command::new("kill")
+        .args(["-TERM", &server.id().to_string()])
+        .status()
+        .unwrap();
+    let mut reply = String::new();
+    let _ = stream.read_to_string(&mut reply);
+
+    let started = std::time::Instant::now();
+    let clean = loop {
+        match server.try_wait().unwrap() {
+            Some(status) => break status.success(),
+            None if started.elapsed() > std::time::Duration::from_secs(15) => {
+                let _ = server.kill();
+                break false;
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    };
+    (reply, clean)
+}
+
+#[cfg(unix)]
+#[test]
+fn sigterm_lets_the_request_in_flight_finish_before_the_server_exits() {
+    let (reply, clean) = sigterm_during_a_request("sigterm-single", "1");
+    assert!(
+        reply.contains("finished"),
+        "the request was cut off: [{reply}]"
+    );
+    assert!(clean, "the server should exit successfully after draining");
+
+    let (reply, clean) = sigterm_during_a_request("sigterm-workers", "2");
+    assert!(
+        reply.contains("finished"),
+        "with workers the request was cut off: [{reply}]"
+    );
+    assert!(clean, "the cluster should exit successfully after draining");
+}
+
 #[test]
 fn deprecation_warnings_print_once_and_can_be_silenced() {
     let p = Project::new("deprecation");
