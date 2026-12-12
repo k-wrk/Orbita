@@ -29,21 +29,21 @@ pub(super) struct OrbRouter {
 impl OrbRouter {
     pub(super) fn new(ctx: RuntimeContext) -> Self {
         let is_prod = crate::config::AppConfig::load(&ctx.project_dir).is_prod();
-        Self {
-            state: Arc::new(RwLock::new(RouterState {
-                ctx,
-                is_prod,
-                routes: Vec::new(),
-                static_index: HashMap::new(),
-                dynamic_trie: RouteTrie::default(),
-                middlewares: Vec::new(),
-                statics: Vec::new(),
-                not_found_file: None,
-                error_file: None,
-                not_found_fn: None,
-                module_cache: HashMap::new(),
-            })),
-        }
+        let state = Arc::new(RwLock::new(RouterState {
+            ctx,
+            is_prod,
+            routes: Vec::new(),
+            static_index: HashMap::new(),
+            dynamic_trie: RouteTrie::default(),
+            middlewares: Vec::new(),
+            statics: Vec::new(),
+            not_found_file: None,
+            error_file: None,
+            not_found_fn: None,
+            module_cache: HashMap::new(),
+        }));
+        inspect::register_router(&state);
+        Self { state }
     }
 
     /// Whether the app is in production mode (see `RouterState::is_prod`).

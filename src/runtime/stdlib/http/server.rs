@@ -337,6 +337,10 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
             let perms = perms.clone();
             let project_dir = project_dir.clone();
             async move {
+                // `ob routes` runs the entry point only to collect the routing table.
+                if crate::runtime::router::dump_mode() {
+                    return Ok(());
+                }
                 let app_cfg = crate::config::AppConfig::load(&project_dir);
                 let (opts, handler) = match (first, second) {
                     (Value::Function(h), None) => (Value::Nil, h),

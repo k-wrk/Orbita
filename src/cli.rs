@@ -163,6 +163,19 @@ pub enum Commands {
     /// Sync dependencies according to ob.toml and ob.lock
     Sync,
 
+    /// Print the routing table (method, path, kind, source). Runs the entry point without serving.
+    Routes {
+        /// Entry file to run (default: src/main.tyl, src/main.lua or src/server.tyl)
+        file: Option<PathBuf>,
+
+        /// Machine-readable JSON output
+        #[arg(long)]
+        json: bool,
+
+        #[command(flatten)]
+        perms: PermissionFlags,
+    },
+
     /// Run a file (.lua, .tyl, .luax) in the Luau runtime or a script from [scripts] in ob.toml
     Run {
         /// Lua/TypeLua/Luax file path or script name defined in [scripts]

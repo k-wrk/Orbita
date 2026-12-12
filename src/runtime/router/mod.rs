@@ -16,6 +16,7 @@ mod dispatch;
 mod errors;
 mod files;
 mod forms;
+mod inspect;
 mod middleware;
 mod module;
 mod render;
@@ -37,4 +38,5 @@ use trie::*;
 use validation::*;
 
 pub use forms::{fuzz_multipart, url_decode};
+pub use inspect::{RouteInfo, collect_routes, dump_mode, format_table, set_dump_mode};
 pub use module::build_router_module;

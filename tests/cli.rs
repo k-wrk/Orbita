@@ -269,3 +269,42 @@ fn a_relative_require_cannot_escape_the_project() {
         "a relative require reached outside the project"
     );
 }
+
+#[test]
+fn routes_lists_the_table_without_starting_the_server() {
+    let p = Project::new("routes");
+    p.ok(&["init", "--api"]);
+    let table = p.ok(&["routes"]);
+    assert!(table.starts_with("METHOD"), "{table}");
+    for want in ["/api/health", "/api/v1/items/:id", "POST"] {
+        assert!(table.contains(want), "missing {want} in:\n{table}");
+    }
+    let json: serde_json::Value = serde_json::from_str(&p.ok(&["routes", "--json"])).unwrap();
+    let rows = json.as_array().unwrap();
+    assert!(
+        rows.iter()
+            .any(|r| r["method"] == "GET" && r["path"] == "/api/health")
+    );
+    assert!(rows.iter().all(|r| r["kind"].is_string()));
+}
+
+#[test]
+fn routes_shows_file_routes_and_static_mounts() {
+    let p = Project::new("routes-web");
+    p.ok(&["init", "--web"]);
+    let table = p.ok(&["routes"]);
+    assert!(
+        table.contains("file") && table.contains("routes/index.tyl"),
+        "{table}"
+    );
+    assert!(table.contains("static"), "{table}");
+}
+
+#[test]
+fn routes_fails_clearly_without_an_entry_point() {
+    let p = Project::new("routes-none");
+    let out = p.ob(&["routes"]);
+    assert!(!out.status.success());
+    assert!(plain(&out).contains("no entry point"));
+    assert!(!p.ob(&["routes", "missing.tyl"]).status.success());
+}
