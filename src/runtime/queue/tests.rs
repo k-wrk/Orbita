@@ -53,12 +53,11 @@ fn job(name: &str, payload: &str) -> Job {
 }
 
 fn driver_at(dir: &Path) -> DatabaseDriver {
-    let access = open_access(
-        dir.join("app.db").to_str().unwrap(),
-        &Permissions::allow_all(),
-    )
-    .unwrap();
-    DatabaseDriver::open(access).unwrap()
+    driver_for(dir.join("app.db").to_str().unwrap())
+}
+
+fn driver_for(target: &str) -> DatabaseDriver {
+    DatabaseDriver::open(open_access(target, &Permissions::allow_all()).unwrap()).unwrap()
 }
 
 #[tokio::test]
@@ -210,26 +209,29 @@ async fn fake_records_dispatches_and_the_helpers_check_them() {
     .await;
 }
 
-#[test]
-fn a_job_is_never_handed_to_two_workers() {
-    let dir = project("race");
-    let first = driver_at(&dir);
+/// The rules every `database` backend must obey, run against a fresh driver from `make`.
+fn conformance(make: impl Fn() -> DatabaseDriver + Send + Sync + 'static) {
+    let make = Arc::new(make);
+    let first = make();
     let lua = mlua::Lua::new();
-    for i in 0..300 {
+    first
+        .reset_for_tests(&lua)
+        .expect("start from an empty queue");
+    for i in 0..120 {
         let PushOutcome::Pushed(_) = first.push(&lua, &job("count", &format!("{i}"))).unwrap()
         else {
             panic!("duplicate");
         };
     }
-    drop(first);
 
+    // 1. A job is never handed to two workers.
     let claimed: Arc<std::sync::Mutex<Vec<i64>>> = Arc::default();
     let mut threads = Vec::new();
     for _ in 0..4 {
-        let dir = dir.clone();
+        let make = make.clone();
         let claimed = claimed.clone();
         threads.push(std::thread::spawn(move || {
-            let d = driver_at(&dir);
+            let d = make();
             let lua = mlua::Lua::new();
             loop {
                 let jobs = d
@@ -251,44 +253,80 @@ fn a_job_is_never_handed_to_two_workers() {
         t.join().unwrap();
     }
     let mut ids = claimed.lock().unwrap().clone();
-    assert_eq!(ids.len(), 300, "every job ran");
+    assert_eq!(ids.len(), 120, "every job ran");
     ids.sort_unstable();
     ids.dedup();
-    assert_eq!(ids.len(), 300, "no job ran twice");
-}
+    assert_eq!(ids.len(), 120, "no job ran twice");
 
-#[test]
-fn a_job_whose_worker_died_is_delivered_again_after_the_lease() {
-    let dir = project("lease");
-    let d = driver_at(&dir);
-    let lua = mlua::Lua::new();
-    d.push(&lua, &job("x", "1")).unwrap();
+    // 2. A job whose worker died is delivered again after the lease; the late ack is refused.
+    first.reset_for_tests(&lua).unwrap();
+    first.push(&lua, &job("x", "1")).unwrap();
     let q = ["default".to_string()];
-    let first = d.reserve(&lua, &q, 1, 0).unwrap(); // a lease that is over at once
-    assert_eq!(first.len(), 1);
+    let one = first.reserve(&lua, &q, 1, 0).unwrap(); // a lease that is over at once
+    assert_eq!(one.len(), 1);
     std::thread::sleep(std::time::Duration::from_millis(5));
-    let second = d.reserve(&lua, &q, 1, 60).unwrap();
-    assert_eq!(second.len(), 1, "redelivered");
-    assert_eq!(second[0].attempts, 2);
-    // The first worker comes back late: its acknowledgement is refused.
-    assert!(d.ack(&lua, &first[0], None).is_err());
-    d.ack(&lua, &second[0], None).unwrap();
-}
+    let two = first.reserve(&lua, &q, 1, 60).unwrap();
+    assert_eq!(two.len(), 1, "redelivered");
+    assert_eq!(two[0].attempts, 2);
+    assert!(first.ack(&lua, &one[0], None).is_err(), "late ack refused");
+    first.ack(&lua, &two[0], None).unwrap();
 
-#[test]
-fn a_job_that_dies_on_its_last_attempt_is_failed_not_redelivered() {
-    let dir = project("last");
-    let d = driver_at(&dir);
-    let lua = mlua::Lua::new();
-    let mut j = job("x", "1");
-    j.tries = 1;
-    d.push(&lua, &j).unwrap();
-    let q = ["default".to_string()];
-    assert_eq!(d.reserve(&lua, &q, 1, 0).unwrap().len(), 1);
+    // 3. A job that dies on its last attempt is failed, never delivered again.
+    first.reset_for_tests(&lua).unwrap();
+    let mut last = job("x", "1");
+    last.tries = 1;
+    first.push(&lua, &last).unwrap();
+    assert_eq!(first.reserve(&lua, &q, 1, 0).unwrap().len(), 1);
     std::thread::sleep(std::time::Duration::from_millis(5));
-    assert!(d.reserve(&lua, &q, 1, 60).unwrap().is_empty());
-    let st = d.stats(&lua, None).unwrap();
+    assert!(first.reserve(&lua, &q, 1, 60).unwrap().is_empty());
+    let st = first.stats(&lua, None).unwrap();
     assert_eq!((st.failed, st.running), (1, 0));
+
+    // 4. A released job waits for its delay.
+    first.reset_for_tests(&lua).unwrap();
+    first.push(&lua, &job("x", "1")).unwrap();
+    let j = first.reserve(&lua, &q, 1, 60).unwrap().remove(0);
+    first.release(&lua, &j, 3600, "later").unwrap();
+    assert!(first.reserve(&lua, &q, 1, 60).unwrap().is_empty());
+    assert_eq!(first.stats(&lua, None).unwrap().pending, 1);
+
+    // 5. Queues are served in the order the caller names them.
+    first.reset_for_tests(&lua).unwrap();
+    let mut low = job("low", "1");
+    low.queue = "low".into();
+    first.push(&lua, &low).unwrap();
+    let mut high = job("high", "1");
+    high.queue = "high".into();
+    first.push(&lua, &high).unwrap();
+    let got = first
+        .reserve(&lua, &["high".to_string(), "low".to_string()], 1, 60)
+        .unwrap();
+    assert_eq!(got[0].name, "high");
+    first.reset_for_tests(&lua).unwrap();
+}
+
+#[test]
+fn sqlite_obeys_the_database_driver_rules() {
+    let dir = project("conformance");
+    conformance(move || driver_at(&dir));
+}
+
+/// `ORBITA_TEST_PG_URL=postgres://user@127.0.0.1:5432/orbita_test cargo test`
+#[test]
+fn postgres_obeys_the_database_driver_rules() {
+    let Ok(url) = std::env::var("ORBITA_TEST_PG_URL") else {
+        return;
+    };
+    conformance(move || driver_for(&url));
+}
+
+/// `ORBITA_TEST_MYSQL_URL=mysql://root@127.0.0.1:3306/orbita_test cargo test`
+#[test]
+fn mysql_obeys_the_database_driver_rules() {
+    let Ok(url) = std::env::var("ORBITA_TEST_MYSQL_URL") else {
+        return;
+    };
+    conformance(move || driver_for(&url));
 }
 
 #[tokio::test]

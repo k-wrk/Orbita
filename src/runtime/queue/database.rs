@@ -109,6 +109,14 @@ impl DatabaseDriver {
         Ok(Self { db })
     }
 
+    /// Empties the queue tables (tests share one database between runs).
+    #[cfg(test)]
+    pub fn reset_for_tests(&self, _lua: &Lua) -> LuaResult<()> {
+        self.db.exec(&format!("DELETE FROM {JOBS}"), &[])?;
+        self.db.exec(&format!("DELETE FROM {STATE}"), &[])?;
+        Ok(())
+    }
+
     fn row_to_job(row: &Table) -> LuaResult<Job> {
         let s = |k: &str| -> LuaResult<Option<String>> {
             Ok(match row.get::<Value>(k)? {
