@@ -142,6 +142,26 @@ jobs:
             '
 
 
+  # The release ships binaries for macOS and Windows, so the tests run there too. The database
+  # services above are Linux-only containers; everything that does not need them runs here.
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run the tests
+        run: cargo test --locked --lib --bins --tests
+
   # The declared minimum Rust version must keep compiling. A dependency bump that needs a newer
   # compiler fails here instead of for the users who install from source.
   msrv:
