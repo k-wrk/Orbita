@@ -21,6 +21,7 @@ mod pg_coerce;
 pub mod pg_tls;
 mod query;
 mod schema;
+mod sql_text;
 mod table;
 #[cfg(test)]
 mod tests;

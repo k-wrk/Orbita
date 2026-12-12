@@ -138,7 +138,11 @@ pub(super) fn sql_value_to_mysql(v: &SqlValue) -> mysql::Value {
     }
 }
 
-pub(super) fn mysql_val_to_lua(lua: &Lua, val: mysql::Value) -> LuaResult<Value> {
+pub(super) fn mysql_val_to_lua(
+    lua: &Lua,
+    val: mysql::Value,
+    column: mysql::consts::ColumnType,
+) -> LuaResult<Value> {
     Ok(match val {
         mysql::Value::NULL => Value::Nil,
         mysql::Value::Int(n) => {
@@ -158,7 +162,27 @@ pub(super) fn mysql_val_to_lua(lua: &Lua, val: mysql::Value) -> LuaResult<Value>
         mysql::Value::Float(f) => Value::Number(f as f64),
         mysql::Value::Double(f) => Value::Number(f),
         mysql::Value::Bytes(b) => Value::String(lua.create_string(&b)?),
-        other => Value::String(lua.create_string(format!("{other:?}"))?),
+        // DATE, DATETIME and TIMESTAMP columns, and TIME, as the text a person would type.
+        mysql::Value::Date(y, mo, d, h, mi, s, us) => {
+            use mysql::consts::ColumnType::{MYSQL_TYPE_DATE, MYSQL_TYPE_NEWDATE};
+            let text = if matches!(column, MYSQL_TYPE_DATE | MYSQL_TYPE_NEWDATE) {
+                super::sql_text::format_date(y as i64, mo as u32, d as u32)
+            } else {
+                super::sql_text::format_datetime(
+                    y as i64, mo as u32, d as u32, h as u32, mi as u32, s as u32, us,
+                )
+            };
+            Value::String(lua.create_string(&text)?)
+        }
+        mysql::Value::Time(neg, days, h, mi, s, us) => {
+            let hours = days * 24 + h as u32;
+            let text = format!(
+                "{}{}",
+                if neg { "-" } else { "" },
+                super::sql_text::format_time(hours, mi as u32, s as u32, us)
+            );
+            Value::String(lua.create_string(&text)?)
+        }
     })
 }
 
@@ -447,7 +471,10 @@ impl OrbDb {
                     let vals = row.unwrap();
                     for (col, val) in cols.iter().zip(vals) {
                         let name = col.name_str();
-                        row_tbl.raw_set(name.as_ref(), mysql_val_to_lua(lua, val)?)?;
+                        row_tbl.raw_set(
+                            name.as_ref(),
+                            mysql_val_to_lua(lua, val, col.column_type())?,
+                        )?;
                     }
                     result.raw_set(row_idx + 1, row_tbl)?;
                 }

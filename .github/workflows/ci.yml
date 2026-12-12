@@ -95,6 +95,18 @@ jobs:
               local mid = my:table("ci_my", { id = db.integer():primary_key():auto_increment(), name = db.text() }):insert({ name = "ok" })
               assert(mid >= 1)
 
+              -- Column types with no Lua counterpart travel as text, in both directions.
+              pg:exec("DROP TABLE IF EXISTS ci_types")
+              pg:exec("CREATE TABLE ci_types (d DATE, ts TIMESTAMPTZ, n NUMERIC(10,2), j JSONB, u UUID, i SMALLINT)")
+              pg:exec("INSERT INTO ci_types VALUES ($1,$2,$3,$4,$5,$6)", { "2026-12-12", "2026-12-12 15:16:27", "19.90", "{}", "123e4567-e89b-12d3-a456-426614174000", "7" })
+              local t = pg:query("SELECT * FROM ci_types")[1]
+              assert(t.d == "2026-12-12" and t.ts == "2026-12-12 15:16:27" and t.n == "19.90" and t.i == 7)
+              my:exec("DROP TABLE IF EXISTS ci_types")
+              my:exec("CREATE TABLE ci_types (d DATE, dt DATETIME, n DECIMAL(10,2))")
+              my:exec("INSERT INTO ci_types VALUES (?,?,?)", { "2026-12-12", "2026-12-12 15:16:27", "19.90" })
+              local m = my:query("SELECT * FROM ci_types")[1]
+              assert(m.d == "2026-12-12" and m.dt == "2026-12-12 15:16:27" and m.n == "19.90")
+
               local cache = require("ob:cache")
               cache.use("redis", { url = "redis://127.0.0.1:6379/" })
               assert(cache.driver() == "redis")

@@ -13,6 +13,7 @@
 use postgres::types::{ToSql, Type};
 
 use super::SqlValue;
+use super::sql_text::TextParam;
 
 pub(super) type Param = Box<dyn ToSql + Sync>;
 
@@ -72,6 +73,7 @@ fn is_handled(ty: &Type) -> bool {
             | Type::VARCHAR
             | Type::BPCHAR
             | Type::NAME
+            | Type::BYTEA
     )
 }
 
@@ -92,6 +94,12 @@ fn convert(value: &SqlValue, ty: &Type) -> Option<Param> {
         Type::FLOAT8 => Box::new(as_f64(value)?),
         Type::BOOL if null => Box::new(Option::<bool>::None),
         Type::BOOL => Box::new(as_bool(value)?),
+        Type::BYTEA if null => Box::new(Option::<Vec<u8>>::None),
+        Type::BYTEA => Box::new(match value {
+            SqlValue::Blob(b) => b.clone(),
+            SqlValue::Text(s) => s.clone().into_bytes(),
+            _ => return None,
+        }),
         Type::TEXT | Type::VARCHAR | Type::BPCHAR | Type::NAME if null => {
             Box::new(Option::<String>::None)
         }
@@ -132,6 +140,11 @@ pub(super) fn bind(
                     ty.name(),
                     describe(value)
                 )
+            }),
+            // Dates, timestamps, numerics, JSON, UUIDs and the like: the server parses the text.
+            Some(_) if !matches!(value, SqlValue::Blob(_)) => Ok(match as_text(value) {
+                Some(s) => Box::new(Some(TextParam(s))) as Param,
+                None => Box::new(Option::<TextParam>::None) as Param,
             }),
             _ => Ok(plain(value)),
         })
@@ -195,6 +208,16 @@ mod tests {
             )
             .is_ok()
         );
+        // Types without a Rust counterpart take the text; a binary value keeps the plain mapping.
+        assert!(
+            bind(
+                &[Type::DATE, Type::JSONB],
+                &[SqlValue::Null, SqlValue::Integer(1)],
+                plain
+            )
+            .is_ok()
+        );
+        assert!(bind(&[Type::BYTEA], &[SqlValue::Blob(vec![1])], plain).is_ok());
         // More values than types (cannot happen after prepare, but must not panic).
         assert!(bind(&[], &[SqlValue::Integer(1)], plain).is_ok());
     }

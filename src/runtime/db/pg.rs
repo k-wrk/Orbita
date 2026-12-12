@@ -511,6 +511,12 @@ pub(super) fn pg_row_value_to_lua(lua: &Lua, row: &postgres::Row, idx: usize) ->
             Ok(Some(b)) => Value::String(lua.create_string(&b)?),
             _ => Value::Nil,
         },
+        ref t if super::sql_text::TextColumn::handles(t) => {
+            match row.try_get::<_, Option<super::sql_text::TextColumn>>(idx) {
+                Ok(Some(c)) => Value::String(lua.create_string(&c.0)?),
+                _ => Value::Nil,
+            }
+        }
         _ => match row.try_get::<_, Option<String>>(idx) {
             Ok(Some(s)) => Value::String(lua.create_string(&s)?),
             _ => Value::Nil,

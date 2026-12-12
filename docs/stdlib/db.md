@@ -86,6 +86,31 @@ return Issues
 | `db.blob()` | `:not_null()` | `BLOB` / `BYTEA` / `BLOB` |
 | Any column | `:references("users", "id")` | `REFERENCES users(id)` foreign key constraint |
 
+### Column types and what Lua sees
+
+The column builders create the same *portable* columns everywhere: booleans are `INTEGER` and dates
+are `TEXT`, so a row reads the same on SQLite, PostgreSQL and MySQL. That is a decision, not a gap:
+`BOOLEAN` and `TIMESTAMPTZ` would make `row.published` a boolean on one database and `1` on another.
+
+Tables you create yourself in a migration can use any type of the database. Values cross the border
+like this:
+
+| Database type | In a row (Lua) | When you write |
+| :--- | :--- | :--- |
+| integers, `FLOAT`/`DOUBLE` | number | numbers, or text such as `"19.9"` (converted) |
+| PostgreSQL `BOOLEAN` | `true` / `false` | `true`, `false`, `0`, `1`, `"yes"`, `"off"`, ... |
+| MySQL `BOOLEAN` (`TINYINT(1)`), SQLite | `1` / `0` | the same |
+| `DATE` | `"2026-12-12"` | the same text |
+| `DATETIME`, `TIMESTAMP`, `TIMESTAMPTZ` | `"2026-12-12 15:16:27"`, with `.ffffff` when it has fractions; PostgreSQL `TIMESTAMPTZ` is returned in UTC | text the database accepts (`"2026-12-12T15:16:27+02:00"`) |
+| `TIME` | `"08:30:00"` | the same |
+| `NUMERIC`, `DECIMAL` | text with its scale, `"19.90"` (a number would lose digits) | text or number |
+| `JSON`, `JSONB` | the JSON text (decode with `ob:json`) | JSON text |
+| PostgreSQL `UUID` | `"123e4567-..."` | the same |
+| `BYTEA`, `BLOB` | binary string | binary string |
+
+A value the column cannot take is an error that names the parameter or quotes the server's message
+(`invalid input syntax for type date`), never a silent `nil`.
+
 For tests or quick scripts, you can create tables directly from your model definitions with `conn:create_tables(Users, Issues)`. For production applications, prefer versioned SQL migrations (`ob db migrate`).
 
 ---

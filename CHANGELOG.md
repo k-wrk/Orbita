@@ -14,6 +14,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-12
+
+*Column types on PostgreSQL and MySQL.*
+
+### Fixed
+
+- **PostgreSQL: `DATE`, `TIMESTAMP`, `TIMESTAMPTZ`, `TIME`, `NUMERIC`, `JSON`, `JSONB` and `UUID`
+  columns were read as `nil`** (the driver returns them in binary form and only text was decoded).
+  They now reach Lua as text (`"2026-12-12 15:16:27"`, `"19.90"`, the JSON text). Writing works from
+  text too: the server parses `"2026-12-12"` as a date and `"19.90"` as a numeric, so a form value
+  can be stored in any column type. `BYTEA` accepts a Lua string.
+- **MySQL: `DATE`, `DATETIME`, `TIMESTAMP` and `TIME` columns came back as the text
+  `Date(2026, 12, ...)`** (a debug dump). They now read as `"2026-12-12"` and `"2026-12-12 15:16:27"`.
+
+### Documentation
+
+- `docs/stdlib/db.md` explains the portable column mapping (booleans are `INTEGER`, dates `TEXT`,
+  by design) and lists how every database type reaches Lua and is written. CI checks the types on
+  real PostgreSQL and MySQL.
+
 ## [0.9.3] - 2026-12-12
 
 *Milestone 0.9.3, "Distribution & tooling".*
@@ -498,7 +518,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/k-wrk/Orbita/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/k-wrk/Orbita/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/k-wrk/Orbita/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/k-wrk/Orbita/compare/v0.9.0...v0.9.1
