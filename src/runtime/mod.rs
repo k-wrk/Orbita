@@ -22,9 +22,9 @@ use std::sync::{Arc, Mutex};
 use anyhow::{Context, Result};
 use mlua::{Lua, RegistryKey, Value};
 
-use crate::cache::packages_dir;
 use crate::luax::{is_luax_extension, transpile_luax};
 use crate::permissions::Permissions;
+use crate::pkg_cache::packages_dir;
 use crate::runtime::stdlib::{RuntimeContext, create_jsx_fn, load_builtin_module};
 
 /// Motor de execução Luau do Orbita, com suporte a `.lua`, `.tyl` (TypeLua) e `.luax`/`.tylx`.

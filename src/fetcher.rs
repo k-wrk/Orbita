@@ -8,7 +8,7 @@ use tar::{Archive, EntryType};
 use thiserror::Error;
 use tokio::io::AsyncWriteExt;
 
-use crate::cache::{CacheError, GlobalCache, hash_directory};
+use crate::pkg_cache::{CacheError, GlobalCache, hash_directory};
 use crate::spec::PackageSpec;
 
 #[derive(Debug, Error)]

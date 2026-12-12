@@ -9,7 +9,6 @@
     clippy::unnecessary_sort_by
 )]
 mod bundler;
-mod cache;
 mod cli;
 mod config;
 mod doc_contract;
@@ -25,6 +24,7 @@ mod luax;
 mod manifest;
 mod migrations;
 mod permissions;
+mod pkg_cache;
 mod repl;
 mod runner;
 mod runtime;
@@ -43,13 +43,13 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use tokio::task::JoinSet;
 
-use crate::cache::{
-    GlobalCache, format_bytes, materialize_package, prune_materialized, remove_materialized,
-};
 use crate::cli::{BuildTarget, CacheCommands, Cli, Commands, DbCommands, GenerateKind};
 use crate::fetcher::Fetcher;
 use crate::lockfile::{LockedPackage, Lockfile};
 use crate::manifest::{Manifest, init_project};
+use crate::pkg_cache::{
+    GlobalCache, format_bytes, materialize_package, prune_materialized, remove_materialized,
+};
 use crate::runtime::OrbRuntime;
 use crate::spec::{DependencySpec, PackageSpec};
 
@@ -768,7 +768,7 @@ async fn sync_single_dependency(
     let sha_for_store = sha256.clone();
     let alias_for_mat = alias.clone();
 
-    let stats = tokio::task::spawn_blocking(move || -> Result<cache::MaterializeStats> {
+    let stats = tokio::task::spawn_blocking(move || -> Result<pkg_cache::MaterializeStats> {
         let cached_dir = cache.store_extracted(&owner, &repo, &extracted_dir, &sha_for_store)?;
         let _ = std::fs::remove_dir_all(&staging_root);
         let stats = materialize_package(&cached_dir, &project_dir, &alias_for_mat)?;

@@ -4,9 +4,9 @@ use std::process::Stdio;
 use thiserror::Error;
 use tokio::process::Command;
 
-use crate::cache::{GlobalCache, packages_dir};
 use crate::lockfile::Lockfile;
 use crate::manifest::Manifest;
+use crate::pkg_cache::{GlobalCache, packages_dir};
 use crate::spec::PackageSpec;
 
 #[derive(Debug, Error)]
