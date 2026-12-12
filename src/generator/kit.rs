@@ -6,6 +6,26 @@ pub(super) enum KitKind {
     Api,
 }
 
+/// Domain skills for AI coding agents; each one points at `ob docs`.
+pub(super) const AGENT_SKILLS: &[(&str, &str)] = &[
+    (
+        "writing-orbita-apps",
+        include_str!("../../templates/project_kit/skills/writing-orbita-apps/SKILL.md"),
+    ),
+    (
+        "writing-orbita-db",
+        include_str!("../../templates/project_kit/skills/writing-orbita-db/SKILL.md"),
+    ),
+    (
+        "testing-orbita",
+        include_str!("../../templates/project_kit/skills/testing-orbita/SKILL.md"),
+    ),
+    (
+        "deploying-orbita",
+        include_str!("../../templates/project_kit/skills/deploying-orbita/SKILL.md"),
+    ),
+];
+
 /// Replaces the `__NAME__` / `__DB__` placeholders of a kit template.
 fn fill(template: &str, name: &str, db: &str) -> String {
     template.replace("__NAME__", name).replace("__DB__", db)
@@ -99,6 +119,13 @@ pub(super) fn write_project_kit(
         include_str!("../../templates/project_kit/config.dev.toml"),
         created,
     )?;
+    for (name, body) in AGENT_SKILLS {
+        write_if_missing(
+            &project_dir.join(format!(".agents/skills/{name}/SKILL.md")),
+            body,
+            created,
+        )?;
+    }
     write_if_missing(
         &project_dir.join("docs/decisions.md"),
         include_str!("../../templates/project_kit/docs/decisions.md"),
@@ -133,6 +160,22 @@ mod tests {
         assert_eq!(db_name(""), "app_");
         assert_eq!(docker_name("My App/Pro"), "my-app-pro");
         assert_eq!(docker_name("!!"), "app");
+    }
+
+    #[test]
+    fn every_skill_has_frontmatter_and_points_at_the_docs() {
+        for (name, body) in AGENT_SKILLS {
+            assert!(body.starts_with("---\nname: "), "{name}: frontmatter");
+            assert!(
+                body.contains(&format!("name: {name}\n")),
+                "{name}: name mismatch"
+            );
+            assert!(body.contains("description: "), "{name}: description");
+            assert!(
+                body.contains("ob docs") || body.contains("k-wrk.github.io"),
+                "{name}: no pointer to the docs"
+            );
+        }
     }
 
     #[test]

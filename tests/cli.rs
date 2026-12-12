@@ -448,6 +448,14 @@ fn web_and_api_scaffolds_ship_the_project_kit() {
                 "README.md",
             ],
         );
+        for skill in [
+            "writing-orbita-apps",
+            "writing-orbita-db",
+            "testing-orbita",
+            "deploying-orbita",
+        ] {
+            assert_files(&p, &[&format!(".agents/skills/{skill}/SKILL.md")]);
+        }
         let readme = std::fs::read_to_string(p.dir.join("README.md")).unwrap();
         for section in [
             "## Run locally",

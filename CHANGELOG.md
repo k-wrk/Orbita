@@ -22,7 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Redis and MongoDB behind compose profiles, on shifted ports 5433 / 6380 / 27018), `infra/dev.sh`
   (starts PostgreSQL through Compose, migrates, then runs the app with the `dev` profile),
   `config.dev.toml`, a README with run / tests /
-  configuration / structure sections, and `docs/decisions.md` with the first ADR. The web
+  configuration / structure sections, and `docs/decisions.md` with the first ADR, and four agent skills under
+  `.agents/skills/` (`writing-orbita-apps`, `writing-orbita-db`, `testing-orbita`,
+  `deploying-orbita`) that point at `ob docs` and the online guides. The web
   scaffold's network permission now includes `127.0.0.1:5433`, and the API scaffold gained a
   `compile` script.
 - `ob g model Post title:string age:integer` — generates the model (typed schema DSL), a

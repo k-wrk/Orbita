@@ -1,0 +1,55 @@
+---
+name: writing-orbita-apps
+description: Use when adding or changing routes, middleware, validation, templates or modules in an Orbita (`ob`) TypeLua project. Covers layout, routing, input validation and the commands that check your work.
+---
+
+# Writing Orbita apps
+
+Look things up before guessing an API: `ob docs ob:router`, `ob docs typelua`, `ob docs templates`,
+and `ob search <term>`. Full guides: https://k-wrk.github.io/Orbita/llms.txt
+
+## Layout
+
+- Features live in `src/apps/<name>/` (`model.tyl`, `routes.tyl` or `routes/`, `middleware.tyl`,
+  `*_test.tyl`). Scaffold one with `ob g app <name>`, a route with `ob g route <app>/<path>`.
+- Import project code with the alias: `require("@src/apps/items/model")`. A relative
+  `require("./x")` resolves against the calling file and cannot leave the project.
+- `ob.toml` is build-time (scripts, permissions, `[paths]`); `config.toml` is runtime. Never
+  hard-code secrets: use `${APP_SECRET}`-style placeholders and `config.local.toml`.
+
+## Rules of the language
+
+- `~=` is not-equal, never `!=`. Only `false` and `nil` are falsy. Arrays start at 1.
+- Use `local` everywhere. Inline conditional: `local x = if ok then a else b`.
+
+## Routes
+
+```lua
+local router = require("ob:router")
+local app = router.new()
+
+app:get("/api/v1/items/:id", function(ctx)
+    local item = Items:find(ctx.params.id)
+    if not item then return ctx:json({ error = "not found" }, 404) end
+    return ctx:json(item)
+end)
+```
+
+- Validate every input. `ctx:validate` returns `(data, errs)`: `data` holds only the declared
+  fields, `errs` maps field names to messages (and `data` is `nil` when it fails).
+
+  ```lua
+  local data, errs = ctx:validate({ name = "required|string|min:2|max:120" })
+  if errs then return ctx:json({ errors = errs }, 422) end
+  ```
+
+  Never trust `ctx.body` or `ctx.query` directly.
+- HTML forms need CSRF: keep `router.csrf()` enabled. Passwords: `ob:crypto` (Argon2id).
+  Sessions and tokens: `ob:auth`.
+- `ob routes` prints the registered routing table. If a route is missing, start there.
+
+## Before you say it is done
+
+```bash
+ob fmt --check && ob lint && ob test && ob doctor
+```
