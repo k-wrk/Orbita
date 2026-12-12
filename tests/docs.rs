@@ -251,6 +251,7 @@ fn every_page_is_in_the_menu_and_every_menu_entry_exists() {
             .strip_prefix(&docs)
             .unwrap()
             .to_string_lossy()
+            .replace('\\', "/")
             .to_string();
         if !in_nav.contains(&rel) {
             errors.push(format!("page not in the zensical.toml menu: {rel}"));
@@ -281,7 +282,7 @@ fn llms_txt_points_at_real_pages_and_lists_every_guide() {
     }
     for file in markdown_files() {
         let rel = file.strip_prefix(root().join("docs")).unwrap();
-        let s = rel.to_string_lossy();
+        let s = rel.to_string_lossy().replace('\\', "/");
         if (s.starts_with("guides/") || s.starts_with("tooling/") || s.starts_with("stdlib/"))
             && !listed.contains(&file)
         {
@@ -335,6 +336,7 @@ fn commands_in_code_blocks_exist() {
             .strip_prefix(root())
             .unwrap()
             .to_string_lossy()
+            .replace('\\', "/")
             .to_string();
         if rel.starts_with("docs/blog/") {
             continue; // release notes describe the commands of their own version
@@ -397,7 +399,7 @@ fn the_pages_describe_the_current_version_only() {
             .strip_prefix(root().join("docs"))
             .unwrap()
             .to_path_buf();
-        let rel = rel.to_string_lossy().to_string();
+        let rel = rel.to_string_lossy().replace('\\', "/").to_string();
         if rel.starts_with("blog/") || rel == "guides/deprecations.md" || rel == "index.md" {
             continue;
         }
