@@ -43,3 +43,9 @@ use validation::*;
 pub use forms::{fuzz_multipart, url_decode};
 pub use inspect::{RouteInfo, collect_routes, dump_mode, format_table, set_dump_mode};
 pub use module::build_router_module;
+
+/// `route_load_fn` for the regression tests outside this module.
+#[cfg(test)]
+pub(crate) fn route_load_fn_for_tests(tbl: &mlua::Table) -> mlua::Result<mlua::Function> {
+    render::route_load_fn(tbl)
+}

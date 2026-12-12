@@ -14,6 +14,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+*Milestone 0.9.0, "stabilisation".*
+
+### Fixed
+
+- **`auth.jwt_sign(payload, secret, { ttl = "24h" })` issued a token that never expires.** The
+  option was read as a number only, so the documented duration string was dropped and the token
+  had no `exp`. `ttl` now takes seconds or a duration string (`"15m"`, `"24h"`, `"7d"`), and a value
+  that cannot be read (`"soon"`, `-5`, `true`) is an error instead of a silent non-expiring
+  token. **Tokens already issued this way have no expiry**: rotate the signing secret if that matters.
+- A route file that returns a table with only a `loader` (a page without `action`) loaded its data
+  only for some request shapes; `load` and `loader` are now read the same way everywhere.
+
+### Deprecated
+
+- Every deprecated item is now registered in one place and listed in the
+  [Deprecations](docs/guides/deprecations.md) guide with its replacement, the version that
+  deprecated it, and the version that removes it (2.0 for all). New: the `jwt_sign` option
+  `expires_in` (use `ttl`), the `loader` export of a route file (use `load`), and password hashes
+  in the legacy `ob_sha256$` format (they still verify; re-hash on login with `crypto.needs_rehash`).
+  A test keeps the registry and the guide in step.
+
 ## [0.8.0] - 2026-12-12
 
 *Milestone 0.8.0, "operating it".*

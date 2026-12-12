@@ -78,6 +78,9 @@ pub(super) fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
             }
 
             // Retrocompatibilidade com hashes legados `ob_sha256$...`
+            if stored.starts_with("ob_sha256$") {
+                crate::deprecation::warn_known("password hashes in the legacy `ob_sha256$` format");
+            }
             let parts: Vec<&str> = stored.split('$').collect();
             if parts.len() != 4 || parts[0] != "ob_sha256" {
                 return Ok(false);

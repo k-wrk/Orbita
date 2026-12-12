@@ -1,5 +1,17 @@
 use super::*;
 
+/// The data loader of a route table: `load`, or the deprecated name `loader`.
+pub(super) fn route_load_fn(tbl: &Table) -> LuaResult<Function> {
+    match tbl.get::<Function>("load") {
+        Ok(f) => Ok(f),
+        Err(_) => {
+            let f = tbl.get::<Function>("loader")?;
+            crate::deprecation::warn_known("the `loader` export of a route file");
+            Ok(f)
+        }
+    }
+}
+
 impl OrbRouter {
     pub(super) fn execute_file_route(
         &self,
@@ -60,10 +72,7 @@ impl OrbRouter {
                             if is_special_response(&action_res) {
                                 return Ok(action_res);
                             }
-                            if let Ok(load_fn) = tbl
-                                .get::<Function>("load")
-                                .or_else(|_| tbl.get::<Function>("loader"))
-                            {
+                            if let Ok(load_fn) = route_load_fn(&tbl) {
                                 let lr = load_fn.call::<Value>(ctx_tbl.clone())?;
                                 if is_special_response(&lr) {
                                     return Ok(lr);
@@ -75,10 +84,7 @@ impl OrbRouter {
                             if let Value::Table(t) = action_res {
                                 merge_table(&data_tbl, &t)?;
                             }
-                        } else if let Ok(load_fn) = tbl
-                            .get::<Function>("load")
-                            .or_else(|_| tbl.get::<Function>("loader"))
-                        {
+                        } else if let Ok(load_fn) = route_load_fn(&tbl) {
                             let lr = load_fn.call::<Value>(ctx_tbl.clone())?;
                             if is_special_response(&lr) {
                                 return Ok(lr);
@@ -107,7 +113,7 @@ impl OrbRouter {
         let result = match exported {
             // Estilo Astro: `return function(ctx) ... end`
             Value::Function(func) => func.call::<Value>(ctx_tbl.clone())?,
-            // Tabela: API route (`GET`/`POST`/...) ou Fullstack (`loader`/`action`/`page`)
+            // Tabela: API route (`GET`/`POST`/...) ou Fullstack (`load`/`action`/`page`)
             Value::Table(tbl) => {
                 if let Ok(method_fn) = tbl.get::<Function>(method) {
                     method_fn.call::<Value>(ctx_tbl.clone())?
@@ -118,7 +124,7 @@ impl OrbRouter {
                         return Ok(action_res);
                     }
                     if let Ok(page_fn) = tbl.get::<Function>("page") {
-                        let loader_data = if let Ok(loader_fn) = tbl.get::<Function>("loader") {
+                        let loader_data = if let Ok(loader_fn) = route_load_fn(&tbl) {
                             loader_fn.call::<Value>(ctx_tbl.clone())?
                         } else {
                             Value::Nil
@@ -132,7 +138,7 @@ impl OrbRouter {
                         action_res
                     }
                 } else if (method == "GET" || method == "HEAD") && tbl.contains_key("page")? {
-                    let loader_data = if let Ok(loader_fn) = tbl.get::<Function>("loader") {
+                    let loader_data = if let Ok(loader_fn) = route_load_fn(&tbl) {
                         let lr = loader_fn.call::<Value>(ctx_tbl.clone())?;
                         if is_special_response(&lr) {
                             return Ok(lr);
@@ -228,9 +234,7 @@ impl OrbRouter {
                             if let Ok(comps) = tbl.get::<Table>("components") {
                                 merge_table(&data_tbl, &comps)?;
                             }
-                            if let Ok(load_fn) = tbl
-                                .get::<Function>("load")
-                                .or_else(|_| tbl.get::<Function>("loader"))
+                            if let Ok(load_fn) = route_load_fn(&tbl)
                                 && let Value::Table(t) = load_fn.call::<Value>(ctx_tbl.clone())?
                             {
                                 merge_table(&data_tbl, &t)?;

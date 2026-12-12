@@ -21,6 +21,34 @@ type HmacSha256 = Hmac<Sha256>;
 /// constant. That constant was public in the repository, so anyone could forge
 /// a session cookie or an `role = "admin"` JWT for any deployment that did not
 /// explicitly set `APP_SECRET`.
+/// The lifetime requested in `jwt_sign`'s options: `ttl` (seconds or a duration such as `"24h"`).
+///
+/// A value that is present but cannot be read is an **error**: it used to be dropped, which issued
+/// a token with no `exp` that never expired, despite the documented `{ ttl = "24h" }`.
+/// `expires_in` is the old, undocumented name of the option and is deprecated.
+fn jwt_ttl(opts: &Table) -> LuaResult<Option<u64>> {
+    let (key, value) = match opts.get::<Value>("ttl")? {
+        Value::Nil => match opts.get::<Value>("expires_in")? {
+            Value::Nil => return Ok(None),
+            v => {
+                crate::deprecation::warn_known("ob:auth jwt_sign option `expires_in`");
+                ("expires_in", v)
+            }
+        },
+        v => ("ttl", v),
+    };
+    match value {
+        Value::Integer(n) if n > 0 => Ok(Some(n as u64)),
+        Value::Number(n) if n > 0.0 && n.is_finite() => Ok(Some(n as u64)),
+        Value::String(s) => crate::runtime::context::parse_duration_secs(&s.to_str()?)
+            .map(Some)
+            .map_err(|e| mlua::Error::RuntimeError(format!("ob:auth jwt_sign: bad `{key}`: {e}"))),
+        _ => Err(mlua::Error::RuntimeError(format!(
+            "ob:auth jwt_sign: `{key}` must be a positive number of seconds or a duration string such as \"24h\""
+        ))),
+    }
+}
+
 fn resolve_secret(explicit: Option<String>) -> LuaResult<String> {
     if let Some(s) = explicit
         && !s.is_empty()
@@ -230,11 +258,10 @@ pub fn build_auth_module(lua: &Lua) -> LuaResult<Table> {
         lua.create_function(
             |lua, (payload, secret, opts): (Table, Option<String>, Option<Table>)| {
                 let sec = resolve_secret(secret)?;
-                let ttl = opts.as_ref().and_then(|o| {
-                    o.get::<u64>("ttl")
-                        .or_else(|_| o.get::<u64>("expires_in"))
-                        .ok()
-                });
+                let ttl = match &opts {
+                    Some(o) => jwt_ttl(o)?,
+                    None => None,
+                };
                 let json_val: serde_json::Value = lua.from_value(Value::Table(payload))?;
                 let map = match json_val {
                     serde_json::Value::Object(m) => m,

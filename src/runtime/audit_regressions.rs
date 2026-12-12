@@ -254,3 +254,63 @@ async fn dispatch_params_query_and_json() {
     .await
     .unwrap();
 }
+
+#[cfg(test)]
+mod deprecation_regressions {
+    use crate::runtime::{OrbRuntime, Permissions};
+    use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn jwt_sign_honours_a_duration_string_and_rejects_a_bad_ttl() {
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
+        rt.eval_source(
+            r#"
+            local auth = require("ob:auth")
+            local secret = "0123456789abcdef0123456789abcdef"
+            local function claims(opts)
+                local token = auth.jwt_sign({ sub = "1" }, secret, opts)
+                local payload, err = auth.jwt_verify(token, secret)
+                assert(payload, err)
+                return payload
+            end
+
+            -- The documented form: a duration string. It used to be dropped, issuing a token
+            -- with no `exp` that never expired.
+            local day = claims({ ttl = "24h" })
+            assert(day.exp, "ttl = \"24h\" produced a token without exp")
+            assert(day.exp - day.iat == 86400, "wrong lifetime: " .. tostring(day.exp - day.iat))
+            assert(claims({ ttl = 90 }).exp - claims({ ttl = 90 }).iat == 90)
+            assert(claims({ ttl = "15m" }).exp - claims({ ttl = "15m" }).iat == 900)
+            -- the deprecated alias still works
+            assert(claims({ expires_in = 60 }).exp)
+            -- no option: no expiry, as before
+            assert(claims(nil).exp == nil)
+
+            -- A value that cannot be read is an error, not a token that lives forever.
+            local ok = pcall(auth.jwt_sign, { sub = "1" }, secret, { ttl = "soon" })
+            assert(not ok, "a bad ttl was accepted")
+            assert(not pcall(auth.jwt_sign, { sub = "1" }, secret, { ttl = -5 }))
+            assert(not pcall(auth.jwt_sign, { sub = "1" }, secret, { ttl = true }))
+        "#,
+            "@jwt_ttl",
+        )
+        .await
+        .unwrap();
+    }
+
+    #[test]
+    fn a_route_file_may_export_load_or_the_deprecated_loader() {
+        use crate::runtime::router::route_load_fn_for_tests as route_load_fn;
+        let lua = mlua::Lua::new();
+        let load: mlua::Table = lua.load("return { load = function() end }").eval().unwrap();
+        let old: mlua::Table = lua
+            .load("return { loader = function() end }")
+            .eval()
+            .unwrap();
+        let none: mlua::Table = lua.load("return { page = function() end }").eval().unwrap();
+        assert!(route_load_fn(&load).is_ok());
+        assert!(route_load_fn(&old).is_ok());
+        assert!(route_load_fn(&none).is_err());
+    }
+}

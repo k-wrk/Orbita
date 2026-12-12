@@ -18,9 +18,8 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                     Ok(Value::Nil) | Err(_) => {
                         let legacy = o.get::<Value>("window_secs").ok()?;
                         if !matches!(legacy, Value::Nil) {
-                            crate::deprecation::warn(
+                            crate::deprecation::warn_known(
                                 "router.rate_limit option `window_secs`",
-                                "`window` (for example `window = \"1m\"`)",
                             );
                         }
                         Some(legacy)

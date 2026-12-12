@@ -12,6 +12,49 @@ use std::sync::Mutex;
 /// The release in which deprecated features are removed unless a call says otherwise.
 pub const DEFAULT_REMOVED_IN: &str = "2.0";
 
+/// One deprecated item: what it is, what replaces it, and when it was deprecated.
+pub struct Item {
+    pub what: &'static str,
+    pub instead: &'static str,
+    pub since: &'static str,
+}
+
+/// Every deprecated item in the runtime. `docs/guides/deprecations.md` lists the same items (a
+/// test keeps the two in step), and each one warns through [`warn_known`].
+pub const ITEMS: &[Item] = &[
+    Item {
+        what: "router.rate_limit option `window_secs`",
+        instead: "`window` (for example `window = \"1m\"`)",
+        since: "0.8.0",
+    },
+    Item {
+        what: "ob:auth jwt_sign option `expires_in`",
+        instead: "`ttl` (for example `{ ttl = \"24h\" }`)",
+        since: "0.9.0",
+    },
+    Item {
+        what: "the `loader` export of a route file",
+        instead: "`load`",
+        since: "0.9.0",
+    },
+    Item {
+        what: "password hashes in the legacy `ob_sha256$` format",
+        instead: "`crypto.hash_password` (Argon2id); re-hash on login when `crypto.needs_rehash(stored)` is true",
+        since: "0.9.0",
+    },
+];
+
+/// Warns about a registered item by its `what`. An unknown name is a bug in the caller.
+pub fn warn_known(what: &str) -> bool {
+    match ITEMS.iter().find(|i| i.what == what) {
+        Some(i) => warn(i.what, i.instead),
+        None => {
+            debug_assert!(false, "unregistered deprecation: {what}");
+            false
+        }
+    }
+}
+
 static SEEN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 /// The warning text, without printing it.
@@ -51,6 +94,38 @@ pub fn warn(what: &str, instead: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_registered_item_is_listed_in_the_deprecations_guide() {
+        let guide = include_str!("../docs/guides/deprecations.md");
+        for item in ITEMS {
+            // The table cell holds the item as written in the registry, without the backticks
+            // that would be doubled inside a code span.
+            let first_word = item.what.split('`').nth(1).unwrap_or(item.what);
+            assert!(
+                guide.contains(first_word),
+                "docs/guides/deprecations.md does not mention {:?}",
+                item.what
+            );
+            assert!(guide.contains(item.since), "{} has no since", item.what);
+        }
+        assert_eq!(
+            guide.matches("\n| ").count().saturating_sub(2),
+            ITEMS.len(),
+            "the guide's table and ITEMS list a different number of items"
+        );
+    }
+
+    #[test]
+    fn every_item_names_a_replacement_and_a_version() {
+        for item in ITEMS {
+            assert!(
+                !item.instead.is_empty() && item.since.contains('.'),
+                "{}",
+                item.what
+            );
+        }
+    }
 
     #[test]
     fn the_message_names_what_when_and_instead() {
