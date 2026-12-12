@@ -157,7 +157,7 @@ Orbita is heading to **v1.0.0**. Every release is summarised in
 | :--- | :--- |
 | **0.6.0** | Foundations — CI gates, `ob doctor`, `ob routes`, security hardening, fuzzing, CLI tests |
 | **0.7.0** | Developer kit — full guides bundled in the binary, project scaffolding with `just`/`infra`, `ob g model`, schema-derived migrations |
-| **0.8.0** | Operations — health endpoints, Problem+JSON, tests against real databases |
+| **0.8.0** | Operations — health endpoints, Problem+JSON, `ob test --database`, `ob config show`, `ob db prepare` |
 | **0.9.0** | Stabilisation — task-oriented guides, polish, feature freeze |
 | **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |
 
