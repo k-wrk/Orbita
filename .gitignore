@@ -3,3 +3,6 @@
 /site/
 /.cache/
 /benchmarks/
+/storage/.app_secret
+.env
+config.local.toml
