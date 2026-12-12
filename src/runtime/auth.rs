@@ -8,19 +8,6 @@ use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// Resolves the HMAC secret used to sign JWTs, session cookies and signed URLs.
-///
-/// Order of precedence:
-///   1. an explicit secret passed by the caller;
-///   2. `APP_SECRET` / `[app].secret` from the resolved configuration;
-///   3. in production: an error — a signing secret is mandatory;
-///   4. otherwise: a per-installation secret generated at random and stored in
-///      `storage/.app_secret`.
-///
-/// Step 4 replaces the old hard-coded `"orbita-dev-secret-change-in-production"`
-/// constant. That constant was public in the repository, so anyone could forge
-/// a session cookie or an `role = "admin"` JWT for any deployment that did not
-/// explicitly set `APP_SECRET`.
 /// The lifetime requested in `jwt_sign`'s options: `ttl` (seconds or a duration such as `"24h"`).
 ///
 /// A value that is present but cannot be read is an **error**: it used to be dropped, which issued
@@ -49,6 +36,19 @@ fn jwt_ttl(opts: &Table) -> LuaResult<Option<u64>> {
     }
 }
 
+/// Resolves the HMAC secret used to sign JWTs, session cookies and signed URLs.
+///
+/// Order of precedence:
+///   1. an explicit secret passed by the caller;
+///   2. `APP_SECRET` / `[app].secret` from the resolved configuration;
+///   3. in production: an error — a signing secret is mandatory;
+///   4. otherwise: a per-installation secret generated at random and stored in
+///      `storage/.app_secret`.
+///
+/// Step 4 replaces the old hard-coded `"orbita-dev-secret-change-in-production"`
+/// constant. That constant was public in the repository, so anyone could forge
+/// a session cookie or an `role = "admin"` JWT for any deployment that did not
+/// explicitly set `APP_SECRET`.
 fn resolve_secret(explicit: Option<String>) -> LuaResult<String> {
     if let Some(s) = explicit
         && !s.is_empty()
