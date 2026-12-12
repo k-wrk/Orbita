@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod audit_regressions;
 pub mod auth;
 pub mod broadcast;
 pub mod cache;

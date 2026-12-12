@@ -859,3 +859,13 @@ mod safe_join_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 }
+
+#[cfg(test)]
+pub(crate) fn s3_presigned_url_for_tests(endpoint: Option<&str>) -> LuaResult<String> {
+    s3_host_and_url("bucket", "us-east-1", endpoint, true, "key.txt").map(|(_, _, url)| url)
+}
+
+#[cfg(test)]
+pub(crate) fn sanitize_key_for_tests(key: &str) -> LuaResult<String> {
+    sanitize_s3_key(key)
+}

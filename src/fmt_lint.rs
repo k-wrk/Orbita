@@ -339,7 +339,7 @@ pub fn lint_source(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
                 file: filename.to_string(),
                 line: line_no,
                 severity: "warn",
-                code: "W001",
+                code: "W003",
                 message: "trailing whitespace".to_string(),
             });
         }
