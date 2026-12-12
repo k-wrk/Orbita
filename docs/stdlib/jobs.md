@@ -44,7 +44,7 @@ acknowledgement makes the job run again. Write handlers that are safe to repeat 
 | Option | Default | Meaning |
 | :--- | :--- | :--- |
 | `queue` | `"default"` | Queue the job goes to |
-| `tries` | `3` | Total attempts, the first included (the older `max_retries` still works: tries = retries + 1) |
+| `tries` | `3` | Total attempts, the first included (`max_retries`, the retries after the first attempt, is accepted as an alias) |
 | `backoff` | `2^attempt` s, capped at 256 s | Seconds (or `"30s"`, `"5m"`) before each retry; a list is used in order and its last value repeats |
 | `timeout` | `60` s | A handler that runs longer is stopped and the attempt fails |
 | `middleware` | none | List of functions around the handler (see below) |
@@ -203,13 +203,6 @@ queue.restore()
 
 With `driver = "sync"` (or SQLite and `queue.drain()`) a test runs the handlers itself:
 `queue.drain({ queue = "mailers" })` processes what is ready and returns how many ran.
-
-## The `queue.open` API
-
-`queue.open(path)` with `q:push`, `q:process_once` and `q:stats` is the original, polling API. It keeps
-working, on the same tables as `queue.dispatch`, but new code should use `queue.define`, `queue.dispatch`
-and `ob worker`. `ob queue import-legacy` moves the jobs of the old `_orbita_jobs` table (projects that
-used the polling API before the queue got its own tables) into the current queue.
 
 ---
 

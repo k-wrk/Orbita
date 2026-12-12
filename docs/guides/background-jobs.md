@@ -65,13 +65,3 @@ still running after that is released and runs again elsewhere, so handlers must 
 * **`ob:cron` is per process.** Four web workers run `cron.every` four times; use `queue.schedule`
   for "once for the whole fleet".
 * **SQS** delays at most 15 minutes; **RabbitMQ** has no lease, so a hung job is ended by its `timeout`.
-
-## 7. Moving from the polling API
-
-The `queue.open()` API (`q:push`, `q:process_once`) still works. To move waiting jobs of the old `_orbita_jobs` table into the new queue run
-
-```bash
-ob queue import-legacy
-```
-
-once, then replace `q:push` with `queue.dispatch` and the polling `cron.every` loop with `ob worker`.

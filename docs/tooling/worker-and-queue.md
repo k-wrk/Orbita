@@ -62,7 +62,7 @@ ob queue prune                  # delete finished jobs older than [queue] keep_d
 ob queue pause mailers          # stop handing out jobs of a queue (workers keep running)
 ob queue resume mailers
 ob queue check-driver           # run the driver contract against the configured driver
-ob queue import-legacy          # move jobs of the old polling table into the queue
+ob queue import-legacy          # move jobs waiting in the _orbita_jobs table into the queue
 ```
 
 | Command | Does |
@@ -75,7 +75,7 @@ ob queue import-legacy          # move jobs of the old polling table into the qu
 | `prune` | Removes done and failed jobs older than the retention |
 | `pause [queue]`, `resume [queue]` | Stops and restarts delivery of a queue |
 | `check-driver` | Pushes, reserves, releases and fails test jobs on a queue of its own and prints `ok` / `FAIL` per rule; non-zero exit on a failure. Use it on a [custom driver](../guides/queue-drivers.md) |
-| `import-legacy` | One-time move of waiting jobs from the old `_orbita_jobs` table; safe to run twice |
+| `import-legacy` | Moves the jobs waiting in the `_orbita_jobs` table into the queue and marks them `imported`; safe to run twice. See `UPGRADE.md` |
 
 Job ids are numbers with the `database` driver and text with the others. A command the driver
 cannot do (`status`, `pause` and `prune` on SQS, for instance) says which driver and which feature.
