@@ -7,8 +7,8 @@ use std::path::Path;
 
 const LIMIT: usize = 1000;
 
-/// File -> temporary allowed size. (`error_fmt.rs` is dominated by one HTML/CSS template.)
-const EXCEPTIONS: &[(&str, usize)] = &[("src/error_fmt.rs", 1100)];
+/// File -> temporary allowed size. Empty: add an entry only with a plan to split the file.
+const EXCEPTIONS: &[(&str, usize)] = &[];
 
 fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
