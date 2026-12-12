@@ -268,16 +268,17 @@ impl UserData for StorageDisk {
 
                 // Fake mode override
                 if let Ok(mut guard) = fake_storage_store().lock()
-                    && let Some(disks) = guard.as_mut() {
-                        disks.entry(this.name.clone()).or_default().insert(
-                            key,
-                            MemoryObject {
-                                bytes,
-                                _content_type: content_type,
-                            },
-                        );
-                        return Ok(true);
-                    }
+                    && let Some(disks) = guard.as_mut()
+                {
+                    disks.entry(this.name.clone()).or_default().insert(
+                        key,
+                        MemoryObject {
+                            bytes,
+                            _content_type: content_type,
+                        },
+                    );
+                    return Ok(true);
+                }
 
                 match &this.config {
                     DiskConfig::Memory => {
@@ -355,12 +356,13 @@ impl UserData for StorageDisk {
         // disk:get(key) -> string | nil
         methods.add_async_method("get", |lua, this, key: String| async move {
             if let Ok(guard) = fake_storage_store().lock()
-                && let Some(disks) = guard.as_ref() {
-                    return match disks.get(&this.name).and_then(|d| d.get(&key)) {
-                        Some(obj) => Ok(Value::String(lua.create_string(&obj.bytes)?)),
-                        None => Ok(Value::Nil),
-                    };
-                }
+                && let Some(disks) = guard.as_ref()
+            {
+                return match disks.get(&this.name).and_then(|d| d.get(&key)) {
+                    Some(obj) => Ok(Value::String(lua.create_string(&obj.bytes)?)),
+                    None => Ok(Value::Nil),
+                };
+            }
 
             match &this.config {
                 DiskConfig::Memory => Ok(Value::Nil),
@@ -428,9 +430,10 @@ impl UserData for StorageDisk {
         // disk:exists(key) -> bool
         methods.add_async_method("exists", |_, this, key: String| async move {
             if let Ok(guard) = fake_storage_store().lock()
-                && let Some(disks) = guard.as_ref() {
-                    return Ok(disks.get(&this.name).is_some_and(|d| d.contains_key(&key)));
-                }
+                && let Some(disks) = guard.as_ref()
+            {
+                return Ok(disks.get(&this.name).is_some_and(|d| d.contains_key(&key)));
+            }
             match &this.config {
                 DiskConfig::Memory => Ok(false),
                 DiskConfig::Local { root } => {
@@ -478,13 +481,14 @@ impl UserData for StorageDisk {
         // disk:delete(key) -> bool
         methods.add_async_method("delete", |_, this, key: String| async move {
             if let Ok(mut guard) = fake_storage_store().lock()
-                && let Some(disks) = guard.as_mut() {
-                    let removed = disks
-                        .get_mut(&this.name)
-                        .and_then(|d| d.remove(&key))
-                        .is_some();
-                    return Ok(removed);
-                }
+                && let Some(disks) = guard.as_mut()
+            {
+                let removed = disks
+                    .get_mut(&this.name)
+                    .and_then(|d| d.remove(&key))
+                    .is_some();
+                return Ok(removed);
+            }
             match &this.config {
                 DiskConfig::Memory => Ok(false),
                 DiskConfig::Local { root } => {
@@ -540,17 +544,17 @@ impl UserData for StorageDisk {
             let pfx = prefix.unwrap_or_default();
             let out = lua.create_table()?;
             if let Ok(guard) = fake_storage_store().lock()
-                && let Some(disks) = guard.as_ref() {
-                    if let Some(d) = disks.get(&this.name) {
-                        let mut keys: Vec<&String> =
-                            d.keys().filter(|k| k.starts_with(&pfx)).collect();
-                        keys.sort();
-                        for (i, k) in keys.into_iter().enumerate() {
-                            out.set(i + 1, k.as_str())?;
-                        }
+                && let Some(disks) = guard.as_ref()
+            {
+                if let Some(d) = disks.get(&this.name) {
+                    let mut keys: Vec<&String> = d.keys().filter(|k| k.starts_with(&pfx)).collect();
+                    keys.sort();
+                    for (i, k) in keys.into_iter().enumerate() {
+                        out.set(i + 1, k.as_str())?;
                     }
-                    return Ok(out);
                 }
+                return Ok(out);
+            }
             if let DiskConfig::Local { root } = &this.config {
                 let target = if pfx.is_empty() {
                     root.clone()
@@ -634,66 +638,68 @@ fn load_default_disks(ctx: &RuntimeContext) -> (String, HashMap<String, DiskConf
     let cfg_path = ctx.project_dir.join("config.toml");
     if let Ok(raw) = std::fs::read_to_string(&cfg_path)
         && let Ok(val) = toml::from_str::<toml::Value>(&raw)
-            && let Some(st) = val.get("storage").and_then(|v| v.as_table()) {
-                if let Some(d) = st.get("default").and_then(|v| v.as_str())
-                    && std::env::var("FILESYSTEM_DISK").is_err() {
-                        default_disk = d.to_string();
-                    }
-                if let Some(dmap) = st.get("disks").and_then(|v| v.as_table()) {
-                    for (name, cfg) in dmap {
-                        let Some(tbl) = cfg.as_table() else { continue };
-                        let driver = tbl
-                            .get("driver")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("local");
-                        match driver {
-                            "s3" => {
-                                disks.insert(
-                                    name.clone(),
-                                    DiskConfig::S3 {
-                                        bucket: tbl
-                                            .get("bucket")
-                                            .and_then(|v| v.as_str())
-                                            .unwrap_or("")
-                                            .into(),
-                                        region: tbl
-                                            .get("region")
-                                            .and_then(|v| v.as_str())
-                                            .unwrap_or("us-east-1")
-                                            .into(),
-                                        endpoint: tbl
-                                            .get("endpoint")
-                                            .and_then(|v| v.as_str())
-                                            .map(|s| s.to_string()),
-                                        access_key: tbl
-                                            .get("access_key")
-                                            .and_then(|v| v.as_str())
-                                            .unwrap_or("")
-                                            .into(),
-                                        secret_key: tbl
-                                            .get("secret_key")
-                                            .and_then(|v| v.as_str())
-                                            .unwrap_or("")
-                                            .into(),
-                                        force_path_style: tbl
-                                            .get("force_path_style")
-                                            .and_then(|v| v.as_bool())
-                                            .unwrap_or(false),
-                                    },
-                                );
-                            }
-                            _ => {
-                                let root = tbl
-                                    .get("root")
+        && let Some(st) = val.get("storage").and_then(|v| v.as_table())
+    {
+        if let Some(d) = st.get("default").and_then(|v| v.as_str())
+            && std::env::var("FILESYSTEM_DISK").is_err()
+        {
+            default_disk = d.to_string();
+        }
+        if let Some(dmap) = st.get("disks").and_then(|v| v.as_table()) {
+            for (name, cfg) in dmap {
+                let Some(tbl) = cfg.as_table() else { continue };
+                let driver = tbl
+                    .get("driver")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("local");
+                match driver {
+                    "s3" => {
+                        disks.insert(
+                            name.clone(),
+                            DiskConfig::S3 {
+                                bucket: tbl
+                                    .get("bucket")
                                     .and_then(|v| v.as_str())
-                                    .map(|r| ctx.project_dir.join(r))
-                                    .unwrap_or_else(|| ctx.project_dir.join("storage/uploads"));
-                                disks.insert(name.clone(), DiskConfig::Local { root });
-                            }
-                        }
+                                    .unwrap_or("")
+                                    .into(),
+                                region: tbl
+                                    .get("region")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("us-east-1")
+                                    .into(),
+                                endpoint: tbl
+                                    .get("endpoint")
+                                    .and_then(|v| v.as_str())
+                                    .map(|s| s.to_string()),
+                                access_key: tbl
+                                    .get("access_key")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .into(),
+                                secret_key: tbl
+                                    .get("secret_key")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .into(),
+                                force_path_style: tbl
+                                    .get("force_path_style")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false),
+                            },
+                        );
+                    }
+                    _ => {
+                        let root = tbl
+                            .get("root")
+                            .and_then(|v| v.as_str())
+                            .map(|r| ctx.project_dir.join(r))
+                            .unwrap_or_else(|| ctx.project_dir.join("storage/uploads"));
+                        disks.insert(name.clone(), DiskConfig::Local { root });
                     }
                 }
             }
+        }
+    }
 
     // 2. Defaults & env overrides
     let local_root = std::env::var("STORAGE_ROOT")
@@ -704,21 +710,22 @@ fn load_default_disks(ctx: &RuntimeContext) -> (String, HashMap<String, DiskConf
         .or_insert(DiskConfig::Local { root: local_root });
 
     if let Ok(bucket) = std::env::var("S3_BUCKET")
-        && !bucket.is_empty() {
-            disks.insert(
-                "s3".into(),
-                DiskConfig::S3 {
-                    bucket,
-                    region: std::env::var("S3_REGION").unwrap_or_else(|_| "us-east-1".into()),
-                    endpoint: std::env::var("S3_ENDPOINT").ok().filter(|s| !s.is_empty()),
-                    access_key: std::env::var("S3_ACCESS_KEY_ID").unwrap_or_default(),
-                    secret_key: std::env::var("S3_SECRET_ACCESS_KEY").unwrap_or_default(),
-                    force_path_style: std::env::var("S3_FORCE_PATH_STYLE")
-                        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-                        .unwrap_or(false),
-                },
-            );
-        }
+        && !bucket.is_empty()
+    {
+        disks.insert(
+            "s3".into(),
+            DiskConfig::S3 {
+                bucket,
+                region: std::env::var("S3_REGION").unwrap_or_else(|_| "us-east-1".into()),
+                endpoint: std::env::var("S3_ENDPOINT").ok().filter(|s| !s.is_empty()),
+                access_key: std::env::var("S3_ACCESS_KEY_ID").unwrap_or_default(),
+                secret_key: std::env::var("S3_SECRET_ACCESS_KEY").unwrap_or_default(),
+                force_path_style: std::env::var("S3_FORCE_PATH_STYLE")
+                    .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+                    .unwrap_or(false),
+            },
+        );
+    }
 
     (default_disk, disks)
 }

@@ -302,9 +302,10 @@ pub fn build_queue_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                 let mut idx = 1usize;
                 for rec in records {
                     if let Some(ref filter) = job_type_filter
-                        && &rec.job_type != filter {
-                            continue;
-                        }
+                        && &rec.job_type != filter
+                    {
+                        continue;
+                    }
                     let row = lua.create_table()?;
                     row.set("id", rec.id)?;
                     row.set("queue", rec.queue.as_str())?;

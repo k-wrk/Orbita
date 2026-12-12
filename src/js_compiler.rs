@@ -442,23 +442,26 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
         }
 
         // Top-level `local Foo = require("./bar")` -> `import Foo from "./bar.js";`
-        if indent == 0 && raw_line.starts_with("local ")
-            && let Some(import_stmt) = try_translate_require_import(raw_line) {
-                out.push_str(&import_stmt);
-                out.push('\n');
-                continue;
-            }
+        if indent == 0
+            && raw_line.starts_with("local ")
+            && let Some(import_stmt) = try_translate_require_import(raw_line)
+        {
+            out.push_str(&import_stmt);
+            out.push('\n');
+            continue;
+        }
 
         // Top-level `return function(args)` -> `export default function(args) {`
-        if indent == 0 && raw_line.starts_with("return function(")
+        if indent == 0
+            && raw_line.starts_with("return function(")
             && let Some(after_fn) = raw_line.strip_prefix("return function(")
-                && let Some((params_raw, _after_close)) = after_fn.split_once(')')
-            {
-                let params = strip_param_types(params_raw);
-                out.push_str(&format!("export default function({params}) {{\n"));
-                indent += 1;
-                continue;
-            }
+            && let Some((params_raw, _after_close)) = after_fn.split_once(')')
+        {
+            let params = strip_param_types(params_raw);
+            out.push_str(&format!("export default function({params}) {{\n"));
+            indent += 1;
+            continue;
+        }
 
         // Top-level `return <Expr>` -> `export default <Expr>;`
         if indent == 0 && paren_depth == 0 && brace_depth == 0 && raw_line.starts_with("return ") {
@@ -752,19 +755,21 @@ fn translate_expr(expr: &str) -> String {
 
         // Função anônima inline Lua: `function(args) body end` -> `(args) => { body }`
         if expr[i..].starts_with("function(")
-            && let Some((js_fn, next_i)) = extract_inline_lua_function(expr, i) {
-                out.push_str(&js_fn);
-                i = next_i;
-                continue;
-            }
+            && let Some((js_fn, next_i)) = extract_inline_lua_function(expr, i)
+        {
+            out.push_str(&js_fn);
+            i = next_i;
+            continue;
+        }
 
         // Converte tabelas Lua `{ ... }` em objetos ou arrays JS
         if ch == b'{'
-            && let Some((block, next_i)) = extract_braced_block(expr, i) {
-                out.push_str(&translate_lua_table(block));
-                i = next_i;
-                continue;
-            }
+            && let Some((block, next_i)) = extract_braced_block(expr, i)
+        {
+            out.push_str(&translate_lua_table(block));
+            i = next_i;
+            continue;
+        }
 
         // Operadores de 2 caracteres
         if i + 1 < bytes.len() {

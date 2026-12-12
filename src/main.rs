@@ -1,6 +1,13 @@
 // Style lints that the codebase accepts on purpose (large Lua-binding signatures).
-#![allow(clippy::too_many_arguments, clippy::type_complexity, clippy::enum_variant_names, clippy::needless_range_loop,
-    clippy::match_like_matches_macro, clippy::explicit_counter_loop, clippy::unnecessary_sort_by)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::enum_variant_names,
+    clippy::needless_range_loop,
+    clippy::match_like_matches_macro,
+    clippy::explicit_counter_loop,
+    clippy::unnecessary_sort_by
+)]
 mod bundler;
 mod cache;
 mod cli;

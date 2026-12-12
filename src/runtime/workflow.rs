@@ -31,9 +31,10 @@ impl WorkflowStore {
     fn open(path: &str) -> Result<Self, String> {
         if path != ":memory:"
             && let Some(parent) = Path::new(path).parent()
-                && !parent.as_os_str().is_empty() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(parent);
+        }
         let conn =
             Connection::open(path).map_err(|e| format!("ob:workflow open('{path}'): {e}"))?;
         conn.execute_batch(
@@ -232,27 +233,28 @@ impl UserData for WorkflowRunHandle {
                     return Ok(true);
                 }
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&saved)
-                    && let Some(wake_at) = v.get("wake_at").and_then(|x| x.as_i64()) {
-                        if now >= wake_at {
-                            this.store
-                                .save_step(&this.run_id, &step_key, "\"done\"")
-                                .map_err(mlua::Error::RuntimeError)?;
-                            return Ok(true);
-                        }
+                    && let Some(wake_at) = v.get("wake_at").and_then(|x| x.as_i64())
+                {
+                    if now >= wake_at {
                         this.store
-                            .set_workflow_state(
-                                &this.run_id,
-                                "sleeping",
-                                Some(wake_at),
-                                None,
-                                None,
-                                None,
-                            )
+                            .save_step(&this.run_id, &step_key, "\"done\"")
                             .map_err(mlua::Error::RuntimeError)?;
-                        return Err(mlua::Error::RuntimeError(format!(
-                            "{SUSPEND_MARKER}:sleeping"
-                        )));
+                        return Ok(true);
                     }
+                    this.store
+                        .set_workflow_state(
+                            &this.run_id,
+                            "sleeping",
+                            Some(wake_at),
+                            None,
+                            None,
+                            None,
+                        )
+                        .map_err(mlua::Error::RuntimeError)?;
+                    return Err(mlua::Error::RuntimeError(format!(
+                        "{SUSPEND_MARKER}:sleeping"
+                    )));
+                }
             }
 
             if secs == 0 {
@@ -323,18 +325,19 @@ impl UserData for WorkflowRunHandle {
                 };
 
                 if let Some(dl) = deadline
-                    && now >= dl {
-                        let default_nil = opts
-                            .as_ref()
-                            .and_then(|o| o.get::<bool>("default_nil").ok())
-                            .unwrap_or(false);
-                        if default_nil {
-                            return Ok(Value::Nil);
-                        }
-                        return Err(mlua::Error::RuntimeError(format!(
-                            "workflow wait('{event}') timed out"
-                        )));
+                    && now >= dl
+                {
+                    let default_nil = opts
+                        .as_ref()
+                        .and_then(|o| o.get::<bool>("default_nil").ok())
+                        .unwrap_or(false);
+                    if default_nil {
+                        return Ok(Value::Nil);
                     }
+                    return Err(mlua::Error::RuntimeError(format!(
+                        "workflow wait('{event}') timed out"
+                    )));
+                }
 
                 this.store
                     .set_workflow_state(&this.run_id, "waiting", deadline, Some(&event), None, None)
@@ -408,9 +411,10 @@ fn execute_run(lua: &Lua, store: &Arc<WorkflowStore>, run_id: &str) -> LuaResult
 
 fn default_workflow_db(ctx: &RuntimeContext) -> String {
     if let Ok(p) = std::env::var("ORBITA_DB")
-        && !p.is_empty() {
-            return p;
-        }
+        && !p.is_empty()
+    {
+        return p;
+    }
     let candidate = ctx.project_dir.join("storage/app.db");
     if ctx.permissions.check_write(&candidate).is_ok() {
         candidate.to_string_lossy().to_string()

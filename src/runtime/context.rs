@@ -33,10 +33,9 @@ pub fn set_context_value(key: String, val: serde_json::Value) {
             cell.borrow_mut().insert(key.clone(), val.clone());
         })
         .is_ok();
-    if !ok
-        && let Ok(mut guard) = fallback_map().lock() {
-            guard.insert(key, val);
-        }
+    if !ok && let Ok(mut guard) = fallback_map().lock() {
+        guard.insert(key, val);
+    }
 }
 
 pub fn get_context_value(key: &str) -> Option<serde_json::Value> {
@@ -52,10 +51,9 @@ pub fn forget_context_value(key: &str) {
             cell.borrow_mut().remove(key);
         })
         .is_ok();
-    if !ok
-        && let Ok(mut guard) = fallback_map().lock() {
-            guard.remove(key);
-        }
+    if !ok && let Ok(mut guard) = fallback_map().lock() {
+        guard.remove(key);
+    }
 }
 
 pub fn clear_context() {
@@ -64,10 +62,9 @@ pub fn clear_context() {
             cell.borrow_mut().clear();
         })
         .is_ok();
-    if !ok
-        && let Ok(mut guard) = fallback_map().lock() {
-            guard.clear();
-        }
+    if !ok && let Ok(mut guard) = fallback_map().lock() {
+        guard.clear();
+    }
 }
 
 /// Snapshot do contexto atual (usado automaticamente pelo `ob:log`).

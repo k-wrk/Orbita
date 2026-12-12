@@ -17,9 +17,10 @@ impl FeatureStore {
     fn open(path: &str) -> Result<Self, String> {
         if path != ":memory:"
             && let Some(parent) = Path::new(path).parent()
-                && !parent.as_os_str().is_empty() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(parent);
+        }
         let conn = Connection::open(path).map_err(|e| format!("ob:feature open('{path}'): {e}"))?;
         conn.execute_batch(
             r#"
@@ -126,9 +127,10 @@ fn scope_key_from_value(val: &Value) -> String {
         Value::Number(n) => n.to_string(),
         Value::Table(tbl) => {
             if let Ok(id) = tbl.get::<Value>("id")
-                && !matches!(id, Value::Nil) {
-                    return scope_key_from_value(&id);
-                }
+                && !matches!(id, Value::Nil)
+            {
+                return scope_key_from_value(&id);
+            }
             "global".into()
         }
         _ => "global".into(),
@@ -148,9 +150,10 @@ pub fn rollout_bucket(name: &str, subject: &str) -> u8 {
 
 fn default_feature_db(ctx: &RuntimeContext) -> String {
     if let Ok(p) = std::env::var("ORBITA_DB")
-        && !p.is_empty() {
-            return p;
-        }
+        && !p.is_empty()
+    {
+        return p;
+    }
     let candidate = ctx.project_dir.join("storage/app.db");
     if ctx.permissions.check_write(&candidate).is_ok() {
         candidate.to_string_lossy().to_string()
@@ -219,9 +222,9 @@ pub fn build_feature_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> 
                     && let Some(v) = s
                         .get_override(&name, &sk)
                         .map_err(mlua::Error::RuntimeError)?
-                    {
-                        return Ok(v);
-                    }
+                {
+                    return Ok(v);
+                }
                 if let Some(v) = s
                     .get_override(&name, "global")
                     .map_err(mlua::Error::RuntimeError)?

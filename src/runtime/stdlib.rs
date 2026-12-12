@@ -880,18 +880,20 @@ fn handle_ws_upgrade(
         Ok((resp, websocket)) => {
             tokio::spawn(async move {
                 if let Ok(ws_stream) = websocket.await
-                    && let Ok(req_tbl) = lua.create_table_with_capacity(0, 3) {
-                        let _ = req_tbl.raw_set("path", path);
-                        let _ = req_tbl.raw_set("query_string", query_str);
-                        let _ = req_tbl.raw_set("remote_addr", remote_ip);
-                        let socket = WsSocket {
-                            stream: Arc::new(tokio::sync::Mutex::new(ws_stream)),
-                        };
-                        if let Ok(ud) = lua.create_userdata(socket)
-                            && let Err(e) = ws_fn.call_async::<Value>((ud, req_tbl)).await {
-                                eprintln!("WebSocket handler error: {e}");
-                            }
+                    && let Ok(req_tbl) = lua.create_table_with_capacity(0, 3)
+                {
+                    let _ = req_tbl.raw_set("path", path);
+                    let _ = req_tbl.raw_set("query_string", query_str);
+                    let _ = req_tbl.raw_set("remote_addr", remote_ip);
+                    let socket = WsSocket {
+                        stream: Arc::new(tokio::sync::Mutex::new(ws_stream)),
+                    };
+                    if let Ok(ud) = lua.create_userdata(socket)
+                        && let Err(e) = ws_fn.call_async::<Value>((ud, req_tbl)).await
+                    {
+                        eprintln!("WebSocket handler error: {e}");
                     }
+                }
             });
             resp.map(|_| Full::new(Bytes::new()))
         }

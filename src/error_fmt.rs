@@ -128,10 +128,11 @@ fn extract_inline_location(s: &str) -> Option<(String, usize, String)> {
     // Pattern 1: `[string "path/to/file.tyl"]:12: message`
     if let Some(rest) = s.strip_prefix("[string \"")
         && let Some((file, after)) = rest.split_once("\"]:")
-            && let Some((line_str, msg)) = after.split_once(':')
-                && let Ok(line) = line_str.trim().parse::<usize>() {
-                    return Some((normalize_file_name(file), line, msg.trim().to_string()));
-                }
+        && let Some((line_str, msg)) = after.split_once(':')
+        && let Ok(line) = line_str.trim().parse::<usize>()
+    {
+        return Some((normalize_file_name(file), line, msg.trim().to_string()));
+    }
 
     // Pattern 2: `path/to/file.tyl:12: message`
     let bytes = s.as_bytes();
@@ -149,9 +150,10 @@ fn extract_inline_location(s: &str) -> Option<(String, usize, String)> {
             {
                 let after = &s[idx + 1..];
                 if let Some((line_str, msg)) = after.split_once(':')
-                    && let Ok(line) = line_str.trim().parse::<usize>() {
-                        return Some((normalize_file_name(before), line, msg.trim().to_string()));
-                    }
+                    && let Ok(line) = line_str.trim().parse::<usize>()
+                {
+                    return Some((normalize_file_name(before), line, msg.trim().to_string()));
+                }
             }
         }
     }
@@ -171,16 +173,17 @@ fn parse_trace_line(line: &str) -> Option<StackFrame> {
 
     // `[string "name"]:line: in ...`
     if let Some(rest) = line.strip_prefix("[string \"")
-        && let Some((name, after)) = rest.split_once("\"]:") {
-            let (line_num, func) = split_line_and_func(after);
-            let is_internal = name.starts_with("__mlua") || name.starts_with("__orb");
-            return Some(StackFrame {
-                file: normalize_file_name(name),
-                line: line_num,
-                func,
-                is_app: !is_internal,
-            });
-        }
+        && let Some((name, after)) = rest.split_once("\"]:")
+    {
+        let (line_num, func) = split_line_and_func(after);
+        let is_internal = name.starts_with("__mlua") || name.starts_with("__orb");
+        return Some(StackFrame {
+            file: normalize_file_name(name),
+            line: line_num,
+            func,
+            is_app: !is_internal,
+        });
+    }
 
     // `path/to/file.tyl:12: in function 'load'`
     if let Some((file, after)) = split_file_prefix(line) {
@@ -240,9 +243,10 @@ fn read_source_lines(
     // 1. Try embedded files
     if let Some(map) = embedded
         && let Some(bytes) = map.get(&clean)
-            && let Ok(text) = std::str::from_utf8(bytes) {
-                return Some((clean, text.lines().map(|l| l.to_string()).collect()));
-            }
+        && let Ok(text) = std::str::from_utf8(bytes)
+    {
+        return Some((clean, text.lines().map(|l| l.to_string()).collect()));
+    }
 
     // 2. Try disk path (relative to project_dir or absolute)
     let path = PathBuf::from(&clean);
@@ -305,38 +309,40 @@ pub fn format_terminal_error(
         ));
 
         if let Some((_, ref lines)) = source
-            && line_no >= 1 && line_no <= lines.len() {
-                let start = line_no.saturating_sub(3).max(1);
-                let end = (line_no + 2).min(lines.len());
+            && line_no >= 1
+            && line_no <= lines.len()
+        {
+            let start = line_no.saturating_sub(3).max(1);
+            let end = (line_no + 2).min(lines.len());
 
-                out.push_str(&format!("{pad} \x1b[1;34m|\x1b[0m\n"));
-                for n in start..=end {
-                    let src_line = &lines[n - 1];
-                    if n == line_no {
-                        out.push_str(&format!(
-                            "\x1b[1;31m{:>width$}\x1b[0m \x1b[1;34m|\x1b[0m {src_line}\n",
-                            n,
-                            width = gutter_w
-                        ));
-                        // Caret underline pointing at the non-whitespace span of the failing line
-                        let leading_ws = src_line.chars().take_while(|c| c.is_whitespace()).count();
-                        let trimmed_len = src_line.trim().chars().count().max(1);
-                        let ws_pad = " ".repeat(leading_ws);
-                        let carets = "^".repeat(trimmed_len);
-                        out.push_str(&format!(
+            out.push_str(&format!("{pad} \x1b[1;34m|\x1b[0m\n"));
+            for n in start..=end {
+                let src_line = &lines[n - 1];
+                if n == line_no {
+                    out.push_str(&format!(
+                        "\x1b[1;31m{:>width$}\x1b[0m \x1b[1;34m|\x1b[0m {src_line}\n",
+                        n,
+                        width = gutter_w
+                    ));
+                    // Caret underline pointing at the non-whitespace span of the failing line
+                    let leading_ws = src_line.chars().take_while(|c| c.is_whitespace()).count();
+                    let trimmed_len = src_line.trim().chars().count().max(1);
+                    let ws_pad = " ".repeat(leading_ws);
+                    let carets = "^".repeat(trimmed_len);
+                    out.push_str(&format!(
                             "{pad} \x1b[1;34m|\x1b[0m {ws_pad}\x1b[1;31m{carets}\x1b[0m \x1b[31m{}\x1b[0m\n",
                             parsed.message
                         ));
-                    } else {
-                        out.push_str(&format!(
-                            "\x1b[34m{:>width$}\x1b[0m \x1b[1;34m|\x1b[0m \x1b[2m{src_line}\x1b[0m\n",
-                            n,
-                            width = gutter_w
-                        ));
-                    }
+                } else {
+                    out.push_str(&format!(
+                        "\x1b[34m{:>width$}\x1b[0m \x1b[1;34m|\x1b[0m \x1b[2m{src_line}\x1b[0m\n",
+                        n,
+                        width = gutter_w
+                    ));
                 }
-                out.push_str(&format!("{pad} \x1b[1;34m|\x1b[0m\n"));
             }
+            out.push_str(&format!("{pad} \x1b[1;34m|\x1b[0m\n"));
+        }
     }
 
     // Concise stack trace (app frames first, dim internal frames)
@@ -403,20 +409,21 @@ pub fn render_dev_error_html(
         .collect();
 
     if frames_to_show.is_empty()
-        && let Some(ref f) = parsed.primary_file {
-            let display_file = Path::new(f)
-                .strip_prefix(project_dir)
-                .ok()
-                .and_then(|p| p.to_str())
-                .unwrap_or(f)
-                .to_string();
-            frames_to_show.push((
-                display_file,
-                parsed.primary_line,
-                "in chunk".to_string(),
-                true,
-            ));
-        }
+        && let Some(ref f) = parsed.primary_file
+    {
+        let display_file = Path::new(f)
+            .strip_prefix(project_dir)
+            .ok()
+            .and_then(|p| p.to_str())
+            .unwrap_or(f)
+            .to_string();
+        frames_to_show.push((
+            display_file,
+            parsed.primary_line,
+            "in chunk".to_string(),
+            true,
+        ));
+    }
 
     let first_active_idx = frames_to_show
         .iter()

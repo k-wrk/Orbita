@@ -52,66 +52,75 @@ fn load_default_mail_config(ctx: &RuntimeContext) -> MailConfig {
     let cfg_path = ctx.project_dir.join("config.toml");
     if let Ok(raw) = std::fs::read_to_string(&cfg_path)
         && let Ok(val) = toml::from_str::<toml::Value>(&raw)
-            && let Some(m) = val.get("mail").and_then(|v| v.as_table()) {
-                if let Some(s) = m.get("driver").and_then(|v| v.as_str()) {
-                    cfg.driver = s.to_string();
-                }
-                if let Some(s) = m.get("from").and_then(|v| v.as_str()) {
-                    cfg.from = s.to_string();
-                }
-                if let Some(s) = m.get("host").and_then(|v| v.as_str()) {
-                    cfg.host = s.to_string();
-                }
-                if let Some(p) = m.get("port").and_then(|v| v.as_integer()) {
-                    cfg.port = p as u16;
-                }
-                if let Some(s) = m.get("username").and_then(|v| v.as_str()) {
-                    cfg.username = Some(s.to_string());
-                }
-                if let Some(s) = m.get("password").and_then(|v| v.as_str()) {
-                    cfg.password = Some(s.to_string());
-                }
-                if let Some(s) = m.get("encryption").and_then(|v| v.as_str()) {
-                    cfg.encryption = s.to_string();
-                }
-                if let Some(s) = m.get("resend_api_key").and_then(|v| v.as_str()) {
-                    cfg.resend_api_key = Some(s.to_string());
-                }
-            }
+        && let Some(m) = val.get("mail").and_then(|v| v.as_table())
+    {
+        if let Some(s) = m.get("driver").and_then(|v| v.as_str()) {
+            cfg.driver = s.to_string();
+        }
+        if let Some(s) = m.get("from").and_then(|v| v.as_str()) {
+            cfg.from = s.to_string();
+        }
+        if let Some(s) = m.get("host").and_then(|v| v.as_str()) {
+            cfg.host = s.to_string();
+        }
+        if let Some(p) = m.get("port").and_then(|v| v.as_integer()) {
+            cfg.port = p as u16;
+        }
+        if let Some(s) = m.get("username").and_then(|v| v.as_str()) {
+            cfg.username = Some(s.to_string());
+        }
+        if let Some(s) = m.get("password").and_then(|v| v.as_str()) {
+            cfg.password = Some(s.to_string());
+        }
+        if let Some(s) = m.get("encryption").and_then(|v| v.as_str()) {
+            cfg.encryption = s.to_string();
+        }
+        if let Some(s) = m.get("resend_api_key").and_then(|v| v.as_str()) {
+            cfg.resend_api_key = Some(s.to_string());
+        }
+    }
 
     // 2. Environment variable overrides
     if let Ok(v) = std::env::var("MAIL_DRIVER")
-        && !v.is_empty() {
-            cfg.driver = v;
-        }
+        && !v.is_empty()
+    {
+        cfg.driver = v;
+    }
     if let Ok(v) = std::env::var("MAIL_FROM")
-        && !v.is_empty() {
-            cfg.from = v;
-        }
+        && !v.is_empty()
+    {
+        cfg.from = v;
+    }
     if let Ok(v) = std::env::var("MAIL_HOST")
-        && !v.is_empty() {
-            cfg.host = v;
-        }
+        && !v.is_empty()
+    {
+        cfg.host = v;
+    }
     if let Ok(v) = std::env::var("MAIL_PORT")
-        && let Ok(p) = v.parse::<u16>() {
-            cfg.port = p;
-        }
+        && let Ok(p) = v.parse::<u16>()
+    {
+        cfg.port = p;
+    }
     if let Ok(v) = std::env::var("MAIL_USER").or_else(|_| std::env::var("MAIL_USERNAME"))
-        && !v.is_empty() {
-            cfg.username = Some(v);
-        }
+        && !v.is_empty()
+    {
+        cfg.username = Some(v);
+    }
     if let Ok(v) = std::env::var("MAIL_PASS").or_else(|_| std::env::var("MAIL_PASSWORD"))
-        && !v.is_empty() {
-            cfg.password = Some(v);
-        }
+        && !v.is_empty()
+    {
+        cfg.password = Some(v);
+    }
     if let Ok(v) = std::env::var("MAIL_ENCRYPTION")
-        && !v.is_empty() {
-            cfg.encryption = v;
-        }
+        && !v.is_empty()
+    {
+        cfg.encryption = v;
+    }
     if let Ok(v) = std::env::var("RESEND_API_KEY")
-        && !v.is_empty() {
-            cfg.resend_api_key = Some(v);
-        }
+        && !v.is_empty()
+    {
+        cfg.resend_api_key = Some(v);
+    }
 
     cfg
 }
@@ -423,10 +432,11 @@ pub fn build_mail_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 
                     // Fake mode override
                     if let Ok(mut guard) = fake_mail_store().lock()
-                        && let Some(sent) = guard.as_mut() {
-                            sent.push(email);
-                            return Ok(true);
-                        }
+                        && let Some(sent) = guard.as_mut()
+                    {
+                        sent.push(email);
+                        return Ok(true);
+                    }
 
                     match conf.driver.to_ascii_lowercase().as_str() {
                         "smtp" => {

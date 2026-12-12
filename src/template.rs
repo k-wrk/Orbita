@@ -60,10 +60,11 @@ impl<'a> TemplateCompiler<'a> {
 
             // Comentário HTML: <!-- ... -->
             if self.rest().starts_with("<!--")
-                && let Some(end_rel) = self.rest().find("-->") {
-                    self.pos += end_rel + 3;
-                    continue;
-                }
+                && let Some(end_rel) = self.rest().find("-->")
+            {
+                self.pos += end_rel + 3;
+                continue;
+            }
 
             // Raw interpolation: {{{ expr }}}
             if self.rest().starts_with("{{{") {
@@ -107,13 +108,15 @@ impl<'a> TemplateCompiler<'a> {
             }
 
             // <slot /> ou <slot></slot>
-            if self.rest().starts_with("<slot") && self.is_tag_boundary(5)
-                && let Some(consumed) = self.try_consume_slot() {
-                    flush_text(&mut out, &mut text_buf);
-                    self.pos += consumed;
-                    out.push_str("__n += 1; __out[__n] = tostring(children or \"\")\n");
-                    continue;
-                }
+            if self.rest().starts_with("<slot")
+                && self.is_tag_boundary(5)
+                && let Some(consumed) = self.try_consume_slot()
+            {
+                flush_text(&mut out, &mut text_buf);
+                self.pos += consumed;
+                out.push_str("__n += 1; __out[__n] = tostring(children or \"\")\n");
+                continue;
+            }
 
             // Componente com inicial maiúscula: <TaskCard [task]="task" />
             if self.peek() == Some(b'<')
