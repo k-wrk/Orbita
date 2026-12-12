@@ -420,6 +420,7 @@ fn check_services(dir: &Path, cfg: &AppConfig, out: &mut Vec<Check>) {
             )),
         }
     }
+    check_queue(cfg, out);
     let merged = AppConfig::load_merged_toml(dir);
     let mongo_configured = merged.get("mongo").is_some()
         || std::env::var("MONGODB_URL").is_ok()
@@ -436,6 +437,58 @@ fn check_services(dir: &Path, cfg: &AppConfig, out: &mut Vec<Check>) {
                 "configured (SRV or unusual URL; not probed)",
             )),
         }
+    }
+}
+
+/// `[queue]`: the `database` driver needs nothing here (the database check covers it); the others
+/// are probed with a TCP connection (the broker's host and port) or checked for what they cannot run without.
+fn check_queue(cfg: &AppConfig, out: &mut Vec<Check>) {
+    let q = &cfg.queue;
+    let probe = |name: &'static str, label: &str, url: &str, port: u16, out: &mut Vec<Check>| {
+        out.push(match host_port(url, port) {
+            Some((h, p)) => match tcp_reachable(&h, p) {
+                Ok(()) => Check::ok(name, format!("{label} reachable at {h}:{p}")),
+                Err(e) => Check::fail(name, format!("{label}: {e}")),
+            },
+            None => Check::fail(
+                name,
+                format!("cannot read host and port from the {label} URL"),
+            ),
+        });
+    };
+    match q.driver.as_str() {
+        "redis" => {
+            let url = [q.redis_url.as_str(), cfg.cache.url.as_str(), "redis://127.0.0.1/"]
+                .into_iter()
+                .find(|u| !u.is_empty())
+                .unwrap_or_default();
+            probe("queue", "Redis (queue)", url, 6379, out);
+        }
+        "rabbitmq" => probe("queue", "RabbitMQ", &q.amqp_url, 5672, out),
+        "sqs" => {
+            if !q.sqs_endpoint.is_empty() {
+                probe("queue", "SQS endpoint", &q.sqs_endpoint, 80, out);
+            }
+            let has = |k: &str| std::env::var(k).is_ok_and(|v| !v.is_empty());
+            if q.sqs_endpoint.is_empty() && !(has("AWS_ACCESS_KEY_ID") && has("AWS_SECRET_ACCESS_KEY")) {
+                out.push(Check::fail(
+                    "queue",
+                    "the sqs driver needs AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in the environment",
+                ));
+            }
+        }
+        "database" | "sync" | "" => {}
+        other if q.driver_module.is_empty() => out.push(Check::fail(
+            "queue",
+            format!("[queue] driver \"{other}\" is not built in; set [queue] driver_module to the module that registers it"),
+        )),
+        _ => {}
+    }
+    if matches!(q.driver.as_str(), "sqs" | "rabbitmq") && q.store.is_empty() {
+        out.push(Check::warn(
+            "queue",
+            "no [queue] store: unique_key, without_overlapping and rate_limit will be refused (set it to \"database\" or \"redis\")",
+        ));
     }
 }
 
@@ -585,6 +638,32 @@ mod tests {
             .iter()
             .find(|c| c.name == name)
             .unwrap_or_else(|| panic!("no check '{name}' in {checks:#?}"))
+    }
+
+    #[test]
+    fn the_queue_check_probes_the_broker_and_names_what_is_missing() {
+        let mut cfg = AppConfig::default();
+        let mut out = Vec::new();
+        check_queue(&cfg, &mut out);
+        assert!(out.is_empty(), "the database driver adds nothing: {out:?}");
+
+        cfg.queue.driver = "rabbitmq".into();
+        cfg.queue.amqp_url = "amqp://u:secret@127.0.0.1:1/".into(); // nothing listens on port 1
+        check_queue(&cfg, &mut out);
+        let broker = out
+            .iter()
+            .find(|c| c.status == Status::Fail)
+            .expect("unreachable broker fails");
+        assert!(!broker.message.contains("secret"), "{}", broker.message);
+        assert!(
+            out.iter().any(|c| c.message.contains("[queue] store")),
+            "{out:?}"
+        );
+
+        let mut out = Vec::new();
+        cfg.queue.driver = "mybus".into();
+        check_queue(&cfg, &mut out);
+        assert!(out[0].message.contains("driver_module"), "{out:?}");
     }
 
     #[test]

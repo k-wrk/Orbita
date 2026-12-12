@@ -127,6 +127,16 @@ pub(super) fn write_project_kit(
         )?;
     }
     write_if_missing(
+        &project_dir.join("src/jobs.tyl"),
+        include_str!("../../templates/project_kit/src/jobs.tyl"),
+        created,
+    )?;
+    write_if_missing(
+        &project_dir.join("src/worker.tyl"),
+        include_str!("../../templates/project_kit/src/worker.tyl"),
+        created,
+    )?;
+    write_if_missing(
         &project_dir.join("docs/decisions.md"),
         include_str!("../../templates/project_kit/docs/decisions.md"),
         created,

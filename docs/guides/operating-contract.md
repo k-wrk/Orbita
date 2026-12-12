@@ -24,13 +24,16 @@ worker.
 | Concern | How |
 | :--- | :--- |
 | **Database** | Whatever you point `[database]` at: one SQLite file (WAL), PostgreSQL or MySQL. |
-| **Job queue** (`ob:queue`) | A SQLite file (WAL), so every worker on the same machine takes jobs from one queue. |
+| **Job queue** (`ob:queue`) | The database you point `[queue]` at (by default the application's own), Redis, SQS or RabbitMQ: every instance and every `ob worker` takes jobs from the same queue. |
 | **Migrations** | One instance migrates at a time. Two deploys that start together apply each migration once: the second waits (up to `ORBITA_MIGRATION_LOCK_TIMEOUT` seconds, 120 by default), then finds nothing to do. |
 | **Uploads** (`ob:storage`) | Local disk is per machine; use S3 or R2 when more than one machine serves uploads. |
 
-The job queue is the exception to "shared": it is a SQLite file even when `[database]` is PostgreSQL
-or MySQL, so instances on **different machines** do not share it. Run the jobs on one machine, or
-keep them out of the instances that scale out.
+The job queue follows the database by default: on PostgreSQL or MySQL, instances on different
+machines share one queue. On SQLite it is shared only by processes that see the same file, so on
+several machines either use PostgreSQL/MySQL, or set `[queue] driver = "redis"` (or `sqs`, `rabbitmq`).
+Jobs run in `ob worker` processes, not in the web instances; see [Background jobs in production](background-jobs.md).
+`ob:cron` is the one thing here that stays per process: use `queue.schedule` for work that must run
+once for the whole fleet.
 
 ## Limits that are built in
 

@@ -1,0 +1,4 @@
+-- The queue worker:  ob worker      (or: just worker)
+-- It loads the job definitions below, then takes jobs until it gets SIGTERM, when it finishes the
+-- jobs it is running (--grace seconds) and exits.
+require("./jobs")

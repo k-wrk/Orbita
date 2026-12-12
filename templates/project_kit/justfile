@@ -17,6 +17,10 @@ up:
 dev:
     ob run dev
 
+# Run the queue worker (jobs are defined in src/jobs.tyl)
+worker:
+    ob worker
+
 # Run the test suite
 test:
     ob test

@@ -10,7 +10,8 @@ use crate::runtime::db::{CollectedTable, DbDialect};
 
 /// Tables the project never declares and the diff must ignore.
 fn is_internal(table: &str) -> bool {
-    table == "_orbita_migrations" || table.starts_with("sqlite_")
+    // `_orbita_*`: the migration ledger and the queue's tables (`_orbita_queue_jobs`, ...).
+    table.starts_with("_orbita_") || table.starts_with("sqlite_")
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]

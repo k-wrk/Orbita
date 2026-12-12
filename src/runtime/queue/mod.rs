@@ -134,6 +134,17 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
         extra_store: configured_store(lua, ctx, &cfg, driver_store.is_none())?,
     });
     lua.set_app_data(rt.clone());
+    // Readiness (`/_orbita/ready`) asks the backend for the queue's depth. A driver written in Lua
+    // belongs to its Lua state and cannot be asked from another thread, so it has no probe.
+    if matches!(rt.driver.name(), "database" | "redis" | "sqs" | "rabbitmq") {
+        let driver = rt.driver.clone();
+        crate::runtime::health::register("queue", move || {
+            driver
+                .stats(&Lua::new(), None)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        });
+    }
     Ok(rt)
 }
 

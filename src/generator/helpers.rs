@@ -91,10 +91,12 @@ mod tests {
 
         let api_dir = tmp.join("my_api");
         let api_files = init_api_project(&api_dir, Some("my-api".into())).unwrap();
-        assert_eq!(api_files.len(), 21);
+        assert_eq!(api_files.len(), 23);
         assert!(api_dir.join("config.local.example.toml").is_file());
         assert!(api_dir.join("config.test.toml").is_file());
         for kit_file in [
+            "src/jobs.tyl",
+            "src/worker.tyl",
             "README.md",
             "justfile",
             "infra/dev.sh",

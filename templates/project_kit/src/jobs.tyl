@@ -1,0 +1,9 @@
+-- Background jobs. Both the web server (src/main.tyl) and the worker (src/worker.tyl) require this
+-- file, so every process knows each job's options. Jobs run at least once: keep them safe to repeat.
+local queue = require("ob:queue")
+local log = require("ob:log")
+
+-- Dispatch from a handler:   queue.dispatch("example", { name = "Ana" })
+queue.define("example", { tries = 3, backoff = { "10s", "1m" }, timeout = "30s" }, function(payload, job)
+    log.info("example job", { name = payload.name, attempt = job.attempt })
+end)

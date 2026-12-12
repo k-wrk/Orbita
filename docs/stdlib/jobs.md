@@ -1,128 +1,198 @@
 # Background Jobs (`ob:queue`) & Scheduler (`ob:cron`)
 
-Real-world systems should never block an HTTP response waiting on emails, webhooks, PDF generation, or third-party APIs. Orbita ships a **SQLite WAL-backed persistent job queue (`ob:queue`)** and an **async scheduler (`ob:cron`)** inside the binary — no Redis, Sidekiq, or Celery required.
+Nothing slow belongs in an HTTP response: emails, webhooks, PDFs and calls to third parties go to a
+queue and a **worker** process runs them. `ob:queue` is that queue, inside the binary, with the
+database you already have as the default storage. `ob:cron` is the in-process periodic timer.
 
----
+```lua
+-- src/jobs.tyl  (required by the web server AND by the worker)
+local queue = require("ob:queue")
 
-## `ob:queue` — Persistent Background Job Queue
+queue.define("send_welcome", { queue = "mailers", tries = 5, backoff = { "10s", "1m", "10m" }, timeout = "30s" },
+    function(payload, job)
+        -- job.id, job.attempt, job.tries, job.queue
+        send_mail(payload.email)
+        return { sent = true }          -- optional result, kept for queue.status
+    end)
+```
 
-> **Required permissions:** `--allow-read` and `--allow-write` on your database path (or none for `":memory:"` in tests).
+```lua
+-- in a handler
+local queue = require("ob:queue")
+local id = queue.dispatch("send_welcome", { email = "ana@example.com" })
+```
 
-`ob:queue` creates and manages an indexed `_orbita_jobs` table inside your SQLite database (in WAL mode with `busy_timeout=5000`).
+```bash
+ob worker                        # runs src/worker.tyl (or src/worker.lua), then takes jobs
+ob worker --queue high,default   # priority: "high" is always served before "default"
+```
 
-### Opening a Queue
+> [!IMPORTANT]
+> Definitions live in each process's Lua state. **Put every `queue.define` in a module that both
+> the web code and the worker file `require`.** A process that dispatches a job it has not defined
+> falls back to the defaults (3 tries, 60 s timeout), and a worker that has not defined it fails the
+> job with `no handler is defined for "<name>"`.
+
+## Delivery guarantees
+
+Jobs are delivered **at least once**: a worker that dies after the handler finished but before the
+acknowledgement makes the job run again. Write handlers that are safe to repeat (or use
+`unique_key`, below). A job is never given to two workers at the same time while its lease holds.
+
+## `queue.define(name, opts?, handler)`
+
+| Option | Default | Meaning |
+| :--- | :--- | :--- |
+| `queue` | `"default"` | Queue the job goes to |
+| `tries` | `3` | Total attempts, the first included (`max_retries` of 0.9.5 still works: tries = retries + 1) |
+| `backoff` | `2^attempt` s, capped at 256 s | Seconds (or `"30s"`, `"5m"`) before each retry; a list is used in order and its last value repeats |
+| `timeout` | `60` s | A handler that runs longer is stopped and the attempt fails |
+| `middleware` | none | List of functions around the handler (see below) |
+
+The handler gets `(payload, job)`. Returning a table/string/number stores it as the job's `result`
+(up to 64 KiB); raising an error fails the attempt, and the message is kept as `last_error`.
+
+## `queue.dispatch(name, payload, opts?)`
+
+Returns the job id, or `nil` when `unique_key` found the same job already waiting.
+
+| Option | Meaning |
+| :--- | :--- |
+| `queue`, `tries`, `backoff`, `timeout` | Override the definition for this job |
+| `delay` | Seconds or `"10m"` before the first attempt |
+| `unique_key` | Only one job with this key may be waiting or running; a second dispatch returns `nil` |
+| `unique_for` | Seconds after which the key is released even if the job is still unfinished |
+
+Inside `db:transaction(...)`, a dispatch **waits for the commit**: with the `database` driver the job is in
+the same transaction (it exists only if the transaction commits); with every other driver it is sent after
+the commit and dropped on rollback. You never get a job for data that was rolled back.
+
+```lua
+db:transaction(function(tx)
+    local order = tx:table("orders"):insert({ total = 90 })
+    queue.dispatch("send_receipt", { order_id = order }, { unique_key = "receipt:" .. order })
+end)
+```
+
+## Looking at a job
+
+| Call | Returns |
+| :--- | :--- |
+| `queue.status(id)` | `{ id, name, queue, status, attempts, tries, enqueued_at, started_at, finished_at, last_error, result }` — `status` is `pending`, `running`, `done` or `failed` |
+| `queue.stats(queue?)` | `{ pending, running, done, failed, oldest_age }` |
+| `queue.failed(limit?)` | Failed jobs, newest first |
+| `queue.retry(id \| "all")`, `queue.forget(id)`, `queue.flush()` | Put failed jobs back, drop one, drop all |
+| `queue.prune()` | Delete finished jobs older than `[queue] keep_done` / `keep_failed` |
+| `queue.pause(queue)`, `queue.resume(queue)`, `queue.paused()` | Stop and restart the delivery of a queue (workers keep running) |
+
+Not every driver can answer every call; one that cannot says which driver and which feature
+([drivers](#drivers)).
+
+## Chains, middleware and schedules
+
+```lua
+-- Each step runs only when the one before it finished. A failure stops the chain and queues
+-- `on_failure` with { job, queue, error, payload }.
+queue.chain({
+    { "render_invoice", { order = 7 } },
+    { "email_invoice",  { order = 7 }, { queue = "mailers" } },
+}, { on_failure = "alert_ops" })
+
+-- Middleware wraps the handler: (payload, job, next) -> next() or queue.release(seconds)
+queue.define("sync_crm", {
+    middleware = {
+        queue.middleware.without_overlapping("crm:{account}", { release = 10, ttl = 120 }),
+        queue.middleware.rate_limit("crm-api", { max = 60, per = 60 }),
+    },
+}, handler)
+
+-- A release puts the job back without using an attempt.
+
+-- Periodic jobs: dispatched once per tick across all workers.
+queue.schedule("nightly_report", { daily_at = "03:00" },  { job = "report", payload = {} }) -- UTC
+queue.schedule("heartbeat",      { every = "5m" },        { job = "ping" })
+```
+
+`without_overlapping` and `rate_limit` (and `unique_key`) need a place to keep locks and counters:
+the `database`, `redis` and custom drivers have one; with `sqs` and `rabbitmq` set `[queue] store`.
+
+## Running the worker
+
+```text
+ob worker [file] [--queue q1,q2] [--concurrency 4] [--max-jobs N] [--max-time SECS]
+                 [--sleep SECS] [--stop-when-empty] [--grace 30]
+```
+
+* Runs up to `--concurrency` jobs at once on one Lua state (jobs share the interpreter; they overlap while waiting on I/O).
+* **SIGTERM / SIGINT** stop taking jobs; running jobs get `--grace` seconds, then they are released to be delivered again.
+* `ob queue stats | failed | retry <id|all> | forget <id> | flush | prune | pause [q] | resume [q] | check-driver`.
+* Metrics on the application's `/metrics`: `orbita_queue_jobs{queue,status}`, `orbita_queue_oldest_job_age_seconds`,
+  `orbita_queue_jobs_processed_total`, `orbita_queue_job_duration_seconds`.
+
+## Configuration
+
+```toml
+[queue]
+driver     = "database"   # database | redis | sqs | rabbitmq | sync | the name of a custom driver
+connection = ""           # database driver: a [databases.*] entry; empty = the default connection
+keep_done   = "1d"        # finished jobs are kept this long (database, redis)
+keep_failed = "14d"
+store      = ""           # database | redis: where unique/overlap/rate-limit state lives for sqs, rabbitmq
+driver_module = ""        # module that calls queue.register_driver (custom drivers)
+redis_url  = ""           # redis driver; falls back to [cache] url, then redis://127.0.0.1/
+sqs_region = "us-east-1"  # sqs driver
+sqs_endpoint = ""         # sqs driver; empty = the AWS endpoint of the region
+prefix     = ""           # names the keys / queues so applications can share a server
+amqp_url   = ""           # rabbitmq driver: amqp://user:password@host:5672/vhost
+```
+
+## Drivers
+
+| | `database` | `redis` | `sqs` | `rabbitmq` | `sync` |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Storage | the app's database (SQLite, PostgreSQL, MySQL) | Redis ≥ 6.2 Streams | Amazon SQS | quorum queues | none: runs in the caller |
+| Delay | any | any | **up to 15 min** | any (wait queues) | – |
+| `queue.status`, `failed`, `retry`, `prune` | yes | yes | no (failed list/retry via the `-failed` queue) | list failed | – |
+| Pause / resume | yes | yes | no | no | – |
+| Dispatch inside `db:transaction` | same transaction | after commit | after commit | after commit | – |
+| Unique / overlap / rate limit | built in | built in | needs `[queue] store` | needs `[queue] store` | – |
+
+* **database** needs no extra service; the tables are `_orbita_queue_jobs`, `_orbita_queue_state`, `_orbita_queue_locks`, created on first use. Claims are atomic conditional updates, so any number of workers on any number of machines is safe on PostgreSQL and MySQL. On SQLite every worker must see the same file.
+* **sqs** signs requests itself (no AWS SDK); credentials come from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (and `AWS_SESSION_TOKEN`). SQS delays a message by at most 15 minutes: a longer `delay` is an error that says so.
+* **rabbitmq** keeps the ready jobs in the durable queue `<prefix>.<queue>`, delays in TTL queues that dead-letter back, failures in `<prefix>.<queue>.failed`. RabbitMQ has no lease: a job in a worker that hangs stays there until the job's `timeout` ends it or the connection closes.
+* **sync** is for tests and local scripts: `dispatch` runs the handler before it returns.
+* A **custom driver** is written in Lua: [Writing a queue driver](../guides/queue-drivers.md).
+
+## Testing
 
 ```lua
 local queue = require("ob:queue")
-
--- Uses the database path from config.toml / $ORBITA_DB automatically:
-local q = queue.open()
-
--- Or specify an explicit path / in-memory DB for tests:
-local test_q = queue.open(":memory:")
+queue.fake()                                   -- nothing is sent; dispatches are recorded
+signup({ email = "ana@example.com" })
+queue.assert_pushed("send_welcome", function(p) return p.email == "ana@example.com" end)
+queue.assert_not_pushed("send_receipt")
+queue.assert_nothing_pushed()
+local sent = queue.pushed("send_welcome")       -- the recorded payloads
+queue.restore()
 ```
 
-### Enqueuing Jobs (`q:push`)
+With `driver = "sync"` (or SQLite and `queue.drain()`) a test runs the handlers itself:
+`queue.drain({ queue = "mailers" })` processes what is ready and returns how many ran.
 
-```lua
-local job_id = q:push("send_welcome_email", {
-    user_id = 42,
-    email   = "ana@example.com",
-}, {
-    queue       = "mailers", -- optional (default: "default")
-    delay       = 10,        -- optional seconds before first run (default: 0)
-    max_retries = 5,         -- optional retry limit (default: 3)
-})
-```
+## The 0.9.5 API
 
-### Processing Jobs (`q:process_once`)
-
-Register a table mapping `job_type -> function(payload)`. Each failing handler is automatically retried with **exponential backoff** ($2^{\text{attempt}}$ seconds, capped at 256s). Once `attempts > max_retries`, the job transitions to `status = 'failed'` with `last_error` preserved for inspection.
-
-```lua
-local processed = q:process_once({
-    send_welcome_email = function(payload)
-        -- Call SMTP / Resend / Postmark via ob:http.fetch(...)
-        print("Sending welcome email to", payload.email)
-    end,
-    deliver_webhook = function(payload)
-        local http = require("ob:http")
-        local resp = http.fetch(payload.url, {
-            method  = "POST",
-            headers = { ["Content-Type"] = "application/json" },
-            body    = payload.body,
-        })
-        if not resp.ok then
-            error("webhook failed with status " .. tostring(resp.status))
-        end
-    end,
-}, {
-    queue = "default",
-    limit = 25, -- max jobs per batch (1..500, default: 10)
-})
-```
-
-### Job Lifecycle & Stats (`q:stats`)
-
-![Background Job Lifecycle](../assets/diagrams/jobs-pipeline.svg)
-
-```lua
-local st = q:stats("default")
--- { pending = 3, running = 0, done = 128, failed = 1 }
-```
+`queue.open(path)` with `q:push`, `q:process_once` and `q:stats` keeps working on the same tables
+as before; `ob queue import-legacy` moves the jobs of the old `_orbita_jobs` table into the new queue.
 
 ---
 
 ## `ob:cron` — Async Scheduler
 
-`ob:cron` schedules non-blocking periodic tasks directly on Orbita's Tokio runtime.
-
-### API Reference
+`ob:cron` runs periodic functions on the process's Tokio runtime. It is **per process**: with four web
+workers, `cron.every` runs four times. For work that must run once across the whole fleet, use
+`queue.schedule` (above) and a worker.
 
 | Function | Signature | Description |
 | :--- | :--- | :--- |
 | `cron.every(secs, fn, opts?)` | `(number, () -> nil, table?) -> boolean` | Runs `fn` every `secs` seconds in the background. `opts`: `{ max_runs?: number, immediate?: boolean }`. |
 | `cron.sleep(secs)` | `(number) -> nil` | Async non-blocking sleep inside coroutines/handlers. |
-
-### Combining `ob:queue` + `ob:cron` in One Server
-
-```lua
--- src/main.tyl
-local http   = require("ob:http")
-local router = require("ob:router")
-local queue  = require("ob:queue")
-local cron   = require("ob:cron")
-local log    = require("ob:log")
-
-local q = queue.open()
-
--- Poll and process background jobs every 1 second without blocking HTTP
-cron.every(1, function()
-    local n = q:process_once({
-        send_receipt = function(p)
-            log.info("receipt sent", { order_id = p.order_id })
-        end,
-    }, { limit = 50 })
-    if n > 0 then
-        log.info("processed batch", { count = n })
-    end
-end)
-
--- Nightly cleanup every 6 hours
-cron.every(6 * 3600, function()
-    log.info("running periodic cleanup")
-end)
-
-local app = router.new()
-    :post("/api/orders", function(ctx)
-        local body, err = ctx:json_body()
-        if err then return ctx:json({ error = err }, 400) end
-        local job_id = q:push("send_receipt", { order_id = body.id })
-        return ctx:json({ queued = true, job_id = job_id }, 202)
-    end)
-
-http.serve({ host = "0.0.0.0", port = 8080 }, app:handler())
-```
-
-> [!TIP]
-> **Multi-Core Tip:** When running `http.serve({ workers = 4 })`, avoid spawning 4 duplicate cron loops by guarding your scheduler with `env.get("ORBITA_WORKER_ID") == nil or env.get("ORBITA_WORKER_ID") == "1"` (or run a dedicated worker process `ob run src/worker.tyl`).

@@ -25,7 +25,7 @@ http.serve({
 | Resource | Behavior in Multi-Worker Mode | Recommendation |
 | :--- | :--- | :--- |
 | **SQLite Database (`ob:db` / `ob:sqlite`)** | Shared on disk via **WAL mode** (`busy_timeout=5000`). Concurrent readers never block writers. | Ideal for read-heavy and moderate-write workloads (10k+ writes/s). |
-| **Job Queue (`ob:queue`)** | Shared on disk (`_orbita_jobs` table). | Run `cron.every(...)` only when `ORBITA_WORKER_ID == "1"` or in a dedicated worker process. |
+| **Job Queue (`ob:queue`)** | Shared through the queue backend (the database by default, or Redis/SQS/RabbitMQ). | Run jobs in `ob worker` processes and use `queue.schedule` for periodic work; `cron.every` runs once **per process**. |
 | **In-Memory Cache (`ob:cache`)** | **Per-worker process memory** (each worker has its own fast `RwLock` cache). | Use short TTLs (e.g. 30–60s) for read-through caching. If a mutation must invalidate across all workers immediately, prefer short TTLs or store version stamps in SQLite. |
 | **Prometheus `/metrics`** | Per-worker counters. | For exact cluster totals behind Nginx/HAProxy, expose metrics per worker or aggregate via your reverse proxy. |
 

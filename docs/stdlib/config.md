@@ -64,6 +64,12 @@ path        = "storage/cache.db"
 url         = "${REDIS_URL:redis://127.0.0.1/}"
 max_entries = 10000
 
+[queue]
+driver = "database"                      # database | redis | sqs | rabbitmq | sync | a custom driver
+store  = ""                              # database | redis (locks and counters for sqs / rabbitmq)
+# keep_done / keep_failed, redis_url, sqs_region, sqs_endpoint, prefix, amqp_url, driver_module:
+# see the ob:queue page
+
 [mail]
 driver = "${MAIL_DRIVER:log}"            # log | smtp
 host   = "${MAIL_HOST:127.0.0.1}"

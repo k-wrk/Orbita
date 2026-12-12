@@ -1,5 +1,6 @@
 local http = require("ob:http")
 local router = require("ob:router")
+require("./jobs") -- the job definitions, shared with the worker (src/worker.tyl)
 
 local app = router.new()
     :static("/public", "public")

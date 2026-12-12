@@ -9,6 +9,12 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # The queue's conformance suite runs on every backend it can reach.
+    env:
+      ORBITA_TEST_PG_URL: postgres://orbita:orbita_password@127.0.0.1:5432/orbita_test
+      ORBITA_TEST_MYSQL_URL: mysql://root:orbita_password@127.0.0.1:3306/orbita_test
+      ORBITA_TEST_REDIS_URL: redis://127.0.0.1:6379/
+      ORBITA_TEST_AMQP_URL: amqp://guest:guest@127.0.0.1:5672/%2f
     services:
       postgres:
         image: postgres:16-alpine
@@ -44,6 +50,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      rabbitmq:
+        image: rabbitmq:3-alpine
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 15
       mongo:
         image: mongo:7
         ports:

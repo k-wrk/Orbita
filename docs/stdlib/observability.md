@@ -85,6 +85,12 @@ http.serve({ host = "0.0.0.0", port = 8080 }, app:handler())
 | `orbita_http_request_duration_seconds_bucket` | Histogram | Latency buckets (`5ms`, `10ms`, `25ms`, `50ms`, `100ms`, `250ms`, `500ms`, `1000ms`, `+Inf`). |
 | `orbita_cache_templates_cached` | Gauge | Compiled `.html` templates cached in memory. |
 | `orbita_cache_assets_cached` | Gauge | Content-hashed static asset ETags cached in memory. |
+| `orbita_queue_jobs{queue,status}` | Gauge | Jobs by status, as last measured by a worker (every 30 s). |
+| `orbita_queue_oldest_job_age_seconds{queue}` | Gauge | Age of the oldest job that is ready to run: alert when it grows. |
+| `orbita_queue_jobs_processed_total{queue,outcome}` | Counter | Jobs this process ran, by outcome (`done`, `retried`, `failed`). |
+| `orbita_queue_job_duration_seconds` | Histogram | Time spent running jobs. |
+
+The queue series appear once the process uses `ob:queue`; scrape the **worker** for the processed and duration series.
 
 You can also retrieve the Prometheus metrics string programmatically anywhere via `require("ob:log").metrics()`.
 
