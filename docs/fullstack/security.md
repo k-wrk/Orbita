@@ -150,6 +150,20 @@ Registering `router.security_headers()` automatically attaches industry-standard
 
 ---
 
+## CORS (`router.cors()`)
+
+| Option | Type | Meaning |
+| :--- | :--- | :--- |
+| `origins` | list of strings | Allowlist. The request `Origin` is echoed back **only if listed**; otherwise no CORS header is sent. |
+| `origin` | string | A single static origin (default `"*"`). |
+| `methods`, `headers` | string or list | Allowed methods / request headers. |
+| `credentials` | boolean | Sends `Access-Control-Allow-Credentials`. Cannot be combined with `*`. |
+| `path_prefix` | string | Only apply CORS under this prefix (e.g. `"/api"`). |
+
+Responses carry `Vary: Origin`. **Unknown options raise an error**, so a misspelt option can never silently widen access.
+
+---
+
 ## Rate Limiting (`router.rate_limit()`)
 
 Rate limiting protects login forms, password resets, and public APIs from brute-force attacks and runaway scrapers. Orbita includes a lock-free sliding-window rate limiter right in the router:
@@ -164,8 +178,15 @@ app:use(router.rate_limit({
 
 When a client exceeds the limit, Orbita responds immediately with **`429 Too Many Requests`** and a `Retry-After` header.
 
-!!! tip "Reverse Proxy Client IPs"
-    When running behind Nginx, Caddy, or Cloudflare, ensure your proxy forwards the real client IP (`X-Forwarded-For` / `X-Real-IP`) and configure rate limits at both the edge proxy and application layers for defense-in-depth.
+The limiter identifies a client by the **socket peer address**. `X-Forwarded-For` is a header the client controls, so it is ignored unless you opt in:
+
+```lua
+-- ONLY behind a reverse proxy you control (Nginx, Caddy, Cloudflare...)
+app:use(router.rate_limit({ max = 120, window = "1m", trust_proxy = true }))
+```
+
+!!! warning "Reverse Proxy Client IPs"
+    Without `trust_proxy = true`, every request behind a proxy appears to come from the proxy's address and shares one bucket. With it, make sure the proxy overwrites (not appends to) `X-Forwarded-For`; otherwise a client can forge its identity. Configure limits at the edge as well, for defense-in-depth.
 
 ---
 
@@ -208,11 +229,12 @@ local rows = conn:query("SELECT * FROM issues WHERE status = ? AND author_id = ?
 
 ## Production Security Checklist
 
-Before launching your Orbita app to production, verify these six items:
+Every project created with `ob init` includes a `DEPLOY.md` with this checklist. Before launching your Orbita app to production, verify these items:
 
 1. **Set `APP_ENV=production`** — Disables `/__orbita/debug`, live reload, and detailed Ignition error pages so stack traces and source code never leak to visitors.
 2. **Set a strong `APP_SECRET`** (at least 32 random bytes, e.g. `openssl rand -hex 32`) — Orbita **refuses to sign JWTs or cookies with a fallback key** when `APP_ENV=production`.
 3. **Terminate TLS (HTTPS) at Nginx / Caddy** — Always serve production traffic over HTTPS and set `secure = true`, `http_only = true`, `same_site = "Lax"` on session cookies.
 4. **Apply least-privilege permissions** — If running via `ob run`, pass only the permissions your app needs (`--allow-read=storage --allow-write=storage --allow-net=0.0.0.0:8080`) or bake them into `ob build --compile`.
 5. **Keep `config.toml` secrets out of Git** — Store database passwords, SMTP credentials, and `APP_SECRET` in environment variables, never committed to source control.
-6. **Review `ob:auth` Policies & Gates** — Check authorization on every mutation (`auth.authorize(...)`), not just authentication. See **[Authentication & Policies](../stdlib/auth.md)**.
+6. **Check redirects, cookies and fetches** — Cookies are `Secure` by default (except on loopback); `ctx:redirect()` accepts only relative paths unless you pass `allow_external = true`; `http.fetch` refuses loopback, private and cloud-metadata addresses.
+7. **Review `ob:auth` Policies & Gates** — Check authorization on every mutation (`auth.authorize(...)`), not just authentication. See **[Authentication & Policies](../stdlib/auth.md)**.

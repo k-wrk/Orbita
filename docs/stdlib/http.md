@@ -122,3 +122,11 @@ local created = http.fetch("https://api.example.com/v1/events", {
 - `resp.headers` (`table`) — Lowercase response headers.
 - `resp.body` (`string`) — Raw response body.
 - `resp.json()` (`function`) — Decodes `resp.body` into a Lua table.
+
+### Limits and Safety
+
+`http.fetch` is hardened because the URL often comes from user input:
+
+- **SSRF guard** — the *resolved* destination is checked. Loopback, private (RFC 1918), link-local and cloud-metadata addresses (e.g. `169.254.169.254`) are refused, including after redirects.
+- **Body cap** — responses larger than **10 MiB** raise an error (checked against `Content-Length` and while streaming).
+- **Timeouts** — 10 s to connect, 60 s in total.
