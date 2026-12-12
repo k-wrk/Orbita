@@ -13,6 +13,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub database: DatabaseConfig,
     #[serde(default)]
+    pub mongo: MongoConfig,
+    #[serde(default)]
     pub cache: CacheConfig,
     #[serde(default)]
     pub mail: MailConfig,
@@ -135,6 +137,26 @@ impl Default for DatabaseConfig {
     }
 }
 
+/// MongoDB connection settings (used by the `ob:mongo` module).
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct MongoConfig {
+    /// Full MongoDB URI, e.g. `mongodb://127.0.0.1:27017/orbita`.
+    #[serde(default = "default_mongo_url", alias = "path")]
+    pub url: String,
+    /// Number of driver threads backing the connection pool.
+    #[serde(default = "default_mongo_pool_size")]
+    pub pool_size: usize,
+}
+
+impl Default for MongoConfig {
+    fn default() -> Self {
+        Self {
+            url: default_mongo_url(),
+            pool_size: default_mongo_pool_size(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct MailConfig {
     #[serde(default = "default_mail_driver")]
@@ -246,6 +268,14 @@ fn default_port() -> u16 {
 
 fn default_db_path() -> String {
     "storage/app.db".to_string()
+}
+
+fn default_mongo_url() -> String {
+    "mongodb://127.0.0.1:27017/orbita".to_string()
+}
+
+fn default_mongo_pool_size() -> usize {
+    4
 }
 
 /// Parses a `.env` file (`KEY=VALUE`, optional `export `, `#` comments, single/double quotes).
@@ -502,6 +532,14 @@ impl AppConfig {
         }
         if let Some(db) = lookup_env("ORBITA_DB", &dotenv).or_else(|| lookup_env("DATABASE_URL", &dotenv)) {
             cfg.database.path = db;
+        }
+        if let Some(url) = lookup_env("MONGODB_URL", &dotenv).or_else(|| lookup_env("ORBITA_MONGO", &dotenv)) {
+            cfg.mongo.url = url;
+        }
+        if let Some(size) = lookup_env("MONGODB_POOL_SIZE", &dotenv)
+            && let Ok(n) = size.trim().parse::<usize>()
+        {
+            cfg.mongo.pool_size = n.max(1);
         }
         if let Some(driver) =
             lookup_env("ORBITA_CACHE_DRIVER", &dotenv).or_else(|| lookup_env("CACHE_DRIVER", &dotenv))

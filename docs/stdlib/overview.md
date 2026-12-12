@@ -22,6 +22,7 @@ Instead of hunting through dozens of third-party packages for routing, SQL pools
 | Module | Purpose | Required Permission |
 | :--- | :--- | :--- |
 | [`ob:db`](db.md) | Multi-driver SQL DSL & Query Builder (**SQLite WAL**, **PostgreSQL**, **MySQL**) with pools, `JOIN`s, and `transaction()` | `--allow-read`/`write` or `--allow-net` |
+| [`ob:mongo`](mongo.md) | **MongoDB** document store with an ActiveRecord-style ORM, BSON filters, aggregations, and indexes | `--allow-net` |
 | [`ob:cache`](cache.md) | 3-Layer Cache with pluggable `memory`, `sqlite` (Solid Cache), and `redis` drivers (`remember`, `delete_prefix`) | `--allow-write` (sqlite) / `--allow-net` (redis) |
 | [`ob:sqlite`](data.md) | Low-level bundled SQLite driver (WAL + reader pool, zero system libraries) | `--allow-read` + `--allow-write` |
 | [`ob:storage`](storage.md) | Unified file storage for local disk and S3 / Cloudflare R2 (`put`, `get`, `delete`, `fake`) | `--allow-read`/`write` or `--allow-net` |

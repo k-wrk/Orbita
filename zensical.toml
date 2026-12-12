@@ -40,6 +40,7 @@ nav = [
             { "ob:http (Serve, Fetch & WS)" = "stdlib/http.md" },
             { "Real-Time (WebSockets & SSE)" = "stdlib/realtime.md" },
             { "ob:db & Migrations" = "stdlib/db.md" },
+            { "ob:mongo (MongoDB)" = "stdlib/mongo.md" },
             { "ob:cache & HTTP Caching" = "stdlib/cache.md" },
             { "ob:auth & ob:i18n" = "stdlib/auth.md" },
             { "ob:cli & Custom Commands" = "stdlib/cli.md" },

@@ -66,6 +66,27 @@ conn:create_tables(Posts)
 "#,
     },
     DocEntry {
+        topic: "ob:mongo",
+        title: "ob:mongo — MongoDB Document Store + ActiveRecord-style ORM",
+        body: r#"# ob:mongo
+local mongo = require("ob:mongo")
+local client = mongo.default() -- reads config.toml [mongo].url or MONGODB_URL
+-- mongo.connect("mongodb://127.0.0.1:27017/orbita", { pool_size = 4, timeout_ms = 30000 })
+-- mongo.driver() returns "mongodb".
+
+local db = client:database()
+local Users = db:collection("users") -- a collection doubles as the model
+
+-- ActiveRecord shortcuts: :find(id), :find_by({...}), :all(), :count({...}), :exists({...}), :create({...}), :insert({...}), :update(id, {...}), :toggle(id, "col"), :destroy(id)
+-- Fluent DSL: :where({...}) / :where("col", "op", value), :where_like(col, "%pat%"), :where_regex(col, "pat", "i"), :order_by(col, "desc"), :select("a","b"), :limit(n), :offset(n), :all() / :first() / :count()
+-- Update/Delete builders: Users:update({...}):where({...}):exec(), Users:delete():where({...}):exec()
+-- Raw: :insert_one, :insert_many, :find_all, :find_one, :update_one, :delete_one, :delete_many, :distinct, :aggregate, :create_index, :list_indexes, :drop
+-- Safety: server-side JS operators ($where, $function) are rejected unless you pass { allow_server_side_js = true }.
+-- Options: mongo.connect(uri, { pool_size = 4, timeout_ms = 30000, default_limit = 1000, allow_server_side_js = false })
+-- Filters accept BSON operators ($gt, $gte, $lt, $lte, $in, $nin, $exists, $or, $and, ...) and SQL-style aliases (>, >=, <, <=, =, !=).
+"#,
+    },
+    DocEntry {
         topic: "ob:cache",
         title: "ob:cache — Memory, SQLite (Solid Cache) & Redis Caching",
         body: r#"# ob:cache

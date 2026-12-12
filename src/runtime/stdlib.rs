@@ -49,6 +49,7 @@ pub fn load_builtin_module(lua: &Lua, name: &str, ctx: &RuntimeContext) -> LuaRe
         "ob:router" => crate::runtime::router::build_router_module(lua, ctx.clone())?,
         "ob:sqlite" => build_sqlite_module(lua, ctx.clone())?,
         "ob:db" => crate::runtime::db::build_db_module(lua, ctx.clone())?,
+        "ob:mongo" => crate::runtime::mongo::build_mongo_module(lua, ctx.clone())?,
         "ob:embed" => build_embed_module(lua, ctx.clone())?,
         "ob:html" => build_html_module(lua, ctx.clone())?,
         "ob:crypto" => build_crypto_module(lua)?,

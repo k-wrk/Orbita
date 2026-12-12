@@ -122,6 +122,7 @@ fn orbita_completion_items() -> Vec<Value> {
         ("ob:http", "HTTP/1.1 & HTTP/2 server, fetch client & WebSockets"),
         ("ob:router", "Fullstack router, middlewares, validation, SSR & SSE"),
         ("ob:db", "Declarative SQLite schema DSL, ORM shortcuts & transactions"),
+        ("ob:mongo", "MongoDB document store: BSON filters & ActiveRecord-style ORM"),
         ("ob:sqlite", "Low-level bundled SQLite with WAL pool & prepared cache"),
         ("ob:cache", "Thread-safe in-memory KV cache with TTL & LRU eviction"),
         ("ob:json", "Zero-DOM serde_json encode/decode"),
