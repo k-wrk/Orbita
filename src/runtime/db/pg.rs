@@ -346,10 +346,15 @@ pub(super) fn connect_postgres(target: &str) -> Result<postgres::Client, String>
             match postgres::Client::connect(&url, tls) {
                 Ok(client) => Ok(client),
                 Err(tls_err) => {
-                    eprintln!(
-                        "ob:db postgres: TLS connection failed ({tls_err}); retrying without TLS. \
-                         The credentials and the data will travel unencrypted."
-                    );
+                    // A pool opens several connections: say it once per process, not once each.
+                    static TLS_FALLBACK_WARNED: std::sync::Once = std::sync::Once::new();
+                    TLS_FALLBACK_WARNED.call_once(|| {
+                        eprintln!(
+                            "ob:db postgres: TLS connection failed ({tls_err}); retrying without TLS. \
+                             The credentials and the data will travel unencrypted. \
+                             Add `sslmode=disable` to the URL to silence this on a trusted network."
+                        );
+                    });
                     let plain =
                         crate::runtime::db::pg_tls::rewrite_sslmode(target, SslMode::Disable);
                     postgres::Client::connect(&plain, postgres::NoTls).map_err(|e| {

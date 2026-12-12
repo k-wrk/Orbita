@@ -87,6 +87,7 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.sha256' --dir sums
-          cat sums/*.sha256 | sort -k2 > SHA256SUMS
+          # The Windows hash is upper case (PowerShell); sha256sum accepts both, readers prefer one.
+          cat sums/*.sha256 | awk '{ $1 = tolower($1); print }' | sort -k2 > SHA256SUMS
           cat SHA256SUMS
           gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
