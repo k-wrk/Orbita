@@ -7,7 +7,7 @@ hide:
 
 <div class="orb-hero-split">
   <div class="orb-hero-left">
-    <div class="orb-badge">v0.5.0 • TypeLua</div>
+    <div class="orb-badge">v0.6.0 • TypeLua</div>
     <h1>A fast, batteries-included platform for <span class="orb-hero-accent">TypeLua</span>.</h1>
     <p class="orb-subtitle">
       <strong>TypeLua (<code>.tyl</code>)</strong> is modern Lua with optional static typing — 100% Lua-compatible with zero build step. Orbita pairs it with clean <code>.html</code> templates, reactive Islands, SQLite/Postgres/MySQL, durable workflows, and single-file executables.

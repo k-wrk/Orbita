@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-12
+
 ### Added
 
 - `ob:mongo` — MongoDB document store with an ActiveRecord-style ORM. Collections act
@@ -25,7 +27,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `$in`, `$or`, …) and SQL-style aliases (`>`, `>=`, `<`, `<=`, `=`, `!=`).
   Configured through `[mongo]` in `config.toml` or `MONGODB_URL` / `MONGODB_POOL_SIZE`.
 
-### Fixed (found by the new CLI tests)
+- `orbita` library crate (`src/lib.rs`); `ob` is now a thin binary over it.
+- `fuzz/`: eight `cargo-fuzz` targets with seed corpora, and a CI smoke job.
+- Tests: 128 unit tests, 12 end-to-end CLI tests (`tests/cli.rs`), regression tests for the
+  audit findings, contract tests that fail the build when a documented option or API is not
+  implemented, and a CI coverage floor. Dependabot and a weekly `cargo audit` run.
+- Documentation: `SECURITY.md`, `CONTRIBUTING.md`, `ARCHITECTURE.md`, a deploy checklist
+  (`DEPLOY.md` in every scaffold), `cache.configure` and `Table:find_by`.
+
+### Changed
+
+- Internal reorganisation, no behaviour change: `router`, `stdlib`, `db`, `mongo` and
+  `cache` are directory modules; `main.rs` dispatches to `src/commands/`; scaffold
+  templates live in `templates/`. See `ARCHITECTURE.md`. CI now enforces `cargo fmt`,
+  `clippy -D warnings` and a 1000-line file budget.
+- `ob:sqlite` and the SQLite backend of `ob:db` share one query implementation; `ob:sqlite`
+  error messages now start with `ob:sqlite prepare|query|row` (see `UPGRADE.md`).
+
+### Fixed
+
+_Found by the new CLI end-to-end tests._
 
 - **`ob init --api` produced a project whose own `ob test` failed.** `require("./model")` was
   never resolved against the calling file (only against the project root and `src/`), although
@@ -41,39 +62,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   markup blocks. Scaffolds are covered by tests; run `ob fmt` once on existing projects to pick
   up the new layout.
 
-### Security
-
-- **`require()` could read files outside the project** (`require("../../x")` or an absolute
-  path). Specs with `..` segments that cannot be resolved next to the caller, and absolute
-  paths, are now rejected. Only matters when the module name is built from untrusted input.
-
-### Fixed (found by fuzzing)
+_Found by the new fuzz targets._
 
 - The JS compiler panicked on non-ASCII input in an expression (a two-byte slice cut a
   multibyte character).
 - The template compiler looped forever, growing memory, on a `/` that did not start `/>` inside
   an open HTML tag or a component tag (e.g. `<p x{{{ a }}}</b>`).
 
-### Added
+- **PostgreSQL connections no longer abort the process.** The `postgres` crate's
+  synchronous API calls `block_on` on a private runtime, which panicked with
+  *"Cannot start a runtime from within a runtime"* because Orbita's runtime is
+  already a tokio runtime. The PostgreSQL pool now runs on a dedicated driver
+  thread per connection, mirroring `ob:mongo`.
+- **The PostgreSQL pool is concurrent again.** Routing every statement through a
+  single driver thread serialised them: four parallel queries took 8.12s instead
+  of 2.09s. Each connection has its own thread, with a fixed slot during
+  transactions.
+- **A wedged database connection can no longer hang a request forever.** The
+  PostgreSQL driver waits with a 30s timeout and asks the server to cancel
+  long-running statements.
+- **Connections are validated eagerly.** `mongo.connect()` and `db.connect()` now
+  fail immediately on a wrong host, port, password or TLS mode, with the real
+  reason, instead of surfacing it on the first query.
+- **`ob:db` no longer misplaces bound parameters on PostgreSQL.** A `?` inside a
+  SQL comment or a dollar-quoted string was counted as a placeholder, shifting the
+  numbering and binding parameters to the wrong columns.
+- **Large BSON integers are no longer truncated.** An `Int64` above 2³¹−1 used to
+  read back as `i32::MAX`; it is now surfaced exactly, as a number up to 2⁵³ and
+  as a string beyond it.
+- **`ob:mongo` results are bounded.** `find_all`, `all`, `where(...):all()` and
+  `aggregate` return at most 1000 documents by default
+  (`mongo.connect(uri, { default_limit = … })`).
+- `ob:db` now rejects `mongodb://` URLs with a clear error instead of silently
+  opening a SQLite file named `mongodb:`.
+- `coll:find()` now takes an id only; use `find_one(filters)` for a single
+  document and `find_all(filters)` for a list.
+- `ob db --help` no longer claims the migrations are SQLite-only.
+- The rate limit now honours the documented `window` option (only `window_secs`
+  was read, so the value used by the scaffold and the guides was ignored);
+  `window_secs` remains as an alias, and `window` also accepts a duration
+  string such as `"1m"`.
+- `app:mount_dir(dir)` now exists, as the documentation described: it mounts a
+  directory of routes at their natural paths.
 
-- `orbita` library crate (`src/lib.rs`); `ob` is now a thin binary over it.
-- `fuzz/`: eight `cargo-fuzz` targets with seed corpora, and a CI smoke job.
+### Security
 
-### Security (lockfile)
+- **`require()` could read files outside the project** (`require("../../x")` or an absolute
+  path). Specs with `..` segments that cannot be resolved next to the caller, and absolute
+  paths, are now rejected. Only matters when the module name is built from untrusted input.
 
 - **`ob.lock` records the executable bits of a package (`modes_sha256`).** The content hash
   covered names and bytes but not permissions, so flipping `+x` on a cached script went
   unnoticed (L-06). The new field is optional: existing locks keep working and are upgraded
   by the next `ob sync`; from then on a changed bit is refused. Unix only.
-
-### Changed
-
-- Internal reorganisation, no behaviour change: `router`, `stdlib`, `db`, `mongo` and
-  `cache` are directory modules; `main.rs` dispatches to `src/commands/`; scaffold
-  templates live in `templates/`. See `ARCHITECTURE.md`. CI now enforces `cargo fmt`,
-  `clippy -D warnings` and a 1000-line file budget.
-
-### Security
 
 - **Dependency advisories cleared (`cargo audit`: 26 vulnerabilities → 0).** `lettre`
   0.11.26 (SMTP command and header injection, path traversal), `serde_json` 1.0.157
@@ -178,44 +219,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `router.csrf({ exempt = { … } })` path prefixes. The token comparison is now
   constant-time, as the documentation always claimed.
 
-### Fixed
-
-- **PostgreSQL connections no longer abort the process.** The `postgres` crate's
-  synchronous API calls `block_on` on a private runtime, which panicked with
-  *"Cannot start a runtime from within a runtime"* because Orbita's runtime is
-  already a tokio runtime. The PostgreSQL pool now runs on a dedicated driver
-  thread per connection, mirroring `ob:mongo`.
-- **The PostgreSQL pool is concurrent again.** Routing every statement through a
-  single driver thread serialised them: four parallel queries took 8.12s instead
-  of 2.09s. Each connection has its own thread, with a fixed slot during
-  transactions.
-- **A wedged database connection can no longer hang a request forever.** The
-  PostgreSQL driver waits with a 30s timeout and asks the server to cancel
-  long-running statements.
-- **Connections are validated eagerly.** `mongo.connect()` and `db.connect()` now
-  fail immediately on a wrong host, port, password or TLS mode, with the real
-  reason, instead of surfacing it on the first query.
-- **`ob:db` no longer misplaces bound parameters on PostgreSQL.** A `?` inside a
-  SQL comment or a dollar-quoted string was counted as a placeholder, shifting the
-  numbering and binding parameters to the wrong columns.
-- **Large BSON integers are no longer truncated.** An `Int64` above 2³¹−1 used to
-  read back as `i32::MAX`; it is now surfaced exactly, as a number up to 2⁵³ and
-  as a string beyond it.
-- **`ob:mongo` results are bounded.** `find_all`, `all`, `where(...):all()` and
-  `aggregate` return at most 1000 documents by default
-  (`mongo.connect(uri, { default_limit = … })`).
-- `ob:db` now rejects `mongodb://` URLs with a clear error instead of silently
-  opening a SQLite file named `mongodb:`.
-- `coll:find()` now takes an id only; use `find_one(filters)` for a single
-  document and `find_all(filters)` for a list.
-- `ob db --help` no longer claims the migrations are SQLite-only.
-- The rate limit now honours the documented `window` option (only `window_secs`
-  was read, so the value used by the scaffold and the guides was ignored);
-  `window_secs` remains as an alias, and `window` also accepts a duration
-  string such as `"1m"`.
-- `app:mount_dir(dir)` now exists, as the documentation described: it mounts a
-  directory of routes at their natural paths.
-
 ## [0.5.0]
 
 ### Added
@@ -236,5 +239,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/k-wrk/Orbita/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/k-wrk/Orbita/releases/tag/v0.5.0

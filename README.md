@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://k-wrk.github.io/Orbita/"><img src="https://img.shields.io/badge/docs-k--wrk.github.io%2FOrbita-1d4ed8?style=flat-square" alt="Documentation" /></a>
-    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/version-v0.5.0-f59e0b?style=flat-square" alt="Version v0.5.0" /></a>
+    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.6.0"><img src="https://img.shields.io/badge/version-v0.6.0-f59e0b?style=flat-square" alt="Version v0.6.0" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/ci.yml?label=ci&style=flat-square" alt="CI Workflow" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/docs.yml?label=docs&style=flat-square" alt="Docs Workflow" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache-2.0 License" /></a>
@@ -153,8 +153,8 @@ Orbita is heading to **v1.0.0**. The plan is public and tracked in
 
 | Milestone | Theme |
 | :--- | :--- |
-| **0.6.0** | Foundations — full guides bundled in the binary, CI gates, `ob doctor`, `ob routes` |
-| **0.7.0** | Developer kit — project scaffolding with `just`/`infra`, `ob g model`, schema-derived migrations |
+| **0.6.0** | Foundations — full guides bundled in the binary, CI gates, security hardening, fuzzing, CLI tests |
+| **0.7.0** | Developer kit — `ob doctor`, `ob routes`, project scaffolding with `just`/`infra`, `ob g model`, schema-derived migrations |
 | **0.8.0** | Operations — health endpoints, Problem+JSON, tests against real databases |
 | **0.9.0** | Stabilisation — task-oriented guides, polish, feature freeze |
 | **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |

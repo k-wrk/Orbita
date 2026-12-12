@@ -147,7 +147,7 @@ jobs:
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov --locked
       - name: Coverage floor (raise it as tests are added)
-        run: cargo llvm-cov --summary-only --fail-under-lines 48
+        run: cargo llvm-cov --summary-only --fail-under-lines 52
 
   fuzz-smoke:
     name: Fuzz smoke (60s per target)
