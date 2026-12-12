@@ -9,6 +9,7 @@ config.local.toml
 
 # Working documents and local-only material (kept on disk, not versioned)
 /ACTION_PLAN.md
+/QUEUE_DESIGN.md
 /REFACTOR_PLAN.md
 /ROADMAP.md
 /SECURITY.md
