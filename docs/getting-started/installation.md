@@ -22,6 +22,32 @@ ob --version
 
 ---
 
+## Windows
+
+The one-line installer does not run on Windows. Pick one of these:
+
+**Precompiled binary.** Download `ob-windows-x64.zip` from the
+[latest release](https://github.com/k-wrk/Orbita/releases/latest) and unzip it. Move `ob.exe` to a
+folder of your own, for example `%USERPROFILE%\.orbita\bin`, and add that folder to your `PATH`
+(Settings, System, About, Advanced system settings, Environment Variables). Open a new terminal and
+check it:
+
+```powershell
+ob --version
+```
+
+Compare the zip with the `.sha256` file published next to it if you want to verify the download:
+
+```powershell
+Get-FileHash ob-windows-x64.zip -Algorithm SHA256
+```
+
+**Cargo.** With the Rust toolchain installed, `cargo install` (next section) works on Windows too.
+
+**WSL.** Inside Windows Subsystem for Linux, use the macOS & Linux installer above.
+
+---
+
 ## Install via Cargo (Rust)
 
 If you have the Rust toolchain installed (`rustup`, **Rust 1.94.1 or newer**), you can install or update `ob` directly from Git:
