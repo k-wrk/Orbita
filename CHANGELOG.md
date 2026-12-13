@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `total`, `404` and `422` problem documents, `409` on a duplicate, hidden fields never returned.
 - **A clear line between generated and yours.** `*.generated.tyl` files are rewritten on every apply;
   `model.tyl`, `routes.tyl` and the test are written once and never touched again.
+- An optional text field of a resource is cleared by sending an empty string in the update body
+  (`ctx:validate` skips empty values, so the generated route handles it); `ob resource apply` writes a
+  generated file again whenever it differs from what `ob` generates now, not only when the resource
+  file changed.
 - `CollectedColumn::from_model_column`, so the generator asks the same questions as `ob db migrate --generate`.
 
 ### Fixed

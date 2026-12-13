@@ -287,6 +287,24 @@ pub fn render_routes(r: &Resource) -> String {
         ));
     }
     if r.has(Action::Update) {
+        // `ctx:validate` skips an empty value, so an empty string needs its own line: it is how a
+        // client clears an optional text field.
+        let clears: String = r
+            .fields
+            .iter()
+            .filter(|f| !f.required && matches!(f.kind, Kind::String | Kind::Datetime))
+            .map(|f| {
+                format!(
+                    "        if body.{n} == \"\" then\n            changes.{n} = \"\"\n        end\n",
+                    n = f.name
+                )
+            })
+            .collect();
+        let body_line = if clears.is_empty() {
+            ""
+        } else {
+            "        local body = ctx:json_body() or {}\n"
+        };
         let sets: String = r
             .fields
             .iter()
@@ -299,7 +317,7 @@ pub fn render_routes(r: &Resource) -> String {
             })
             .collect();
         blocks.push(format!(
-            "    app:put({path}, function(ctx)\n        if not find(ctx.params.id) then\n            return not_found(ctx, ctx.params.id)\n        end\n        local data, errs = ctx:validate({{\n{rules}        }})\n        if errs then\n            return invalid(ctx, errs)\n        end\n        local changes = {{}}\n{sets}        if next(changes) ~= nil then\n            {class}:update(ctx.params.id, changes)\n        end\n        return ctx:json({{ {key} = present(find(ctx.params.id)) }})\n    end)\n",
+            "    app:put({path}, function(ctx)\n        if not find(ctx.params.id) then\n            return not_found(ctx, ctx.params.id)\n        end\n        local data, errs = ctx:validate({{\n{rules}        }})\n        if errs then\n            return invalid(ctx, errs)\n        end\n        local changes = {{}}\n{body_line}{sets}{clears}        if next(changes) ~= nil then\n            {class}:update(ctx.params.id, changes)\n        end\n        return ctx:json({{ {key} = present(find(ctx.params.id)) }})\n    end)\n",
             path = lua_str(&format!("{base}/:id")),
             rules = rules_table(r, false),
         ));
@@ -506,5 +524,25 @@ mod tests {
     #[test]
     fn lua_strings_are_escaped() {
         assert_eq!(lua_str("a\"b\\c\n"), "\"a\\\"b\\\\c\\n\"");
+    }
+}
+
+#[cfg(test)]
+mod clear_tests {
+    use super::*;
+
+    #[test]
+    fn an_optional_text_field_can_be_cleared_with_an_empty_string() {
+        let r = Resource::parse(
+            "post",
+            "[[fields]]\nname = \"title\"\ntype = \"string\"\nrequired = true\n\n[[fields]]\nname = \"note\"\ntype = \"string\"\n",
+        )
+        .unwrap();
+        let routes = render_routes(&r);
+        assert!(routes.contains("if body.note == \"\" then"), "{routes}");
+        assert!(
+            !routes.contains("body.title"),
+            "a required field is never cleared:\n{routes}"
+        );
     }
 }

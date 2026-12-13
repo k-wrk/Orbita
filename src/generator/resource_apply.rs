@@ -311,8 +311,12 @@ pub fn apply(project: &Path, name: &str) -> Result<Applied> {
     let mut out = Applied::default();
     let dir = app_dir(project, &r.name);
     let generated = generated_files(project, &r);
-    let missing = generated.iter().any(|(p, _)| !p.exists());
-    if plan.is_empty() && !missing {
+    // A generated file that is missing or differs (the file was edited, or `ob` generates it
+    // differently now) is written again even when the resource itself did not change.
+    let stale = generated
+        .iter()
+        .any(|(p, text)| fs::read_to_string(p).ok().as_deref() != Some(text.as_str()));
+    if plan.is_empty() && !stale {
         out.plan = plan;
         return Ok(out);
     }

@@ -145,6 +145,29 @@ fn diff_shows_the_changes_and_apply_keeps_what_the_project_wrote() {
 }
 
 #[test]
+fn apply_writes_a_generated_file_again_when_it_differs_and_clears_text_with_an_empty_string() {
+    let p = Project::new("regen");
+    p.ok(&[
+        "g",
+        "resource",
+        "post",
+        "title:string:required",
+        "note:string",
+    ]);
+    // A hand edit of a generated file is undone, even though the resource did not change.
+    let routes = p.dir.join("src/apps/post/routes.generated.tyl");
+    let original = std::fs::read_to_string(&routes).unwrap();
+    std::fs::write(&routes, "-- tampered\n").unwrap();
+    let out = p.ok(&["resource", "apply", "post"]);
+    assert!(out.contains("routes.generated.tyl"), "{out}");
+    assert_eq!(std::fs::read_to_string(&routes).unwrap(), original);
+    // An optional text field is cleared by sending an empty string; a required one never is.
+    assert!(original.contains("if body.note == \"\" then"), "{original}");
+    assert!(!original.contains("body.title"), "{original}");
+    assert!(p.ok(&["resource", "apply", "post"]).contains("up to date"));
+}
+
+#[test]
 fn a_bad_resource_file_is_refused_with_the_reason() {
     let p = Project::new("bad");
     std::fs::create_dir_all(p.dir.join("resources")).unwrap();
