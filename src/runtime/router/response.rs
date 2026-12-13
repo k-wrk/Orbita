@@ -46,7 +46,9 @@ pub(super) fn build_orbita_client_js() -> String {
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || "";
   if (INITIAL_BOOT !== "0") {{
     let down = false;
-    setInterval(async () => {{
+    // A hidden tab (another tab in front, a minimised window) does not poll: it checks once when it
+    // comes back, so it still reloads if the server restarted meanwhile.
+    const check = async () => {{
       try {{
         const res = await fetch("/__orbita/live", {{ cache: "no-store" }});
         if (!res.ok) return;
@@ -57,7 +59,13 @@ pub(super) fn build_orbita_client_js() -> String {
       }} catch {{
         down = true;
       }}
+    }};
+    setInterval(() => {{
+      if (!document.hidden) check();
     }}, 400);
+    document.addEventListener("visibilitychange", () => {{
+      if (!document.hidden) check();
+    }});
   }}
 
   document.addEventListener("click", async (e) => {{

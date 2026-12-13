@@ -627,3 +627,14 @@ async fn csrf_and_signed_url_failures_are_problem_json_on_api_paths() {
     .await
     .unwrap();
 }
+
+#[test]
+fn the_live_reload_poll_sleeps_while_the_tab_is_hidden() {
+    let js = build_orbita_client_js();
+    assert!(js.contains("if (!document.hidden) check();"), "{js}");
+    assert!(
+        js.contains("visibilitychange"),
+        "a tab that comes back checks at once"
+    );
+    assert_eq!(js.matches("setInterval").count(), 1);
+}

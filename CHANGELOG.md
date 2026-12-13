@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The access log no longer prints the live reload poll.** `ob run --watch` pages ask `/__orbita/live`
   every 400ms, and the filter that hides internal paths only knew `/_orbita/` (the probes), so the console
   filled with `GET /__orbita/live 200`. Both prefixes are left out now.
+- **Live reload does not poll a hidden tab.** The dev client asked the server every 400ms from every open
+  tab; a tab that is not in front now stays quiet and checks once when it comes back.
 - **A thrown table is readable.** `error({ code = "E_PAY", message = "card expired" })` printed
   `table: 0x...`; it now prints `card expired (code="E_PAY")`. The table that `pcall` returns is still the
   same table (it only gains a `__tostring`, and only when it had no metatable).
