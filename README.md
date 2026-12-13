@@ -170,6 +170,7 @@ ob worker --queue default --concurrency 8   # retries, timeouts and graceful SIG
 | `ob fmt` / `ob lint` / `ob lsp` | Formatter, linter, and Language Server |
 | `ob config show [--json]` | Prints the resolved configuration with secrets masked |
 | `ob worker [file] [--queue q1,q2] [--concurrency N]` / `ob queue stats\|failed\|retry\|flush\|pause\|check-driver` | Run the job worker; inspect and operate the queue |
+| `ob tasks [--json]` | Lists the `[scripts]` of `ob.toml`, the ones `ob run <name>` runs |
 | `ob doctor [--json] [--strict]` | Checks config, production secrets, database, migrations and lockfile drift |
 | `ob routes [file] [--json]` | Prints the routing table without serving |
 

@@ -86,6 +86,16 @@ ob run dev      # runs `ob run --watch src/main.tyl`
 ob run compile  # builds single-file executable in dist/
 ```
 
+`ob tasks` lists them, with the command each one runs (`ob tasks --json` for tools):
+
+```bash
+$ ob tasks
+Scripts in ob.toml (run one with `ob run <name>`):
+
+  dev   ob run src/main.tyl --watch
+  test  ob test
+```
+
 ### `[embed]` — Bundled Assets
 Glob patterns listed in `[embed].include` are packed directly into the binary when you run `ob build --compile`, making your compiled executable 100% self-contained.
 

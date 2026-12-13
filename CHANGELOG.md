@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`ctx:validate` skips empty values, so the generated route handles it); `ob resource apply` writes a
   generated file again whenever it differs from what `ob` generates now, not only when the resource
   file changed.
+- **`ob tasks`** lists the `[scripts]` of `ob.toml` with the command each one runs (`--json` for tools).
 - `CollectedColumn::from_model_column`, so the generator asks the same questions as `ob db migrate --generate`.
 
 ### Fixed

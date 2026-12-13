@@ -169,6 +169,13 @@ pub enum Commands {
     /// Sync dependencies according to ob.toml and ob.lock
     Sync,
 
+    /// List the scripts of [scripts] in ob.toml, the ones `ob run <name>` runs
+    Tasks {
+        /// Machine-readable JSON output
+        #[arg(long)]
+        json: bool,
+    },
+
     /// Check that the project environment is sane (config, secrets, database, migrations, lockfile)
     Doctor {
         /// Machine-readable JSON output

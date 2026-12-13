@@ -289,3 +289,18 @@ fn a_mongo_resource_passes_its_generated_tests() {
     let (ok, text) = p.run(&["test", "src/apps/note"], &[("MONGODB_URL", &url)]);
     assert!(ok && text.contains("0 failed"), "{text}");
 }
+
+#[test]
+fn ob_tasks_lists_the_scripts_of_the_manifest() {
+    let p = Project::new("tasks");
+    let text = p.ok(&["tasks"]);
+    assert!(text.contains("ob run <name>"), "{text}");
+    assert!(
+        text.contains("dev") && text.contains("ob run --watch src/main.tyl"),
+        "{text}"
+    );
+    assert!(text.contains("test") && text.contains("ob test"), "{text}");
+    let json = p.ok(&["tasks", "--json"]);
+    let scripts: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+    assert_eq!(scripts["test"], "ob test");
+}

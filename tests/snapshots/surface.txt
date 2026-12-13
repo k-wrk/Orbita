@@ -403,6 +403,8 @@ ob run --watch
 ob search
 ob sync
 ob tailwind
+ob tasks
+ob tasks --json
 ob test
 ob test --allow-all
 ob test --allow-env

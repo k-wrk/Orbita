@@ -8,7 +8,7 @@ use clap::Parser;
 
 use orbita::cli::{CacheCommands, Cli, Commands};
 use orbita::commands::{
-    build, cache, config, db, deps, doctor, exec, generate, init, queue, resource, routes,
+    build, cache, config, db, deps, doctor, exec, generate, init, queue, resource, routes, tasks,
 };
 use orbita::runtime::OrbRuntime;
 use orbita::{bundler, docs_cli, error_fmt, fmt_lint, lsp, repl, tailwind};
@@ -85,6 +85,7 @@ async fn run() -> Result<ExitCode> {
             return exec::run_target(&cwd, target, watch, perms, args).await;
         }
         Commands::Config { command } => config::config(&cwd, command)?,
+        Commands::Tasks { json } => tasks::tasks(&cwd, json)?,
         Commands::Doctor { json, strict } => return doctor::doctor(&cwd, json, strict).await,
         Commands::Routes { file, json, perms } => routes::routes(&cwd, file, json, perms).await?,
         Commands::Worker {
