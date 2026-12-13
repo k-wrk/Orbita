@@ -93,7 +93,7 @@ impl SslMode {
 /// `verify_chain` selects between the default verifier (chain + hostname must
 /// be valid) and the "encrypt only" verifier used by `sslmode=require`.
 fn client_config(verify_chain: bool) -> Result<Arc<ClientConfig>, String> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let builder = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .map_err(|e| format!("ob:db postgres TLS: {e}"))?;
