@@ -54,15 +54,36 @@ pub(super) fn handle_ws_upgrade(
 ) -> Response<Full<Bytes>> {
     let path = req.uri().path().to_string();
     let query_str = req.uri().query().unwrap_or("").to_string();
+    // The headers of the upgrade request (names in lower case), so that an authorizer can read the
+    // session cookie and check `origin`.
+    let headers: Vec<(String, String)> = req
+        .headers()
+        .iter()
+        .filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())))
+        .collect();
     match hyper_tungstenite::upgrade(req, None) {
         Ok((resp, websocket)) => {
             tokio::spawn(async move {
                 if let Ok(ws_stream) = websocket.await
-                    && let Ok(req_tbl) = lua.create_table_with_capacity(0, 3)
+                    && let Ok(req_tbl) = lua.create_table_with_capacity(0, 5)
                 {
                     let _ = req_tbl.raw_set("path", path);
                     let _ = req_tbl.raw_set("query_string", query_str);
                     let _ = req_tbl.raw_set("remote_addr", remote_ip);
+                    if let (Ok(h), Ok(c)) = (lua.create_table(), lua.create_table()) {
+                        for (name, value) in &headers {
+                            if name == "cookie" {
+                                for pair in value.split(';') {
+                                    if let Some((k, v)) = pair.trim().split_once('=') {
+                                        let _ = c.raw_set(k.to_string(), v.to_string());
+                                    }
+                                }
+                            }
+                            let _ = h.raw_set(name.clone(), value.clone());
+                        }
+                        let _ = req_tbl.raw_set("headers", h);
+                        let _ = req_tbl.raw_set("cookies", c);
+                    }
                     let socket = WsSocket {
                         stream: Arc::new(tokio::sync::Mutex::new(ws_stream)),
                     };

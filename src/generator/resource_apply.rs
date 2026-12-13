@@ -400,8 +400,13 @@ pub fn apply(project: &Path, name: &str) -> Result<Applied> {
         .iter()
         .any(|(p, text)| fs::read_to_string(p).ok().as_deref() != Some(text.as_str()));
     // A starter file that is gone (deleted to get a fresh one) is written again too.
-    let missing = ["model.tyl", "routes.tyl", &format!("{}_test.tyl", r.name)]
-        .iter()
+    let missing = ["model.tyl", "routes.tyl"]
+        .into_iter()
+        .chain(
+            (!r.actions.is_empty())
+                .then_some(format!("{}_test.tyl", r.name))
+                .as_deref(),
+        )
         .any(|f| !dir.join(f).exists());
     if plan.is_empty() && !stale && !missing {
         out.plan = plan;
@@ -425,11 +430,14 @@ pub fn apply(project: &Path, name: &str) -> Result<Applied> {
         &render_user_routes(&r),
         &mut created,
     )?;
-    write_if_missing(
-        &dir.join(format!("{}_test.tyl", r.name)),
-        &render_test(&r),
-        &mut created,
-    )?;
+    // No endpoints, no test: the routes of such a resource are the owner's to test.
+    if !r.actions.is_empty() {
+        write_if_missing(
+            &dir.join(format!("{}_test.tyl", r.name)),
+            &render_test(&r),
+            &mut created,
+        )?;
+    }
     out.written.extend(created);
     for f in ["model.tyl", "routes.tyl"] {
         let p = dir.join(f);

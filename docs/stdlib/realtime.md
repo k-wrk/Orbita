@@ -21,6 +21,11 @@ Pass a `ws` handler function to `http.serve(opts, handler)`. Whenever a client s
 - `req.path` — upgrade path (e.g. `"/ws/chat"`)
 - `req.query_string` — raw query string (e.g. `"room=general&token=abc"`)
 - `req.remote_addr` — client IP address
+- `req.headers` — the headers of the upgrade request, names in lower case (`req.headers.origin`)
+- `req.cookies` — its cookies, so a `private:` authorizer can read the same session cookie as the pages
+
+A browser sends the cookies of the site on a WebSocket opened from any other site too: when you
+authorize by cookie, compare `req.headers.origin` with `req.headers.host`.
 
 ### Example: Authenticated WebSocket Server + HTTP API
 
