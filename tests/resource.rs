@@ -63,7 +63,11 @@ fn a_new_resource_gets_a_model_routes_a_migration_and_passing_tests() {
         "title:string:required:unique",
         "views:integer",
     ]);
-    assert!(out.contains("migrations/"), "{out}");
+    // The path is printed with the separator of the platform.
+    assert!(
+        out.contains("migrations/") || out.contains("migrations\\"),
+        "{out}"
+    );
     for f in [
         "resources/post.toml",
         "resources/.applied/post.toml",
