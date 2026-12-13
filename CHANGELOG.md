@@ -40,31 +40,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Colors for the command line.** Errors, `ob test`, `ob doctor`, `ob tasks`, `ob queue`, `ob db` and
   `ob resource` use one color helper (`orbita::style`) that paints only on a terminal and honours
   `NO_COLOR`, `CLICOLOR_FORCE`, `FORCE_COLOR`, `CLICOLOR=0` and `TERM=dumb`. Until now the error report
-  painted even when piped and ignored `NO_COLOR`. The unnamed frame of a file's top level, which showed as
-  `function ' in '`, reads `in main chunk`.
-- **Request ids are ULIDs and the access log has colors.** Generated ids were 32 hex characters; they are
-  now ULIDs (26 characters, a millisecond timestamp first, so they sort in the order requests arrived,
-  still unique across processes and cheap to make). A client's own `X-Request-Id` is kept as before. The
-  console line is `[info] [ULID] GET    /items 200 3.4ms` with the id dimmed, the method in cyan, the status
-  by class (2xx green, 3xx cyan, 4xx yellow, 5xx red) and a request over 500ms in yellow. Piped or with
-  `NO_COLOR` it is the same line without escape codes; the JSON line is unchanged. **Breaking only for
-  text that parsed the old `request_id=...` field of the console line.**
-- **The access log no longer prints the live reload poll.** `ob run --watch` pages ask `/__orbita/live`
-  every 400ms, and the filter that hides internal paths only knew `/_orbita/` (the probes), so the console
-  filled with `GET /__orbita/live 200`. Both prefixes are left out now.
-- **Live reload does not poll a hidden tab.** The dev client asked the server every 400ms from every open
-  tab; a tab that is not in front now stays quiet and checks once when it comes back.
-- **A thrown table is readable.** `error({ code = "E_PAY", message = "card expired" })` printed
-  `table: 0x...`; it now prints `card expired (code="E_PAY")`. The table that `pcall` returns is still the
-  same table (it only gains a `__tostring`, and only when it had no metatable).
-- **Syntax errors point at the broken file.** A syntax error in a module loaded with `require` showed the
-  file that required it; it now shows the module and the broken line. An error at the end of a file shows
-  the last line instead of no code.
+  painted even when piped and ignored `NO_COLOR`.
 - **`ob tasks`** lists the `[scripts]` of `ob.toml` with the command each one runs (`--json` for tools).
 - `CollectedColumn::from_model_column`, so the generator asks the same questions as `ob db migrate --generate`.
 
+### Changed (BREAKING for scripts that read the console access line)
+
+- **Request ids are ULIDs and the access log has colors.** Generated ids were 32 hex characters; they are
+  now ULIDs (26 characters, a millisecond timestamp first, so they sort in the order requests arrived,
+  still unique across processes and cheap to make). A client's own `X-Request-Id` is kept as before. The
+  console line is `[info] [ULID] GET    /items 200 3.4ms` instead of `[info] GET /items 200 3.4ms
+  request_id=...`, with the id dimmed, the method in cyan, the status by class (2xx green, 3xx cyan, 4xx
+  yellow, 5xx red) and a request over 500ms in yellow. Piped or with `NO_COLOR` it is the same line
+  without escape codes. **Anything that parsed the old `request_id=` of the console line must read the
+  bracket instead**; the JSON line, the `X-Request-Id` header and the problem documents are unchanged.
+
 ### Fixed
 
+- The access log no longer prints the live reload poll: `ob run --watch` pages ask `/__orbita/live`
+  every 400ms and the filter only knew `/_orbita/` (the probes), so the console filled with
+  `GET /__orbita/live 200`. Both prefixes are left out.
+- The live reload client does not poll while its tab is hidden; it checks once when the tab comes back.
+- A thrown table is readable: `error({ code = "E_PAY", message = "card expired" })` printed
+  `table: 0x...` and now prints `card expired (code="E_PAY")`. The table `pcall` returns is still the same
+  table (it only gains a `__tostring`, and only when it had no metatable).
+- A syntax error in a module loaded with `require` named the file that required it; it names the module
+  and shows the broken line. An error at the end of a file shows the last line. The unnamed frame of a
+  file's top level, which showed as `function ' in '`, reads `in main chunk`.
+- PostgreSQL TLS uses the `aws-lc-rs` provider: `rustls::crypto::ring::default_provider` is deprecated
+  since rustls 0.23.48 and warned on every `cargo install`.
+- `Cargo.lock` no longer pins `serde` 1.0.229 and `pin-project-lite` 0.2.18, which were yanked
+  (`cargo install --locked` warned about them).
 - The queue's lock and counter upsert on PostgreSQL (`SET n = n + 1` was ambiguous when the row existed),
   which broke `rate_limit` and batch counters there.
 - The SQS driver lists, retries and flushes the failed jobs of every queue in use, not only `default`

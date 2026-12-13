@@ -36,7 +36,16 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ## 0.9.7
 
-### 🟢 Nothing to change
+### 🟡 The console access line and request ids changed
+
+The line the server prints for each request is now `[info] [01J9Z3K8M2Q4R6T8V0W2X4Y6Z8] GET    /items 200 3.4ms`
+(the old one ended in `request_id=...`), and the ids Orbita generates are ULIDs of 26 characters instead of
+32 hex characters. If a script, a log shipper rule or an alert parses the text line, read the id from the
+brackets. Nothing changes if you use JSON logs (production, or `LOG_FORMAT=json`): the fields are the
+same, and so are the `X-Request-Id` header and the `request_id` of problem documents. An id your proxy
+sends in `X-Request-Id` is kept as it is.
+
+### 🟢 Everything else
 
 Resources are new: `resources/<name>.toml`, `ob g resource` and `ob resource diff|apply` do nothing to a
 project that does not use them. Your hand-written models, routes and migrations are not touched. To move
