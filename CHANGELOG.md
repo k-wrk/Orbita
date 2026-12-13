@@ -42,6 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `NO_COLOR`, `CLICOLOR_FORCE`, `FORCE_COLOR`, `CLICOLOR=0` and `TERM=dumb`. Until now the error report
   painted even when piped and ignored `NO_COLOR`. The unnamed frame of a file's top level, which showed as
   `function ' in '`, reads `in main chunk`.
+- **Request ids are ULIDs and the access log has colors.** Generated ids were 32 hex characters; they are
+  now ULIDs (26 characters, a millisecond timestamp first, so they sort in the order requests arrived,
+  still unique across processes and cheap to make). A client's own `X-Request-Id` is kept as before. The
+  console line is `[info] [ULID] GET    /items 200 3.4ms` with the id dimmed, the method in cyan, the status
+  by class (2xx green, 3xx cyan, 4xx yellow, 5xx red) and a request over 500ms in yellow. Piped or with
+  `NO_COLOR` it is the same line without escape codes; the JSON line is unchanged. **Breaking only for
+  text that parsed the old `request_id=...` field of the console line.**
 - **The access log no longer prints the live reload poll.** `ob run --watch` pages ask `/__orbita/live`
   every 400ms, and the filter that hides internal paths only knew `/_orbita/` (the probes), so the console
   filled with `GET /__orbita/live 200`. Both prefixes are left out now.

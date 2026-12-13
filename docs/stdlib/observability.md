@@ -54,9 +54,10 @@ end
 
 ## Access log
 
-`http.serve` writes one line per finished request: method, path (no query string), status, duration
-and `request_id`. JSON in production and with `LOG_FORMAT=json`, text otherwise. Probes under
-`/_orbita/` are skipped; `ORBITA_ACCESS_LOG=off` disables it. See
+`http.serve` writes one line per finished request: request id (a ULID), method, path (no query string), status
+and duration, for example `[info] [01J9Z3K8M2Q4R6T8V0W2X4Y6Z8] GET    /items 200 3.4ms`, colored on a terminal.
+JSON in production and with `LOG_FORMAT=json`, text otherwise. Probes under `/_orbita/` and the dev
+live-reload client under `/__orbita/` are skipped; `ORBITA_ACCESS_LOG=off` disables it. See
 [the operating contract](../guides/operating-contract.md#finding-a-request-in-the-logs).
 
 ## Prometheus `/metrics` (`router.metrics()`)

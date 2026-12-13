@@ -1,3 +1,4 @@
+use crate::style::Style;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -132,10 +133,25 @@ pub fn init_access_log(project_dir: &std::path::Path) {
     });
 }
 
+/// The color of a status code: 2xx green, 3xx cyan, 4xx yellow, 5xx red.
+fn paint_status(st: &Style, status: u16) -> String {
+    let text = status.to_string();
+    match status {
+        500.. => st.bold_red(text),
+        400..=499 => st.bold_yellow(text),
+        300..=399 => st.cyan(text),
+        _ => st.green(text),
+    }
+}
+
 /// The line for one finished request. Health, readiness and metrics probes are left out: they run
-/// every few seconds and would bury the real traffic.
+/// every few seconds and would bury the real traffic. In the terminal it reads
+/// `[info] [01J9Z3...] GET    /items 200 3.4ms` with the level, id, method, status and time colored;
+/// `st` is `Style::plain()` for a pipe, a file or a test.
+#[allow(clippy::too_many_arguments)]
 fn access_line(
     json: bool,
+    st: &Style,
     ts_ms: u128,
     method: &str,
     path: &str,
@@ -158,7 +174,23 @@ fn access_line(
         })
         .to_string()
     } else {
-        format!("[info] {method} {path} {status} {duration_ms:.1}ms request_id={request_id}")
+        // A ULID is 26 characters (28 with the brackets); the column keeps the lines lined up when the id is
+        // missing ("-") or a client sent a shorter one.
+        let id = format!("{:<28}", format!("[{request_id}]"));
+        // A slow request stands out.
+        let time = format!("{duration_ms:.1}ms");
+        let time = if duration_ms >= 500.0 {
+            st.yellow(time)
+        } else {
+            st.dim(time)
+        };
+        format!(
+            "{} {} {} {path} {} {time}",
+            st.bold_green("[info]"),
+            st.dim(id),
+            st.bold_cyan(format!("{method:<6}")),
+            paint_status(st, status),
+        )
     }
 }
 
@@ -188,6 +220,7 @@ pub fn access_log(
         "{}",
         access_line(
             cfg.json,
+            &Style::stdout(),
             unix_ms(),
             method,
             &path,
@@ -365,10 +398,34 @@ mod tests {
     }
 
     #[test]
+    fn the_terminal_line_is_colored_by_status_and_the_pipe_one_is_not() {
+        let c = Style::colored();
+        let line = |status| access_line(false, &c, 0, "GET", "/x", status, 1.0, "id");
+        assert!(line(200).contains("\x1b[32m200\x1b[0m"), "2xx green");
+        assert!(line(302).contains("\x1b[36m302\x1b[0m"), "3xx cyan");
+        assert!(line(404).contains("\x1b[1;33m404\x1b[0m"), "4xx yellow");
+        assert!(line(500).contains("\x1b[1;31m500\x1b[0m"), "5xx red");
+        assert!(
+            access_line(false, &c, 0, "GET", "/x", 200, 900.0, "id").contains("\x1b[33m900.0ms")
+        );
+        assert!(
+            !access_line(false, &Style::plain(), 0, "GET", "/x", 500, 1.0, "id").contains('\x1b')
+        );
+    }
+
+    #[test]
     fn access_lines_carry_the_request_id_in_both_formats() {
-        let text = access_line(false, 0, "GET", "/items", 200, 3.456, "abc");
-        assert_eq!(text, "[info] GET /items 200 3.5ms request_id=abc");
-        let json = access_line(true, 1_000, "POST", "/x", 422, 12.0, "r-1");
+        let plain = Style::plain();
+        let id = "01J9Z3K8M2Q4R6T8V0W2X4Y6Z8";
+        let text = access_line(false, &plain, 0, "GET", "/items", 200, 3.456, id);
+        assert_eq!(text, format!("[info] [{id}] GET    /items 200 3.5ms"));
+        let none = access_line(false, &plain, 0, "GET", "/a", 200, 1.0, "-");
+        assert_eq!(
+            none.len(),
+            text.len() - "/items".len() + "/a".len(),
+            "{none}"
+        );
+        let json = access_line(true, &plain, 1_000, "POST", "/x", 422, 12.0, "r-1");
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["msg"], "request");
         assert_eq!(v["fields"]["status"], 422);

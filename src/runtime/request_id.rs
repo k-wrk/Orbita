@@ -24,19 +24,42 @@ fn is_acceptable(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"-_.:/+=~".contains(&b))
 }
 
-/// A new id: 16 random hex characters for this process followed by a counter, 32 in all. It is
-/// unique across processes (the random half) and cheap (no system call per request).
+/// Crockford's base32, the alphabet of a ULID (no `I`, `L`, `O` or `U`).
+const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// The 26 characters of a ULID: 128 bits, 5 at a time from the top, the first one only 3.
+fn encode_ulid(mut value: u128) -> String {
+    let mut out = [b'0'; 26];
+    for slot in out.iter_mut().rev() {
+        *slot = CROCKFORD[(value & 31) as usize];
+        value >>= 5;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A new id: a ULID. 48 bits of milliseconds since the epoch, so ids sort by time and a log reads in
+/// order, then 80 bits that start random for this process and count up for each request. It is unique
+/// across processes (the random start), always greater than the one before it in the same process, and
+/// cheap (no system call per request).
 pub fn generate() -> String {
-    static PROCESS: OnceLock<u64> = OnceLock::new();
+    const RANDOM_BITS: u32 = 80;
+    static START: OnceLock<u128> = OnceLock::new();
     static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let process = *PROCESS.get_or_init(|| {
-        let bytes = crate::runtime::stdlib::generate_random_bytes(8);
-        bytes.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b))
+    // 79 bits, so the count never wraps the 80 that are left.
+    let start = *START.get_or_init(|| {
+        let bytes = crate::runtime::stdlib::generate_random_bytes(10);
+        let value = bytes
+            .iter()
+            .fold(0u128, |acc, b| (acc << 8) | u128::from(*b));
+        value & ((1u128 << (RANDOM_BITS - 1)) - 1)
     });
-    format!(
-        "{process:016x}{:016x}",
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    )
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
+        & ((1u128 << 48) - 1);
+    let count = u128::from(COUNTER.fetch_add(1, Ordering::Relaxed));
+    encode_ulid((millis << RANDOM_BITS) | (start + count))
 }
 
 /// The id to use for a request: the client's when acceptable, otherwise a new one.
@@ -75,19 +98,31 @@ mod tests {
         for bad in ["", "   ", "has space", "new\nline", "quo\"te", "<script>"] {
             let id = resolve(Some(bad));
             assert_ne!(id, bad.trim());
-            assert_eq!(id.len(), 32, "{bad:?} -> {id}");
+            assert_eq!(id.len(), 26, "{bad:?} -> {id}");
         }
-        assert_eq!(resolve(Some(&"a".repeat(129))).len(), 32);
+        assert_eq!(resolve(Some(&"a".repeat(129))).len(), 26);
         assert_eq!(resolve(Some(&"a".repeat(128))).len(), 128);
-        assert_eq!(resolve(None).len(), 32);
+        assert_eq!(resolve(None).len(), 26);
     }
 
     #[test]
-    fn generated_ids_are_unique() {
-        let a = generate();
-        let b = generate();
-        assert_ne!(a, b);
-        assert_eq!(a[..16], b[..16], "same process, same prefix");
+    fn generated_ids_are_ulids_that_sort_in_the_order_they_were_made() {
+        let ids: Vec<String> = (0..1000).map(|_| generate()).collect();
+        for id in &ids {
+            assert_eq!(id.len(), 26);
+            assert!(id.bytes().all(|b| CROCKFORD.contains(&b)), "{id}");
+            assert!(id.as_bytes()[0] <= b'7', "a ULID fits 128 bits: {id}");
+        }
+        assert!(ids.windows(2).all(|w| w[0] < w[1]), "strictly increasing");
+    }
+
+    #[test]
+    fn the_ulid_alphabet_and_layout_match_the_spec() {
+        assert_eq!(encode_ulid(0), "00000000000000000000000000");
+        assert_eq!(encode_ulid(u128::MAX), "7ZZZZZZZZZZZZZZZZZZZZZZZZZ");
+        assert_eq!(encode_ulid(31), "0000000000000000000000000Z");
+        // The time is the first 10 characters: a later millisecond sorts after an earlier one.
+        assert!(encode_ulid(2u128 << 80) > encode_ulid(1u128 << 80));
     }
 
     #[test]

@@ -50,7 +50,8 @@ Put the long-running work in a [job](../stdlib/jobs.md) instead of a request.
 
 ## Finding a request in the logs
 
-Every request has an id. A client or proxy can send `X-Request-Id`; otherwise Orbita makes one. It
+Every request has an id. A client or proxy can send `X-Request-Id`; otherwise Orbita makes one, a [ULID](https://github.com/ulid/spec) (26 characters, sorted by time, so
+ids in a log come in the order the requests arrived). It
 comes back in the `X-Request-Id` response header and as `request_id` in every
 [problem document](error-responses.md), and every `ob:log` line written while the request runs carries
 it in `context.request_id`. A W3C `traceparent` header is logged as `context.trace_id`.
@@ -58,18 +59,20 @@ it in `context.request_id`. A W3C `traceparent` header is logged as `context.tra
 When a user reports a problem, ask for the `request_id` from the error:
 
 ```bash
-grep '"request_id":"3f2c9a..."' app.log
+grep '"request_id":"01J9Z3K8M2Q4R6T8V0W2X4Y6Z8"' app.log
 ```
 
 The server also writes **one access line per request**, so a request that logs nothing itself can
 still be found by its id. In production (or with `LOG_FORMAT=json`) it is JSON:
 
 ```json
-{"ts":1765554987000,"level":"info","msg":"request","fields":{"method":"GET","path":"/items","status":200,"duration_ms":3.42,"request_id":"3f2c9a..."}}
+{"ts":1765554987000,"level":"info","msg":"request","fields":{"method":"GET","path":"/items","status":200,"duration_ms":3.42,"request_id":"01J9Z3K8M2Q4R6T8V0W2X4Y6Z8"}}
 ```
 
-and otherwise `[info] GET /items 200 3.4ms request_id=3f2c9a...`. The health, readiness and metrics
-probes under `/_orbita/` are left out, and `ORBITA_ACCESS_LOG=off` turns the log off (for example when
+and otherwise `[info] [01J9Z3K8M2Q4R6T8V0W2X4Y6Z8] GET    /items 200 3.4ms`, colored on a terminal (status:
+green, cyan, yellow, red; a request over 500ms in yellow) and plain when piped, see
+[colors](../tooling/doctor-and-routes.md#colors). The health, readiness and metrics probes under
+`/_orbita/` and the dev live-reload client under `/__orbita/` are left out, and `ORBITA_ACCESS_LOG=off` turns the log off (for example when
 the proxy already writes one). Query strings are never logged, because they often carry tokens.
 
 To keep one id from the proxy to the app, have the proxy set `X-Request-Id` (Nginx:

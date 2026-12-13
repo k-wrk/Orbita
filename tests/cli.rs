@@ -925,10 +925,10 @@ print("A header=" .. tostring(header(a, "x-request-id")) .. " body=" .. json.dec
 -- 2. no id: one is generated, and it differs per request
 local b = call("/who")
 local c = call("/who")
-print("B generated=" .. tostring(#header(b, "x-request-id") == 32) .. " unique=" .. tostring(header(b, "x-request-id") ~= header(c, "x-request-id")))
+print("B generated=" .. tostring(#header(b, "x-request-id") == 26) .. " unique=" .. tostring(header(b, "x-request-id") ~= header(c, "x-request-id")))
 -- 3. an unacceptable id is replaced
 local d = call("/who", { ["x-request-id"] = "bad id <script>" })
-print("D replaced=" .. tostring(header(d, "x-request-id") ~= "bad id <script>" and #header(d, "x-request-id") == 32))
+print("D replaced=" .. tostring(header(d, "x-request-id") ~= "bad id <script>" and #header(d, "x-request-id") == 26))
 -- 4. problem documents carry it, framework 404s too
 local e = call("/fail", { ["x-request-id"] = "id-problem" })
 print("E " .. json.decode(e.body).request_id .. " " .. tostring(header(e, "x-request-id")))
