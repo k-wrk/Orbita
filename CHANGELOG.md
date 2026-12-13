@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `NO_COLOR`, `CLICOLOR_FORCE`, `FORCE_COLOR`, `CLICOLOR=0` and `TERM=dumb`. Until now the error report
   painted even when piped and ignored `NO_COLOR`. The unnamed frame of a file's top level, which showed as
   `function ' in '`, reads `in main chunk`.
+- **The access log no longer prints the live reload poll.** `ob run --watch` pages ask `/__orbita/live`
+  every 400ms, and the filter that hides internal paths only knew `/_orbita/` (the probes), so the console
+  filled with `GET /__orbita/live 200`. Both prefixes are left out now.
 - **A thrown table is readable.** `error({ code = "E_PAY", message = "card expired" })` printed
   `table: 0x...`; it now prints `card expired (code="E_PAY")`. The table that `pcall` returns is still the
   same table (it only gains a `__tostring`, and only when it had no metatable).

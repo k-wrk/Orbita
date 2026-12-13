@@ -162,6 +162,12 @@ fn access_line(
     }
 }
 
+/// Paths Orbita serves for itself: the health and readiness probes (`/_orbita/`) and the dev client,
+/// whose live reload polls `/__orbita/live` every 400ms. None of them is traffic worth a log line.
+fn is_internal_path(path: &str) -> bool {
+    path.starts_with("/_orbita/") || path.starts_with("/__orbita/")
+}
+
 pub fn access_log(
     method: &str,
     path: &str,
@@ -170,7 +176,7 @@ pub fn access_log(
     request_id: Option<&str>,
 ) {
     let Some(cfg) = ACCESS_LOG.get() else { return };
-    if !cfg.enabled || path.starts_with("/_orbita/") {
+    if !cfg.enabled || is_internal_path(path) {
         return;
     }
     // A path comes from the client: keep control characters out of a line-oriented log.
@@ -348,6 +354,15 @@ pub fn build_log_module(lua: &Lua, project_dir: std::path::PathBuf) -> LuaResult
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_live_reload_poll_and_the_probes_are_not_logged() {
+        assert!(is_internal_path("/__orbita/live"));
+        assert!(is_internal_path("/__orbita/client.js"));
+        assert!(is_internal_path("/_orbita/health"));
+        assert!(!is_internal_path("/api/v1/boards"));
+        assert!(!is_internal_path("/orbita/live"));
+    }
 
     #[test]
     fn access_lines_carry_the_request_id_in_both_formats() {
