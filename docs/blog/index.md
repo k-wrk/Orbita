@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.8: One version per project](v0.9.8.md)** *(2026-12-13)*
+  `[project] orbita` pins the version, `ob` runs the project on it, `ob install` fetches it with a checksum; plus the fixes found building a whole app.
 - **[Orbita v0.9.7: Resources](v0.9.7.md)** *(2026-12-12)*
   One file per resource: model, CRUD routes, validation, migration and test for SQL or MongoDB, and a diff that follows your edits.
 - **[Orbita v0.9.6: Queues](v0.9.6.md)** *(2026-12-12)*

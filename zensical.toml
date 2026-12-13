@@ -78,6 +78,7 @@ nav = [
             { "Authentication" = "guides/authentication.md" },
             { "Testing" = "guides/testing.md" },
             { "Deploying" = "guides/deploying.md" },
+            { "One Orbita Version per Project" = "guides/versions.md" },
         ]},
         { "Core Concepts" = [
             { "Overview & Project Structure" = "fullstack/index.md" },
@@ -127,6 +128,7 @@ nav = [
     ]},
     { "Blog" = [
         { "All Posts" = "blog/index.md" },
+        { "Orbita v0.9.8 — One version per project" = "blog/v0.9.8.md" },
         { "Orbita v0.9.7 — Resources" = "blog/v0.9.7.md" },
         { "Orbita v0.9.6 — Queues" = "blog/v0.9.6.md" },
         { "Orbita v0.9.5 — Trust" = "blog/v0.9.5.md" },

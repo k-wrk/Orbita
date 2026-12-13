@@ -364,6 +364,8 @@ ob init --agent-init
 ob init --api
 ob init --cli
 ob init --web
+ob install
+ob install --yes
 ob lint
 ob lsp
 ob queue
@@ -401,6 +403,8 @@ ob run --allow-run
 ob run --allow-write
 ob run --watch
 ob search
+ob self
+ob self list
 ob sync
 ob tailwind
 ob tasks

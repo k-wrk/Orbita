@@ -34,6 +34,35 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 0.9.8
+
+### 🟡 `[cache]` in `config.toml` is applied
+
+`[cache]` (and `CACHE_DRIVER`, `REDIS_URL`) used to be read and ignored, so the cache stayed in memory
+unless your code called `cache.use(...)`. It is applied now. If your `config.toml` says `driver = "sqlite"`
+or `"redis"`, the cache and everything stored in it (sessions of `ob g auth`, rate limits) really moves
+there, and a wrong value is an error. If you did not mean it, set `driver = "memory"` or delete the
+section. Sessions in a persistent cache survive a restart, so people stay signed in.
+
+### 🟢 Pin the Orbita version
+
+Add the version your project runs on to `ob.toml`:
+
+```toml
+[project]
+orbita = "^0.9.8"
+```
+
+From then on `ob` hands each command to an installed version that satisfies the pin, or tells you to
+`ob install <version>`. Projects without the section behave as before. See
+[One Orbita version per project](https://k-wrk.github.io/Orbita/guides/versions/).
+
+### 🟢 Everything else
+
+Handlers that wait (the disk, the network) work behind `router.csrf()`, `rate_limit`,
+`security_headers`, `cors`, `metrics` and `require_signed`, `multipart/form-data` forms pass the CSRF
+check, and the `req` of an `ob:broadcast` authorizer has `headers` and `cookies`. Nothing to change.
+
 ## 0.9.7
 
 ### 🟡 The console access line and request ids changed

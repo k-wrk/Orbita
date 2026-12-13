@@ -48,4 +48,5 @@ pub mod tailwind;
 pub mod template;
 pub mod test_isolation;
 pub mod test_runner;
+pub mod toolchain;
 pub mod watch;

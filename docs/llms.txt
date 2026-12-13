@@ -22,6 +22,7 @@
 - [Modular Monolith & Layered Architecture](https://k-wrk.github.io/Orbita/guides/modular-architecture/)
 - [Error Responses: Problem Details (RFC 7807) and ctx:problem](https://k-wrk.github.io/Orbita/guides/error-responses/)
 - [Problem Types](https://k-wrk.github.io/Orbita/problems/)
+- [One Orbita version per project ([project] orbita, ob install, ob self list)](https://k-wrk.github.io/Orbita/guides/versions/)
 - [Deprecations](https://k-wrk.github.io/Orbita/guides/deprecations/)
 - [Admin UI (experimental ob:admin)](https://k-wrk.github.io/Orbita/guides/admin/)
 

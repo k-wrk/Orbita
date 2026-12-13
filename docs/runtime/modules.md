@@ -16,7 +16,7 @@ When you call `require(specifier)`, Orbita resolves it in this exact order:
 2. **Built-in `@src/` Alias**: `require("@src/app")` always resolves to `<project_root>/src/app.tyl` (or `.lua` / `.luax` / `init.tyl`).
 3. **Custom `[paths]` Aliases in `ob.toml`**: e.g. `require("@auth/model")` → `src/apps/auth/model.tyl`.
 4. **Relative Paths (`./` and `../`)**: resolved relative to the directory of the calling file (e.g. `require("./rules")`, `require("../shared/format")`).
-5. **Installed Packages (`.ob/packages/<alias>`)**: dependencies installed from GitHub via `ob add` / `ob install`.
+5. **Installed Packages (`.ob/packages/<alias>`)**: dependencies installed from GitHub via `ob add` / `ob sync`.
 6. **Project-Root Paths**: e.g. `require("src/app")`.
 
 ---

@@ -4,6 +4,7 @@ use super::*;
 /// Initializes a complete web project in the canonical Orbita layout
 /// (`ob.toml`, `.gitignore`, `public/`, `storage/`, `src/main.tyl`, `src/config/database.tyl`, `src/apps/home/`).
 pub fn init_web_project(project_dir: &Path, name: Option<String>) -> Result<Vec<PathBuf>> {
+    let orbita_pin = crate::toolchain::default_pin();
     let pkg_name = name.unwrap_or_else(|| {
         project_dir
             .file_name()
@@ -33,6 +34,9 @@ pub fn init_web_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 name = "{pkg_name}"
 version = "0.1.0"
 entry = "src/main.tyl"
+
+[project]
+orbita = "{orbita_pin}"
 
 [dependencies]
 
@@ -208,6 +212,7 @@ Always prefer built-in modules over external packages:
 /// no `public/`, no `.html` and no form CSRF; it already ships with `ob:router`, CORS,
 /// Security Headers, Rate Limit, `ob:db`, JWT (`ob:auth`), `/api/health`, `/api/v1/items` and an in-process test.
 pub fn init_api_project(project_dir: &Path, name: Option<String>) -> Result<Vec<PathBuf>> {
+    let orbita_pin = crate::toolchain::default_pin();
     let pkg_name = name.unwrap_or_else(|| {
         project_dir
             .file_name()
@@ -237,6 +242,9 @@ pub fn init_api_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 name = "{pkg_name}"
 version = "0.1.0"
 entry = "src/main.tyl"
+
+[project]
+orbita = "{orbita_pin}"
 
 [dependencies]
 
@@ -314,6 +322,7 @@ include = ["src/**", "migrations/**"]
 /// `ob.toml`, `src/main.tyl` with `ob:cli` (subcommands, table, box, flags),
 /// `src/commands/status.tyl` and an automated test, ready to compile into a single binary.
 pub fn init_cli_project(project_dir: &Path, name: Option<String>) -> Result<Vec<PathBuf>> {
+    let orbita_pin = crate::toolchain::default_pin();
     let pkg_name = name.unwrap_or_else(|| {
         project_dir
             .file_name()
@@ -343,6 +352,9 @@ pub fn init_cli_project(project_dir: &Path, name: Option<String>) -> Result<Vec<
 name = "{pkg_name}"
 version = "0.1.0"
 entry = "src/main.tyl"
+
+[project]
+orbita = "{orbita_pin}"
 
 [dependencies]
 

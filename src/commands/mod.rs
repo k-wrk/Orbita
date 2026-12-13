@@ -11,3 +11,4 @@ pub mod queue;
 pub mod resource;
 pub mod routes;
 pub mod tasks;
+pub mod toolchain;

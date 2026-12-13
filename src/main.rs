@@ -6,9 +6,10 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use clap::Parser;
 
-use orbita::cli::{CacheCommands, Cli, Commands};
+use orbita::cli::{CacheCommands, Cli, Commands, SelfCommands};
 use orbita::commands::{
     build, cache, config, db, deps, doctor, exec, generate, init, queue, resource, routes, tasks,
+    toolchain,
 };
 use orbita::runtime::OrbRuntime;
 use orbita::{bundler, docs_cli, error_fmt, fmt_lint, lsp, repl, tailwind};
@@ -45,6 +46,12 @@ async fn run() -> Result<ExitCode> {
     }
 
     let command = Cli::parse().command;
+    // A project that pins an Orbita version runs on that version. `install` and `self` are what
+    // fix a mismatch, so they never hand over; `doctor` reports a missing version instead of
+    // refusing.
+    if !matches!(command, Commands::Install { .. } | Commands::SelfCmd { .. }) {
+        orbita::toolchain::dispatch_if_needed(&cwd, matches!(command, Commands::Doctor { .. }))?;
+    }
     // Commands that start the application refuse a configuration that would silently fall back
     // to defaults. `doctor` and `config show` report instead of refusing.
     if matches!(
@@ -135,6 +142,10 @@ async fn run() -> Result<ExitCode> {
             embed,
             perms,
         } => build::cmd_build(&cwd, &entry, compile, target, output, &embed, perms)?,
+        Commands::Install { version, yes } => toolchain::install(&cwd, version, yes).await?,
+        Commands::SelfCmd { command } => match command {
+            SelfCommands::List => toolchain::list(&cwd)?,
+        },
         Commands::Cache { command } => match command {
             CacheCommands::Clean { dry_run } => cache::cmd_cache_clean(dry_run)?,
         },

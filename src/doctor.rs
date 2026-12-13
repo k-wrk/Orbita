@@ -56,6 +56,7 @@ impl Check {
 pub fn run_checks(project_dir: &Path) -> Vec<Check> {
     let mut out = Vec::new();
     out.extend(check_manifest(project_dir));
+    out.extend(check_orbita_version(project_dir));
     out.extend(check_config_files(project_dir));
     out.extend(check_config_schema(project_dir));
     let cfg = AppConfig::load(project_dir);
@@ -143,6 +144,26 @@ fn check_manifest(dir: &Path) -> Vec<Check> {
         Err(e) => vec![Check::fail(
             "ob.toml",
             format!("{e} (is this an Orbita project?)"),
+        )],
+    }
+}
+
+/// The version the project pins against the one that runs.
+fn check_orbita_version(dir: &Path) -> Vec<Check> {
+    use crate::toolchain;
+    let running = toolchain::running_version();
+    match toolchain::project_requirement(dir) {
+        Err(e) => vec![Check::fail("orbita", format!("{e}"))],
+        Ok(None) => vec![Check::ok(
+            "orbita",
+            format!("no version pinned; add [project] orbita = \"^{running}\" to ob.toml"),
+        )],
+        Ok(Some(req)) if req.matches(&running) => {
+            vec![Check::ok("orbita", format!("ob {running} satisfies {req}"))]
+        }
+        Ok(Some(req)) => vec![Check::fail(
+            "orbita",
+            toolchain::missing_message(&req, &running),
         )],
     }
 }

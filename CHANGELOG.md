@@ -14,7 +14,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-13
+
+*Milestone 0.9.8, "One version per project".*
+
 ### Added
+
+- **One Orbita version per project.** `[project] orbita = "^0.9.8"` in `ob.toml` says which Orbita the
+  project needs (Cargo's requirement syntax). Every `ob` command reads it: if the running version
+  satisfies it, the command runs; if not, `ob` hands the command, with the same arguments and exit code,
+  to the highest installed version that does (`~/.orbita/versions/<version>/ob`, or `$ORBITA_HOME`); if
+  none is installed it stops and prints `ob install <version>`. `ob init` writes the pin. A project with no
+  `[project]` section behaves as before.
+- **`ob install [version] [--yes]`** downloads that version from the GitHub release (or the mirror in
+  `ORBITA_RELEASE_URL`), checks it against the release's `SHA256SUMS`, runs it once to confirm its version
+  and installs it next to the others. It is the only command that downloads, it asks first, and without a
+  terminal it needs `--yes`. With no version it installs the lowest one the pin accepts. **`ob self
+  list`** shows the installed versions, the running one and the pin.
+- `ob doctor` checks the pin against the running version (a failed check, not a refusal to start).
+- A script in `[scripts]` runs with the `ob` that started it first in `PATH`, and `OB_BIN` holds its path,
+  so `ob run dev` never starts a different version of itself.
 
 - **Resources: relations, "last modified", sorting, scope.** A field takes `ref=<table>` (`references =
   "<table>"` in the file): a real `FOREIGN KEY` with an index, `:references()` in the model and a `422`
@@ -36,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The documentation told you to install packages with `ob install`; the command is `ob sync`.
 - A handler that waits (the disk of `ob:storage`, the network, `cron.sleep`) failed with `attempt to
   yield across metamethod/C-call boundary` behind `router.csrf()`, `rate_limit`, `security_headers`,
   `cors`, `metrics` or `require_signed`: those middlewares called `next()` from a plain function. They

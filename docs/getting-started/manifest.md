@@ -26,8 +26,11 @@ description = "Internal issue tracker built with Orbita"
 license     = "MIT"
 entry       = "src/main.tyl"
 
+[project]
+orbita = "^0.9.8"
+
 [dependencies]
-# Pinned GitHub packages (managed by `ob add` / `ob install`)
+# Pinned GitHub packages (managed by `ob add` / `ob sync`)
 # uuid = "github:user/lua-uuid@v1.2.0"
 
 [paths]
@@ -66,6 +69,11 @@ include = ["public/**", "migrations/**"]
 | `entry` | No | Default entry script (`"src/main.tyl"`). |
 | `description` | No | Short human-readable project summary. |
 | `license` | No | SPDX license identifier (e.g. `"MIT"`, `"Apache-2.0"`). |
+
+### `[project]` — The Orbita Version
+| Key | Required | Description |
+| :--- | :--- | :--- |
+| `orbita` | No | Version requirement of Orbita for this project, such as `"^0.9.8"`. `ob` hands the command to an installed version that satisfies it, or says how to install one. See [One Orbita version per project](../guides/versions.md). |
 
 ### `[paths]` — Module Import Aliases
 Instead of writing brittle relative paths like `require("../../../auth/model")`, declare clean feature aliases under `[paths]`:

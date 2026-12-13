@@ -352,6 +352,23 @@ pub enum Commands {
         command: DbCommands,
     },
 
+    /// Install an Orbita version next to the others (the one the project pins, or the one given)
+    Install {
+        /// Version to install, for example 0.9.8 (default: the lowest version [project] orbita accepts)
+        version: Option<String>,
+
+        /// Do not ask for confirmation before downloading
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+
+    /// Inspect the installed Orbita versions
+    #[command(name = "self")]
+    SelfCmd {
+        #[command(subcommand)]
+        command: SelfCommands,
+    },
+
     /// Manage the global package cache
     Cache {
         #[command(subcommand)]
@@ -520,6 +537,12 @@ pub enum DbCommands {
         #[arg(long)]
         no_seed: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SelfCommands {
+    /// List the installed versions, the running one and the pin of this project
+    List,
 }
 
 #[derive(Debug, Subcommand)]

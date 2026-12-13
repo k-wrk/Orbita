@@ -64,6 +64,20 @@ pub async fn run_script(
         c
     };
 
+    // `ob` inside a script is the binary that runs the script, not whichever one is first in PATH.
+    if let Some(dir) = crate::toolchain::script_path_dir() {
+        let mut paths = vec![dir];
+        paths.extend(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ));
+        if let Ok(joined) = std::env::join_paths(paths) {
+            cmd.env("PATH", joined);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        cmd.env(crate::toolchain::BIN_ENV, exe);
+    }
+
     let status = cmd
         .current_dir(project_dir)
         .env("OB_PACKAGES_DIR", &abs_packages_dir)

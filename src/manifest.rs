@@ -49,6 +49,14 @@ pub enum ManifestError {
     DependencyNotFound(String),
 }
 
+/// `[project]`: what the project needs from the tool.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ProjectConfig {
+    /// Version requirement of Orbita, for example `^0.9.8`. See `crate::toolchain`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orbita: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct EmbedConfig {
     #[serde(default)]
@@ -100,6 +108,9 @@ impl PermissionsConfig {
 pub struct Manifest {
     pub package: PackageMeta,
 
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectConfig>,
+
     #[serde(default)]
     pub dependencies: BTreeMap<String, String>,
 
@@ -143,6 +154,9 @@ impl Manifest {
                 license: None,
                 entry: Some("src/main.tyl".to_string()),
             },
+            project: Some(ProjectConfig {
+                orbita: Some(crate::toolchain::default_pin()),
+            }),
             dependencies: BTreeMap::new(),
             scripts,
             paths: BTreeMap::new(),
