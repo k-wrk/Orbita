@@ -80,69 +80,77 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                 ));
             }
 
-            lua.create_function(move |lua, (ctx, next): (Table, Function)| {
-                let method = ctx.get::<String>("method").unwrap_or_default();
-                let path = ctx.get::<String>("path").unwrap_or_default();
+            lua.create_async_function(move |lua_owned, (ctx, next): (Table, Function)| {
+                let origin = origin.clone();
+                let allowed_origins = allowed_origins.clone();
+                let methods = methods.clone();
+                let allow_headers = allow_headers.clone();
+                let path_prefix = path_prefix.clone();
+                async move {
+                    let lua = &lua_owned;
+                    let method = ctx.get::<String>("method").unwrap_or_default();
+                    let path = ctx.get::<String>("path").unwrap_or_default();
 
-                if let Some(ref prefix) = path_prefix
-                    && !path.starts_with(prefix.as_str())
-                {
-                    return next.call::<Value>(());
-                }
+                    if let Some(ref prefix) = path_prefix
+                        && !path.starts_with(prefix.as_str())
+                    {
+                        return next.call_async::<Value>(()).await;
+                    }
 
-                // With an `origins` allowlist the request Origin is echoed only when listed.
-                let allow_origin: Option<String> = if allowed_origins.is_empty() {
-                    Some(origin.clone())
-                } else {
-                    let req_origin = ctx
-                        .get::<Table>("headers")
-                        .ok()
-                        .and_then(|h| h.get::<String>("origin").ok())
-                        .unwrap_or_default();
-                    allowed_origins
-                        .iter()
-                        .find(|o| **o == req_origin || o.as_str() == "*")
-                        .map(|o| {
-                            if o == "*" {
-                                "*".to_string()
-                            } else {
-                                req_origin.clone()
+                    // With an `origins` allowlist the request Origin is echoed only when listed.
+                    let allow_origin: Option<String> = if allowed_origins.is_empty() {
+                        Some(origin.clone())
+                    } else {
+                        let req_origin = ctx
+                            .get::<Table>("headers")
+                            .ok()
+                            .and_then(|h| h.get::<String>("origin").ok())
+                            .unwrap_or_default();
+                        allowed_origins
+                            .iter()
+                            .find(|o| **o == req_origin || o.as_str() == "*")
+                            .map(|o| {
+                                if o == "*" {
+                                    "*".to_string()
+                                } else {
+                                    req_origin.clone()
+                                }
+                            })
+                    };
+
+                    if method == "OPTIONS" {
+                        let resp = build_text_response(lua, "", 204, "text/plain; charset=utf-8")?;
+                        if let Value::Table(ref tbl) = resp {
+                            let hdrs = ensure_response_headers(lua, tbl)?;
+                            if let Some(ref ao) = allow_origin {
+                                hdrs.set("Access-Control-Allow-Origin", ao.as_str())?;
                             }
-                        })
-                };
+                            hdrs.set("Access-Control-Allow-Methods", methods.as_str())?;
+                            hdrs.set("Access-Control-Allow-Headers", allow_headers.as_str())?;
+                            if credentials {
+                                hdrs.set("Access-Control-Allow-Credentials", "true")?;
+                            }
+                            // The response varies by origin: without this, a
+                            // shared cache could serve one origin's response to
+                            // another.
+                            hdrs.set("Vary", "Origin")?;
+                        }
+                        return Ok(resp);
+                    }
 
-                if method == "OPTIONS" {
-                    let resp = build_text_response(lua, "", 204, "text/plain; charset=utf-8")?;
-                    if let Value::Table(ref tbl) = resp {
+                    let res = next.call_async::<Value>(()).await?;
+                    if let Value::Table(ref tbl) = res {
                         let hdrs = ensure_response_headers(lua, tbl)?;
                         if let Some(ref ao) = allow_origin {
                             hdrs.set("Access-Control-Allow-Origin", ao.as_str())?;
                         }
-                        hdrs.set("Access-Control-Allow-Methods", methods.as_str())?;
-                        hdrs.set("Access-Control-Allow-Headers", allow_headers.as_str())?;
                         if credentials {
                             hdrs.set("Access-Control-Allow-Credentials", "true")?;
                         }
-                        // The response varies by origin: without this, a
-                        // shared cache could serve one origin's response to
-                        // another.
                         hdrs.set("Vary", "Origin")?;
                     }
-                    return Ok(resp);
+                    Ok(res)
                 }
-
-                let res = next.call::<Value>(())?;
-                if let Value::Table(ref tbl) = res {
-                    let hdrs = ensure_response_headers(lua, tbl)?;
-                    if let Some(ref ao) = allow_origin {
-                        hdrs.set("Access-Control-Allow-Origin", ao.as_str())?;
-                    }
-                    if credentials {
-                        hdrs.set("Access-Control-Allow-Credentials", "true")?;
-                    }
-                    hdrs.set("Vary", "Origin")?;
-                }
-                Ok(res)
             })
         })?,
     )?;

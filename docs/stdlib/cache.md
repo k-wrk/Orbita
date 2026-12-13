@@ -34,7 +34,9 @@ Configure your preferred driver in `config.toml` or via the `CACHE_DRIVER` envir
 [cache]
 # "memory" (default) | "sqlite" | "redis"
 driver = "sqlite"
-url    = "storage/cache.db"
+path   = "storage/cache.db"
+
+# Applied when the app starts; `cache.use(...)` below overrides it from code.
 
 # For multi-server clusters:
 # driver = "redis"

@@ -12,7 +12,7 @@ port = 3000
 url = "${DATABASE_URL:storage/app.db}"
 
 [cache]
-driver = "${CACHE_DRIVER:memory}"
+driver = "${CACHE_DRIVER:sqlite}" # sessions live in the cache: sqlite keeps them across restarts
 path   = "storage/cache.db"
 
 [mail]

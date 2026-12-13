@@ -1570,3 +1570,26 @@ fn a_wrongly_typed_value_fails_loudly_instead_of_resetting_the_config() {
     assert!(!out.status.success());
     assert!(plain(&out).contains("invalid value"), "{}", plain(&out));
 }
+
+#[test]
+fn the_cache_section_of_config_toml_is_applied() {
+    let p = Project::new("cache-config");
+    p.write(
+        "config.toml",
+        "[cache]\ndriver = \"sqlite\"\npath = \"storage/c.db\"\n",
+    );
+    // Two separate processes: the value only survives if the sqlite driver was switched on.
+    assert_eq!(
+        p.ok(&[
+            "eval",
+            "local c = require('ob:cache'); c.set('k', 'v', 60); print(c.driver())"
+        ])
+        .trim(),
+        "sqlite"
+    );
+    assert_eq!(
+        p.ok(&["eval", "print(require('ob:cache').get('k'))"])
+            .trim(),
+        "v"
+    );
+}

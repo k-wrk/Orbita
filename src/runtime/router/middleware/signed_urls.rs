@@ -51,29 +51,33 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
     t.set(
         "require_signed",
         lua.create_function(|lua, secret: String| {
-            lua.create_function(move |lua, (ctx, next): (Table, Function)| {
-                let p = ctx
-                    .get::<String>("raw_path")
-                    .or_else(|_| ctx.get::<String>("path"))
-                    .unwrap_or_default();
-                let qs = ctx.get::<String>("query_string").unwrap_or_default();
-                let full_url = if p.contains('?') || qs.is_empty() {
-                    p
-                } else {
-                    format!("{p}?{qs}")
-                };
-                if !crate::runtime::context::verify_signed_url(&full_url, &secret) {
-                    // Signed URLs are fetched by browsers and API clients alike: always problem+json.
-                    return build_problem_response(
-                        lua,
-                        &ctx,
-                        403,
-                        Some("The signature is missing, invalid or expired."),
-                        Some("invalid_or_expired_signature"),
-                        serde_json::Map::new(),
-                    );
+            lua.create_async_function(move |lua_owned, (ctx, next): (Table, Function)| {
+                let secret = secret.clone();
+                async move {
+                    let lua = &lua_owned;
+                    let p = ctx
+                        .get::<String>("raw_path")
+                        .or_else(|_| ctx.get::<String>("path"))
+                        .unwrap_or_default();
+                    let qs = ctx.get::<String>("query_string").unwrap_or_default();
+                    let full_url = if p.contains('?') || qs.is_empty() {
+                        p
+                    } else {
+                        format!("{p}?{qs}")
+                    };
+                    if !crate::runtime::context::verify_signed_url(&full_url, &secret) {
+                        // Signed URLs are fetched by browsers and API clients alike: always problem+json.
+                        return build_problem_response(
+                            lua,
+                            &ctx,
+                            403,
+                            Some("The signature is missing, invalid or expired."),
+                            Some("invalid_or_expired_signature"),
+                            serde_json::Map::new(),
+                        );
+                    }
+                    next.call_async::<Value>(()).await
                 }
-                next.call::<Value>(())
             })
         })?,
     )?;

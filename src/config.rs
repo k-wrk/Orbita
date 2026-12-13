@@ -68,7 +68,6 @@ fn default_app_timezone() -> String {
     "UTC".to_string()
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct CacheConfig {
     #[serde(default = "default_cache_driver")]

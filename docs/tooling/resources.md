@@ -123,7 +123,9 @@ With the defaults, a resource `post` answers:
 | `PUT /api/v1/posts/:id` | Updates the fields that are in the body; `404` if it does not exist |
 | `DELETE /api/v1/posts/:id` | `{ "deleted": true }` |
 
-Only the actions listed in `actions` exist.
+Only the actions listed in `actions` exist. `actions = []` makes a resource that is only a model and a
+migration: its routes are yours to write (for example when access depends on membership, which
+`scope` does not cover).
 
 ### Sort, filter and search
 

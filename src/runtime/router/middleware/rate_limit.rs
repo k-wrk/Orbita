@@ -53,77 +53,88 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
             let buckets: Arc<Mutex<HashMap<String, Vec<std::time::Instant>>>> =
                 Arc::new(Mutex::new(HashMap::new()));
 
-            lua.create_function(move |lua, (ctx, next): (Table, Function)| {
-                if let Some(ref prefix) = path_prefix {
-                    let path = ctx.get::<String>("path").unwrap_or_default();
-                    if !path.starts_with(prefix) {
-                        return next.call::<Value>(());
+            lua.create_async_function(move |lua_owned, (ctx, next): (Table, Function)| {
+                let path_prefix = path_prefix.clone();
+                let buckets = buckets.clone();
+                async move {
+                    let lua = &lua_owned;
+                    if let Some(ref prefix) = path_prefix {
+                        let path = ctx.get::<String>("path").unwrap_or_default();
+                        if !path.starts_with(prefix) {
+                            return next.call_async::<Value>(()).await;
+                        }
                     }
-                }
 
-                // The socket peer is the trustworthy identity; the forwarded
-                // header is only consulted when explicitly trusted.
-                let peer = ctx
-                    .get::<String>("remote_addr")
-                    .ok()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "unknown".to_string());
-                let ip = if trust_proxy {
-                    let headers = ctx.get::<Table>("headers").ok();
-                    headers
-                        .and_then(|h| h.get::<String>("x-forwarded-for").ok())
-                        .and_then(|s| s.split(',').next().map(|p| p.trim().to_string()))
+                    // The socket peer is the trustworthy identity; the forwarded
+                    // header is only consulted when explicitly trusted.
+                    let peer = ctx
+                        .get::<String>("remote_addr")
+                        .ok()
                         .filter(|s| !s.is_empty())
-                        .unwrap_or(peer)
-                } else {
-                    peer
-                };
-
-                let now = std::time::Instant::now();
-                let window = std::time::Duration::from_secs(window_secs);
-                let mut map = buckets.lock().unwrap();
-
-                // Drop buckets that are past the window. Without this every
-                // distinct identity would stay in the map forever, and a
-                // forged `X-Forwarded-For` would grow it without limit.
-                map.retain(|_, hits| {
-                    hits.retain(|t| now.duration_since(*t) < window);
-                    !hits.is_empty()
-                });
-
-                let hits = map.entry(ip).or_default();
-
-                if hits.len() >= max_req {
-                    drop(map);
-                    let resp = if crate::runtime::router::ctx_wants_problem(&ctx) {
-                        let mut extras = serde_json::Map::new();
-                        extras.insert("retry_after".into(), serde_json::json!(window_secs));
-                        crate::runtime::router::build_problem_response(
-                            lua,
-                            &ctx,
-                            429,
-                            Some("Rate limit exceeded; retry after the Retry-After interval."),
-                            Some("rate_limited"),
-                            extras,
-                        )?
+                        .unwrap_or_else(|| "unknown".to_string());
+                    let ip = if trust_proxy {
+                        let headers = ctx.get::<Table>("headers").ok();
+                        headers
+                            .and_then(|h| h.get::<String>("x-forwarded-for").ok())
+                            .and_then(|s| s.split(',').next().map(|p| p.trim().to_string()))
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(peer)
                     } else {
-                        build_text_response(
-                            lua,
-                            "429 Too Many Requests",
-                            429,
-                            "text/plain; charset=utf-8",
-                        )?
+                        peer
                     };
-                    if let Value::Table(ref tbl) = resp {
-                        let hdrs = ensure_response_headers(lua, tbl)?;
-                        hdrs.set("Retry-After", window_secs.to_string())?;
-                    }
-                    return Ok(resp);
-                }
 
-                hits.push(now);
-                drop(map);
-                next.call::<Value>(())
+                    let now = std::time::Instant::now();
+                    let window = std::time::Duration::from_secs(window_secs);
+                    // The lock is released before the handler runs (and before any await).
+                    let allowed = {
+                        let mut map = buckets.lock().unwrap();
+
+                        // Drop buckets that are past the window. Without this every
+                        // distinct identity would stay in the map forever, and a
+                        // forged `X-Forwarded-For` would grow it without limit.
+                        map.retain(|_, hits| {
+                            hits.retain(|t| now.duration_since(*t) < window);
+                            !hits.is_empty()
+                        });
+
+                        let hits = map.entry(ip).or_default();
+                        if hits.len() >= max_req {
+                            false
+                        } else {
+                            hits.push(now);
+                            true
+                        }
+                    };
+
+                    if !allowed {
+                        let resp = if crate::runtime::router::ctx_wants_problem(&ctx) {
+                            let mut extras = serde_json::Map::new();
+                            extras.insert("retry_after".into(), serde_json::json!(window_secs));
+                            crate::runtime::router::build_problem_response(
+                                lua,
+                                &ctx,
+                                429,
+                                Some("Rate limit exceeded; retry after the Retry-After interval."),
+                                Some("rate_limited"),
+                                extras,
+                            )?
+                        } else {
+                            build_text_response(
+                                lua,
+                                "429 Too Many Requests",
+                                429,
+                                "text/plain; charset=utf-8",
+                            )?
+                        };
+                        if let Value::Table(ref tbl) = resp {
+                            let hdrs = ensure_response_headers(lua, tbl)?;
+                            hdrs.set("Retry-After", window_secs.to_string())?;
+                        }
+                        return Ok(resp);
+                    }
+
+                    next.call_async::<Value>(()).await
+                }
             })
         })?,
     )?;

@@ -78,7 +78,7 @@ Two requests are exempt from the check:
     Bearer` or `exempt` for stateless endpoints.
 
 ### Including the Token in HTML Forms
-Inside every `<form method="POST">` in your `.html` templates, add a hidden `_csrf` input:
+Inside every `<form method="POST">` in your `.html` templates (also `enctype="multipart/form-data"`), add a hidden `_csrf` input:
 
 ```html
 <form method="POST" action="/issues/create">

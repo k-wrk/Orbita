@@ -24,8 +24,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `default=x`. `ob g resource` registers the routes in `src/main.tyl`, and `ob resource apply` writes a
   starter file you deleted. `ob init --web` ships a passing test for the home page.
 
+- A resource can have `actions = []`: only the model and the migration are generated, and the routes are yours.
+
+### Changed
+
+- **BREAKING (behaviour).** The `[cache]` section of `config.toml` (and `CACHE_DRIVER`, `REDIS_URL`) is
+  applied when the app starts. It was parsed and then ignored, so the cache stayed in memory unless the
+  code called `cache.use(...)`. An app that set `driver = "sqlite"` or `"redis"` there now really uses it
+  (and a wrong value is an error). `ob init --web` now defaults to `sqlite`, so the sessions of
+  `ob g auth` survive a restart.
+
 ### Fixed
 
+- A handler that waits (the disk of `ob:storage`, the network, `cron.sleep`) failed with `attempt to
+  yield across metamethod/C-call boundary` behind `router.csrf()`, `rate_limit`, `security_headers`,
+  `cors`, `metrics` or `require_signed`: those middlewares called `next()` from a plain function. They
+  are asynchronous now.
+- `router.csrf()` did not read `_csrf` from a `multipart/form-data` body, so every upload form was a 403.
 - The web scaffold wrote `<html lang="pt-BR">` while its config says `en`; it is `en` now.
 
 ## [0.9.7] - 2026-12-12

@@ -638,3 +638,64 @@ fn the_live_reload_poll_sleeps_while_the_tab_is_hidden() {
     );
     assert_eq!(js.matches("setInterval").count(), 1);
 }
+
+#[tokio::test]
+async fn a_handler_that_waits_works_behind_every_built_in_middleware() {
+    use crate::runtime::OrbRuntime;
+    use crate::runtime::Permissions;
+
+    let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
+    // `cron.sleep` yields, like the disk and the network do: a built-in middleware that calls
+    // `next()` from a plain (non-async) function cannot be crossed by a yield.
+    let script = r#"
+        local router = require("ob:router")
+        local cron = require("ob:cron")
+        local layers = {
+            router.security_headers(),
+            router.csrf({ exempt = { "/" } }),
+            router.rate_limit({ max = 100, window = 60 }),
+            router.cors({ origin = "*" }),
+            router.metrics(),
+            router.require_signed("secret"),
+        }
+        for i, mw in ipairs(layers) do
+            local app = router.new()
+                :use(mw)
+                :get("/", function(ctx)
+                    cron.sleep(0.001)
+                    return ctx:text("done")
+                end)
+            -- `handler()` is the function the server calls: it runs the chain asynchronously.
+            local res = app:handler()({ method = "GET", path = "/", headers = {}, query = {} })
+            -- The signed-url layer answers 403 before the handler; the others reach it.
+            assert(res.status == 200 or i == 6, "layer " .. i .. " answered " .. tostring(res.status))
+        end
+    "#;
+    rt.eval_source(script, "@async_middlewares").await.unwrap();
+}
+
+#[tokio::test]
+async fn csrf_reads_the_token_of_a_multipart_form() {
+    use crate::runtime::OrbRuntime;
+    use crate::runtime::Permissions;
+
+    let rt = OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
+    let script = r#"
+        local router = require("ob:router")
+        local app = router.new()
+            :use(router.csrf())
+            :post("/upload", function(ctx) return ctx:json({ ok = true }) end)
+        local function upload(token)
+            local part = token and ('--b\r\nContent-Disposition: form-data; name="_csrf"\r\n\r\n' .. token .. '\r\n') or ""
+            return app:handle({ method = "POST", path = "/upload",
+                headers = { ["content-type"] = "multipart/form-data; boundary=b", cookie = "ob_csrf=tok" },
+                cookies = { ob_csrf = "tok" },
+                body = part .. '--b\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\nhi\r\n--b--\r\n',
+                query = {} })
+        end
+        assert(upload("tok").status == 200, "a multipart form with the token was refused")
+        assert(upload("nope").status == 403, "a wrong token was accepted")
+        assert(upload(nil).status == 403, "a missing token was accepted")
+    "#;
+    rt.eval_source(script, "@csrf_multipart").await.unwrap();
+}

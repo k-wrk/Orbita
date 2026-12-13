@@ -19,12 +19,53 @@ pub use assets::*;
 use store::*;
 pub use templates::*;
 
-pub fn build_cache_module(lua: &Lua) -> LuaResult<Table> {
+pub fn build_cache_module(lua: &Lua, project_dir: &Path) -> LuaResult<Table> {
+    apply_configured_driver(project_dir)?;
     let t = lua.create_table()?;
     add_driver_functions(lua, &t)?;
     add_entry_functions(lua, &t)?;
     add_admin_functions(lua, &t)?;
     Ok(t)
+}
+
+/// Puts the `[cache]` section of `config.toml` (or `CACHE_DRIVER` / `REDIS_URL`) to work, once per
+/// process. Without it the driver stays `memory` until the code calls `cache.use(...)`, and sessions
+/// and cached values vanish on every restart.
+fn apply_configured_driver(project_dir: &Path) -> LuaResult<()> {
+    static APPLIED: OnceLock<()> = OnceLock::new();
+    if APPLIED.set(()).is_err() {
+        return Ok(());
+    }
+    let cfg = crate::config::AppConfig::load(project_dir).cache;
+    let driver = match cfg.driver.trim().to_ascii_lowercase().as_str() {
+        "" | "memory" | "mem" => return Ok(()),
+        "sqlite" | "solid" => {
+            let path = if Path::new(&cfg.path).is_absolute() {
+                cfg.path.clone()
+            } else {
+                project_dir.join(&cfg.path).to_string_lossy().into_owned()
+            };
+            ExternalCacheDriver::Sqlite(Mutex::new(open_sqlite_cache(&path)?))
+        }
+        "redis" | "valkey" => {
+            let client = redis::Client::open(cfg.url.as_str()).map_err(|e| {
+                mlua::Error::RuntimeError(format!("ob:cache redis('{}'): {e}", cfg.url))
+            })?;
+            let conn = client
+                .get_connection()
+                .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache redis connect: {e}")))?;
+            ExternalCacheDriver::Redis(Mutex::new(conn))
+        }
+        other => {
+            return Err(mlua::Error::RuntimeError(format!(
+                "config.toml [cache] driver '{other}' is not known (expected 'memory', 'sqlite' or 'redis')"
+            )));
+        }
+    };
+    *active_driver()
+        .write()
+        .map_err(|_| mlua::Error::RuntimeError("cache driver lock poisoned".into()))? = driver;
+    Ok(())
 }
 
 fn add_driver_functions(lua: &Lua, t: &Table) -> LuaResult<()> {

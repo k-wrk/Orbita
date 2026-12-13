@@ -229,9 +229,6 @@ impl Resource {
         if self.fields.is_empty() {
             return Err(err("declare at least one [[fields]] entry".into()));
         }
-        if self.actions.is_empty() {
-            return Err(err("`actions` is empty; list the ones to generate".into()));
-        }
         let mut seen = std::collections::HashSet::new();
         for a in &self.actions {
             if !seen.insert(a.name()) {
