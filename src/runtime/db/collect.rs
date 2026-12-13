@@ -48,6 +48,7 @@ impl CollectedColumn {
         spec.not_null = c.not_null;
         spec.unique = c.unique;
         spec.default_sql = c.default_sql.clone();
+        spec.references = c.references.clone();
         Self {
             name: c.name.clone(),
             spec,

@@ -335,3 +335,79 @@ fn colors_follow_the_terminal_and_the_usual_switches() {
     assert!(!tasks_output(&p, &[("CLICOLOR_FORCE", "1"), ("NO_COLOR", "1")]).contains('\x1b'));
     assert!(!tasks_output(&p, &[("CLICOLOR_FORCE", "0")]).contains('\x1b'));
 }
+
+#[test]
+fn references_scope_timestamps_enums_and_registration() {
+    let dir = std::env::temp_dir().join(format!("ob-resource-{}-web", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = Project { dir };
+    p.ok(&["init", "--web"]);
+    // The web scaffold ships a test that passes.
+    assert!(p.ok(&["test"]).contains("2 passed"));
+    assert!(
+        p.read("src/apps/home/routes/_404.html")
+            .contains("lang=\"en\"")
+    );
+
+    p.ok(&["g", "resource", "project", "name:string:required"]);
+    let out = p.ok(&[
+        "g",
+        "resource",
+        "task",
+        "title:string:required",
+        "project_id:integer:required:ref=projects",
+        "status:string:in=todo,doing,done:default=todo",
+        "owner_id:integer",
+    ]);
+    assert!(
+        out.contains("registered the routes in src/main.tyl"),
+        "{out}"
+    );
+    let main = p.read("src/main.tyl");
+    assert!(
+        main.contains("require(\"./apps/task/routes\")(app)")
+            && main.find("apps/task/routes") < main.find("http.serve("),
+        "{main}"
+    );
+
+    let sql = p.read("migrations/002_create_tasks.sql");
+    assert!(
+        sql.contains("project_id INTEGER NOT NULL REFERENCES projects(id)"),
+        "{sql}"
+    );
+    assert!(
+        sql.contains("CREATE INDEX IF NOT EXISTS idx_tasks_project_id"),
+        "{sql}"
+    );
+    assert!(sql.contains("updated_at TEXT"), "{sql}");
+    let model = p.read("src/apps/task/model.generated.tyl");
+    assert!(
+        model.contains(":references(\"projects\", \"id\")"),
+        "{model}"
+    );
+    assert!(
+        p.read("src/apps/task/routes.generated.tyl")
+            .contains("in:todo,doing,done")
+    );
+
+    // Turning the scope on later: the routes demand a session and the test starter is not lost.
+    let toml = p.read("resources/task.toml").replace(
+        "timestamps = true",
+        "timestamps = true\nscope = \"owner_id\"",
+    );
+    std::fs::write(p.dir.join("resources/task.toml"), toml).unwrap();
+    let out = p.ok(&["resource", "apply", "task"]);
+    assert!(out.contains("scope -> owner_id"), "{out}");
+    let routes = p.read("src/apps/task/routes.generated.tyl");
+    assert!(
+        routes.contains("ctx.user") && routes.contains("owner_id = uid"),
+        "{routes}"
+    );
+    std::fs::remove_file(p.dir.join("src/apps/task/task_test.tyl")).unwrap();
+    p.ok(&["resource", "apply", "task"]);
+    p.ok(&["db", "migrate"]);
+    let tests = p.ok(&["test"]);
+    assert!(tests.contains("of another user is a 404"), "{tests}");
+    assert!(!tests.contains("FAIL"), "{tests}");
+}

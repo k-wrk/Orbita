@@ -14,6 +14,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Resources: relations, "last modified", sorting, scope.** A field takes `ref=<table>` (`references =
+  "<table>"` in the file): a real `FOREIGN KEY` with an index, `:references()` in the model and a `422`
+  for a missing parent. `timestamps = true` (on for new resources) adds `updated_at`, refreshed by every
+  update. `GET` on the list takes `sort=-field,field`, `field=value` filters and `q=` search. `scope =
+  "owner_id"` limits every endpoint to the rows of `ctx.user`. The shorthand takes `in=a,b,c` and
+  `default=x`. `ob g resource` registers the routes in `src/main.tyl`, and `ob resource apply` writes a
+  starter file you deleted. `ob init --web` ships a passing test for the home page.
+
+### Fixed
+
+- The web scaffold wrote `<html lang="pt-BR">` while its config says `en`; it is `en` now.
+
 ## [0.9.7] - 2026-12-12
 
 *Milestone 0.9.7, "Resources".*

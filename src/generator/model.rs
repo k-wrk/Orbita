@@ -2,13 +2,19 @@ use super::*;
 use crate::config::AppConfig;
 use crate::runtime::db::{DbDialect, ModelColumn, create_table_sql};
 
-/// One `name:type[:required][:unique]` field of `ob g model`.
+/// One `name:type[:required][:unique]` field of `ob g model`; `ob g resource` also takes
+/// `ref=<table>`, `in=a,b,c` and `default=<value>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldSpec {
     pub name: String,
     pub kind: FieldKind,
     pub required: bool,
     pub unique: bool,
+    /// `ref=projects`: the column references `projects(id)`.
+    pub references: Option<String>,
+    /// `in=todo,doing,done`: the only values the field accepts.
+    pub one_of: Vec<String>,
+    pub default: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,11 +101,30 @@ pub fn parse_field(raw: &str) -> Result<FieldSpec> {
         anyhow::anyhow!("unknown type '{kind_raw}' for field '{name}' (string, integer, real, boolean, datetime, blob)")
     })?;
     let (mut required, mut unique) = (false, false);
+    let (mut references, mut one_of, mut default) = (None, Vec::new(), None);
     for modifier in parts {
-        match modifier.to_ascii_lowercase().as_str() {
+        let lower = modifier.to_ascii_lowercase();
+        if let Some((key, value)) = modifier.split_once('=') {
+            let value = value.trim();
+            if value.is_empty() {
+                bail!("modifier '{key}=' on field '{name}' needs a value");
+            }
+            match key.to_ascii_lowercase().as_str() {
+                "ref" | "references" => references = Some(value.to_string()),
+                "in" => one_of = value.split(',').map(|v| v.trim().to_string()).collect(),
+                "default" => default = Some(value.to_string()),
+                other => bail!(
+                    "unknown modifier '{other}=' on field '{name}' (required, unique, ref=<table>, in=a,b,c, default=<value>)"
+                ),
+            }
+            continue;
+        }
+        match lower.as_str() {
             "required" | "not_null" => required = true,
             "unique" => unique = true,
-            other => bail!("unknown modifier '{other}' on field '{name}' (required, unique)"),
+            other => bail!(
+                "unknown modifier '{other}' on field '{name}' (required, unique, ref=<table>, in=a,b,c, default=<value>)"
+            ),
         }
     }
     Ok(FieldSpec {
@@ -107,6 +132,9 @@ pub fn parse_field(raw: &str) -> Result<FieldSpec> {
         kind,
         required,
         unique,
+        references,
+        one_of,
+        default,
     })
 }
 
@@ -183,6 +211,7 @@ fn model_columns(fields: &[FieldSpec]) -> Vec<ModelColumn> {
         not_null: false,
         unique: false,
         default_sql: None,
+        references: None,
     }];
     for f in fields {
         cols.push(ModelColumn {
@@ -193,6 +222,7 @@ fn model_columns(fields: &[FieldSpec]) -> Vec<ModelColumn> {
             not_null: f.required,
             unique: f.unique,
             default_sql: None,
+            references: None,
         });
     }
     cols.push(ModelColumn {
@@ -203,6 +233,7 @@ fn model_columns(fields: &[FieldSpec]) -> Vec<ModelColumn> {
         not_null: false,
         unique: false,
         default_sql: Some("(datetime('now'))".into()),
+        references: None,
     });
     cols
 }
@@ -263,6 +294,12 @@ pub fn generate_model(
     let mut fields = Vec::new();
     for raw in raw_fields {
         let f = parse_field(raw)?;
+        if f.references.is_some() || !f.one_of.is_empty() || f.default.is_some() {
+            bail!(
+                "field '{}': ref=, in= and default= belong to resources; use `ob g resource`",
+                f.name
+            );
+        }
         if fields.iter().any(|x: &FieldSpec| x.name == f.name) {
             bail!("field '{}' is listed twice", f.name);
         }

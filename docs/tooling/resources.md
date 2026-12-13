@@ -13,7 +13,7 @@ ob resource apply           # write it
 
 ## Create one
 
-`ob g resource <name> [field:type[:required][:unique] ...]` writes `resources/<name>.toml` from the
+`ob g resource <name> [field:type[:required][:unique][:ref=table][:in=a,b,c][:default=x] ...]` writes `resources/<name>.toml` from the
 fields you give and applies it. If the file already exists, give no fields: edit the file, then run
 `ob resource apply <name>`.
 
@@ -22,7 +22,16 @@ ob g resource post title:string:required:unique body:string
 ob g resource note title:string:required --store mongo      # ob:mongo instead of ob:db
 ```
 
-Types are `string`, `integer`, `real`, `boolean` and `datetime`. It writes:
+Types are `string`, `integer`, `real`, `boolean` and `datetime`. Besides `required` and `unique`, a
+field takes `ref=<table>` (an integer column that points at `<table>(id)`), `in=a,b,c` (the only values
+it accepts) and `default=<value>`:
+
+```bash
+ob g resource task title:string:required project_id:integer:required:ref=projects \
+  status:string:in=todo,doing,done:default=todo
+```
+
+It writes:
 
 | File | Whose | Contents |
 | :--- | :--- | :--- |
@@ -35,11 +44,12 @@ Types are `string`, `integer`, `real`, `boolean` and `datetime`. It writes:
 | `migrations/NNN_create_<table>.sql` | yours once written | SQL resources only |
 
 Files named `*.generated.tyl` are rewritten every time you apply. Nothing else is ever overwritten, so
-put your code in `model.tyl` and `routes.tyl`. Register the routes once in your app:
+put your code in `model.tyl` and `routes.tyl`. A starter file you delete is written again by the next
+`ob resource apply`.
 
-```lua
-require("./apps/post/routes")(app)
-```
+The routes are registered for you in `src/main.tyl`: the line
+`require("./apps/post/routes")(app)` goes in before `http.serve(`. When the file is not shaped like
+the scaffold's (no `local app =` or no `http.serve(`), the line is printed instead and you place it.
 
 ## The resource file
 
@@ -49,6 +59,8 @@ table = "posts"                     # table or collection; the plural of the nam
 path = "/api/v1/posts"              # URL prefix; /api/v1/<table> by default
 actions = ["index", "show", "create", "update", "delete"]
 per_page = 20                       # page size of index, at most 200
+timestamps = true                   # adds updated_at, refreshed by every update (on for new resources)
+scope = "owner_id"                  # integer field that holds ctx.user.id: see "Rows of one user"
 
 [[fields]]
 name = "title"
@@ -93,6 +105,7 @@ per_page = 50
 | `min_length`, `max_length`, `one_of`, `format = "email"` | Validation of string fields |
 | `label`, `readonly` | Read by an admin screen |
 | `hidden` | Left out of every API response |
+| `references = "projects"` | Integer field, SQL only: `REFERENCES projects(id)` plus an index; a missing parent is a `422` (`invalid_reference`) |
 
 The file is checked before anything is written: an unknown key, a reserved or repeated name, a default
 of the wrong type, `min_length` above `max_length` or an `[admin]` list naming a missing field is
@@ -111,6 +124,24 @@ With the defaults, a resource `post` answers:
 | `DELETE /api/v1/posts/:id` | `{ "deleted": true }` |
 
 Only the actions listed in `actions` exist.
+
+### Sort, filter and search
+
+`index` reads, besides `page` and `per_page`:
+
+| Query | Does |
+| :--- | :--- |
+| `sort=-deadline,title` | Sorts by those fields, `-` for descending. Any field that is not hidden, plus `id`, `created_at` and `updated_at`; other names are ignored. Newest first by default |
+| `<field>=value` | Equality filter on any field that is not hidden: `?status=done&project_id=3`. `total` counts the filtered rows |
+| `q=text` | SQL only: `LIKE %text%` over `admin.search`, or over every string field when there is none |
+
+### Rows of one user
+
+With `scope = "owner_id"` every endpoint answers `401` without `ctx.user`, lists, shows, updates and
+deletes only the rows whose `owner_id` is `ctx.user.id` (another user's row is a `404`, so it is not
+revealed), and `create` sets `owner_id` from the session; a client cannot send it. Put the middleware
+that loads `ctx.user` (see `ob g auth`) before the routes. To share rows with a team, leave `scope`
+out and write the check in your own `routes.tyl`.
 
 ## Change it: `diff` and `apply`
 

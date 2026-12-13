@@ -60,10 +60,19 @@ pub fn print_applied(cwd: &Path, a: &Applied) {
         println!("\nApply the migration with `ob db migrate`; run the tests with `ob test`.");
     }
     if a.plan.is_new {
-        println!(
-            "\nRegister the routes in your app:\n  require(\"./apps/{}/routes\")(app)",
-            a.plan.name
-        );
+        match generator::register_routes(cwd, &a.plan.name) {
+            Ok(Some(file)) => println!(
+                "\n{}",
+                st.green(format!(
+                    "+ registered the routes in {file}: require(\"./apps/{}/routes\")(app)",
+                    a.plan.name
+                ))
+            ),
+            _ => println!(
+                "\nRegister the routes in your app:\n  require(\"./apps/{}/routes\")(app)",
+                a.plan.name
+            ),
+        }
     }
 }
 

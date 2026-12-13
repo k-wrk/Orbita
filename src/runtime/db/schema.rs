@@ -203,6 +203,8 @@ pub struct ModelColumn {
     pub not_null: bool,
     pub unique: bool,
     pub default_sql: Option<String>,
+    /// `REFERENCES table(column)`.
+    pub references: Option<(String, String)>,
 }
 
 /// `CREATE TABLE IF NOT EXISTS` for `table`, exactly as `conn:create_tables()` would emit it for
@@ -217,6 +219,7 @@ pub fn create_table_sql(table: &str, cols: &[ModelColumn], dialect: DbDialect) -
             spec.not_null = c.not_null;
             spec.unique = c.unique;
             spec.default_sql = c.default_sql.clone();
+            spec.references = c.references.clone();
             spec.to_ddl_for(&c.name, dialect)
         })
         .collect();

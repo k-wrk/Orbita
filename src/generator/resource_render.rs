@@ -4,6 +4,7 @@
 use serde_json::Value as Json;
 
 use super::resource::*;
+pub use super::resource_routes::render_routes;
 
 /// A Lua string literal.
 pub(super) fn lua_str(s: &str) -> String {
@@ -148,189 +149,20 @@ pub fn render_model(r: &Resource) -> String {
         if let Some(d) = &f.default {
             line.push_str(&format!(":default({})", lua_default(d)));
         }
+        if let Some(t) = &f.references {
+            line.push_str(&format!(":references({}, \"id\")", lua_str(t)));
+        }
         out.push_str(&line);
         out.push_str(",\n");
     }
+    out.push_str("    created_at = db.datetime():default_now(),\n");
+    if r.timestamps {
+        out.push_str("    updated_at = db.datetime(),\n");
+    }
     out.push_str(&format!(
-        "    created_at = db.datetime():default_now(),\n}})\n\nconn:create_tables({class})\n\nreturn {class}\n"
+        "}})\n\nconn:create_tables({class})\n\nreturn {class}\n"
     ));
     out
-}
-
-/// The `ctx:validate` rule of one field. `required` is left out when updating.
-fn rule(f: &Field, creating: bool) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    if f.required && creating && f.default.is_none() {
-        parts.push("required".into());
-    }
-    match f.kind {
-        Kind::Integer => parts.push("integer".into()),
-        Kind::Real => parts.push("number".into()),
-        Kind::Boolean => parts.push("in:true,false".into()),
-        Kind::String | Kind::Datetime => {}
-    }
-    if f.format == Some(Format::Email) {
-        parts.push("email".into());
-    }
-    if let Some(n) = f.min_length {
-        parts.push(format!("min:{n}"));
-    }
-    if let Some(n) = f.max_length {
-        parts.push(format!("max:{n}"));
-    }
-    if !f.one_of.is_empty() {
-        parts.push(format!("in:{}", f.one_of.join(",")));
-    }
-    parts.join("|")
-}
-
-fn rules_table(r: &Resource, creating: bool) -> String {
-    r.fields
-        .iter()
-        .map(|f| {
-            let rule = rule(f, creating);
-            // A field with no rule would be dropped by `ctx:validate`, so it gets an empty one.
-            format!("            {} = {},\n", f.name, lua_str(&rule))
-        })
-        .collect()
-}
-
-/// `data.<field>` converted from the string `ctx:validate` returns to the field's type.
-fn value_expr(f: &Field) -> String {
-    match f.kind {
-        Kind::Integer | Kind::Real => format!("to_number(data.{})", f.name),
-        Kind::Boolean => format!("to_bool(data.{})", f.name),
-        Kind::String | Kind::Datetime => format!("data.{}", f.name),
-    }
-}
-
-pub fn render_routes(r: &Resource) -> String {
-    let class = r.class();
-    let base = r.url_path();
-    let key = r.snake();
-    let plural = r.table_name();
-    let mongo = r.store == Store::Mongo;
-    let hidden: Vec<&Field> = r.fields.iter().filter(|f| f.hidden).collect();
-    let uniques = r.fields.iter().any(|f| f.unique);
-    let mut o = header(&r.name);
-    o.push_str(&format!("local {class} = require(\"./model\")\n\n"));
-    o.push_str(
-        "local function to_number(v)\n    if v == nil then\n        return nil\n    end\n    return tonumber(v)\nend\n\nlocal function to_bool(v)\n    if v == nil then\n        return nil\n    end\n    return v == \"true\"\nend\n\n",
-    );
-    if hidden.is_empty() {
-        o.push_str("local function present(record)\n    return record\nend\n\n");
-    } else {
-        o.push_str("local function present(record)\n    if record == nil then\n        return nil\n    end\n");
-        for f in &hidden {
-            o.push_str(&format!("    record.{} = nil\n", f.name));
-        }
-        o.push_str("    return record\nend\n\n");
-    }
-    if mongo {
-        o.push_str(&format!(
-            "-- A malformed id is a miss, not an error.\nlocal function find(id)\n    local ok, record = pcall(function()\n        return {class}:find(id)\n    end)\n    if ok then\n        return record\n    end\n    return nil\nend\n\n"
-        ));
-    } else {
-        o.push_str(&format!(
-            "local function find(id)\n    return {class}:find(id)\nend\n\n"
-        ));
-    }
-    o.push_str(&format!(
-        "local function not_found(ctx, id)\n    return ctx:problem(404, \"{class} \" .. tostring(id) .. \" not found\")\nend\n\nlocal function invalid(ctx, errs)\n    return ctx:problem(422, \"The request body is invalid\", {{\n        code = \"validation_failed\",\n        errors = errs,\n    }})\nend\n\nreturn function(app)\n"
-    ));
-    let mut blocks: Vec<String> = Vec::new();
-    if r.has(Action::Index) {
-        let (rows, total) = if mongo {
-            (
-                format!(
-                    "{class}:where({{}}):order_by(\"_id\", \"desc\"):limit(per_page):offset((page - 1) * per_page):all()"
-                ),
-                format!("{class}:count()"),
-            )
-        } else {
-            (
-                format!(
-                    "{class}:select():order_by(\"id\", \"desc\"):limit(per_page):offset((page - 1) * per_page):all()"
-                ),
-                format!("{class}:select():count()"),
-            )
-        };
-        blocks.push(format!(
-            "    app:get({base_q}, function(ctx)\n        local per_page = math.min(math.max(tonumber(ctx.query.per_page) or {size}, 1), 200)\n        local page = math.max(math.floor(tonumber(ctx.query.page) or 1), 1)\n        local rows = {rows}\n        for i, row in ipairs(rows) do\n            rows[i] = present(row)\n        end\n        return ctx:json({{\n            {plural} = rows,\n            page = page,\n            per_page = per_page,\n            total = {total},\n        }})\n    end)\n",
-            base_q = lua_str(&base),
-            size = r.page_size(),
-        ));
-    }
-    if r.has(Action::Show) {
-        blocks.push(format!(
-            "    app:get({}, function(ctx)\n        local record = find(ctx.params.id)\n        if not record then\n            return not_found(ctx, ctx.params.id)\n        end\n        return ctx:json({{ {key} = present(record) }})\n    end)\n",
-            lua_str(&format!("{base}/:id"))
-        ));
-    }
-    if r.has(Action::Create) {
-        let assigns: String = r
-            .fields
-            .iter()
-            .map(|f| format!("            {} = {},\n", f.name, value_expr(f)))
-            .collect();
-        let create = if uniques {
-            format!(
-                "        local ok, record = pcall(function()\n            return {class}:create({{\n{assigns}        }})\n        end)\n        if not ok then\n            local message = tostring(record):lower()\n            if message:find(\"unique\", 1, true) or message:find(\"duplicate\", 1, true) then\n                return ctx:problem(409, \"A {key} with these values already exists\")\n            end\n            error(record)\n        end\n"
-            )
-        } else {
-            format!("        local record = {class}:create({{\n{assigns}        }})\n")
-        };
-        blocks.push(format!(
-            "    app:post({}, function(ctx)\n        local data, errs = ctx:validate({{\n{}        }})\n        if errs then\n            return invalid(ctx, errs)\n        end\n{create}        return ctx:json({{ {key} = present(record) }}, 201)\n    end)\n",
-            lua_str(&base),
-            rules_table(r, true),
-        ));
-    }
-    if r.has(Action::Update) {
-        // `ctx:validate` skips an empty value, so an empty string needs its own line: it is how a
-        // client clears an optional text field.
-        let clears: String = r
-            .fields
-            .iter()
-            .filter(|f| !f.required && matches!(f.kind, Kind::String | Kind::Datetime))
-            .map(|f| {
-                format!(
-                    "        if body.{n} == \"\" then\n            changes.{n} = \"\"\n        end\n",
-                    n = f.name
-                )
-            })
-            .collect();
-        let body_line = if clears.is_empty() {
-            ""
-        } else {
-            "        local body = ctx:json_body() or {}\n"
-        };
-        let sets: String = r
-            .fields
-            .iter()
-            .map(|f| {
-                format!(
-                    "        if data.{n} ~= nil then\n            changes.{n} = {v}\n        end\n",
-                    n = f.name,
-                    v = value_expr(f)
-                )
-            })
-            .collect();
-        blocks.push(format!(
-            "    app:put({path}, function(ctx)\n        if not find(ctx.params.id) then\n            return not_found(ctx, ctx.params.id)\n        end\n        local data, errs = ctx:validate({{\n{rules}        }})\n        if errs then\n            return invalid(ctx, errs)\n        end\n        local changes = {{}}\n{body_line}{sets}{clears}        if next(changes) ~= nil then\n            {class}:update(ctx.params.id, changes)\n        end\n        return ctx:json({{ {key} = present(find(ctx.params.id)) }})\n    end)\n",
-            path = lua_str(&format!("{base}/:id")),
-            rules = rules_table(r, false),
-        ));
-    }
-    if r.has(Action::Delete) {
-        blocks.push(format!(
-            "    app:delete({}, function(ctx)\n        if not find(ctx.params.id) then\n            return not_found(ctx, ctx.params.id)\n        end\n        {class}:destroy(ctx.params.id)\n        return ctx:json({{ deleted = true }})\n    end)\n",
-            lua_str(&format!("{base}/:id"))
-        ));
-    }
-    o.push_str(&blocks.join("\n"));
-    o.push_str("end\n");
-    o
 }
 
 /// What the admin reads: the resource as data (hidden fields included, so the admin can skip them).
@@ -400,20 +232,33 @@ pub fn render_test(r: &Resource) -> String {
     let body_fields: Vec<String> = r
         .fields
         .iter()
+        .filter(|f| r.scope.as_deref() != Some(f.name.as_str()))
         .filter(|f| f.required || f.default.is_none())
         .map(|f| format!("{} = {}", f.name, sample(f)))
         .collect();
     let body = "payload()".to_string();
     let payload = format!("{{ {} }}", body_fields.join(", "));
     let mut o = String::new();
-    o.push_str(
-        "local json = require(\"ob:json\")\nlocal router = require(\"ob:router\")\n\nlocal function app()\n    local a = router.new()\n    require(\"./routes\")(a)\n    return a\nend\n\n",
-    );
+    o.push_str("local json = require(\"ob:json\")\nlocal router = require(\"ob:router\")\n\n");
+    if r.fields.iter().any(|f| f.references.is_some()) {
+        o.push_str(
+            "-- The rows this resource points at belong to other resources: this file tests the routes of\n-- this one alone, so SQLite does not check the foreign keys here.\npcall(function()\n    require(\"ob:db\").default():exec(\"PRAGMA foreign_keys = OFF\")\nend)\n\n",
+        );
+    }
+    if r.scope.is_some() {
+        o.push_str(
+            "-- The signed-in user of the test: the routes only see this user's rows.\nlocal function signed_in(id)\n    return function(ctx, next)\n        ctx.user = { id = id }\n        return next()\n    end\nend\n\nlocal function app(user_id)\n    local a = router.new()\n    a:use(signed_in(user_id or 1))\n    require(\"./routes\")(a)\n    return a\nend\n\n",
+        );
+    } else {
+        o.push_str(
+            "local function app()\n    local a = router.new()\n    require(\"./routes\")(a)\n    return a\nend\n\n",
+        );
+    }
     o.push_str(&format!(
         "local n = 0\n-- A new payload every time: a unique field must not repeat.\nlocal function payload()\n    n = n + 1\n    return {payload}\nend\n\n"
     ));
     o.push_str(&format!(
-        "local function request(a, method, path, body)\n    return a:handle({{\n        method = method,\n        path = path,\n        headers = {{ [\"content-type\"] = \"application/json\" }},\n        body = body and json.encode(body) or nil,\n    }})\nend\n\ndescribe(\"{class} resource\", function()\n"
+        "local function request(a, method, path, body, query)\n    return a:handle({{\n        method = method,\n        path = path,\n        query = query,\n        headers = {{ [\"content-type\"] = \"application/json\" }},\n        body = body and json.encode(body) or nil,\n    }})\nend\n\ndescribe(\"{class} resource\", function()\n"
     ));
     let mut tests: Vec<String> = Vec::new();
     if r.has(Action::Create) {
@@ -449,6 +294,37 @@ pub fn render_test(r: &Resource) -> String {
     if r.has(Action::Create) && r.has(Action::Delete) {
         tests.push(format!(
             "    test(\"deletes a {key}\", function()\n        local a = app()\n        local created = json.decode(request(a, \"POST\", {p}, {body}).body).{key}\n        local id = created.id or created._id\n        expect(request(a, \"DELETE\", {p} .. \"/\" .. tostring(id)).status).to_be(200)\n    end)\n",
+            p = lua_str(&base)
+        ));
+    }
+    if r.has(Action::Create) && r.has(Action::Index) {
+        // Sorting is always on; a filter is tried with the first field whose sample value is plain.
+        let plain = r.fields.iter().find(|f| {
+            !f.unique
+                && !f.hidden
+                && r.scope.as_deref() != Some(f.name.as_str())
+                && f.format.is_none()
+                && matches!(f.kind, Kind::Integer | Kind::Boolean | Kind::String)
+        });
+        let filter = plain
+            .map(|f| {
+                format!(
+                    "        local filtered = request(a, \"GET\", {p}, nil, {{ {n} = tostring({v}) }})\n        expect(filtered.status).to_be(200)\n        expect(json.decode(filtered.body).total >= 1).to_be(true)\n",
+                    p = lua_str(&base),
+                    n = f.name,
+                    v = sample(f)
+                )
+            })
+            .unwrap_or_default();
+        tests.push(format!(
+            "    test(\"sorts and filters the list\", function()\n        local a = app()\n        request(a, \"POST\", {p}, {body})\n        local sorted = request(a, \"GET\", {p}, nil, {{ sort = \"-created_at,id\", per_page = \"5\" }})\n        expect(sorted.status).to_be(200)\n        expect(json.decode(sorted.body).per_page).to_be(5)\n{filter}    end)\n",
+            p = lua_str(&base)
+        ));
+    }
+    if let (Some(s), true) = (&r.scope, r.has(Action::Create) && r.has(Action::Show)) {
+        let _ = s;
+        tests.push(format!(
+            "    test(\"a {key} of another user is a 404, and no session is a 401\", function()\n        local created = json.decode(request(app(1), \"POST\", {p}, {body}).body).{key}\n        local id = created.id or created._id\n        expect(request(app(2), \"GET\", {p} .. \"/\" .. tostring(id)).status).to_be(404)\n        expect(request(app(1), \"GET\", {p} .. \"/\" .. tostring(id)).status).to_be(200)\n        local bare = router.new()\n        require(\"./routes\")(bare)\n        expect(request(bare, \"GET\", {p}).status).to_be(401)\n    end)\n",
             p = lua_str(&base)
         ));
     }

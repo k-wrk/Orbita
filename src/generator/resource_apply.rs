@@ -71,6 +71,41 @@ fn column(f: &Field) -> ModelColumn {
         not_null: f.required,
         unique: f.unique,
         default_sql: default_sql(f),
+        references: f.references.clone().map(|t| (t, "id".to_string())),
+    }
+}
+
+/// An index for a column the app filters by (a foreign key, the scope).
+fn index_up(table: &str, col: &str) -> String {
+    format!("CREATE INDEX IF NOT EXISTS idx_{table}_{col} ON {table}({col});")
+}
+
+/// The columns that get an index: every `references` and the scope.
+fn indexed(r: &Resource) -> Vec<&str> {
+    let mut cols: Vec<&str> = r
+        .fields
+        .iter()
+        .filter(|f| f.references.is_some())
+        .map(|f| f.name.as_str())
+        .collect();
+    if let Some(s) = r.scope.as_deref()
+        && !cols.contains(&s)
+    {
+        cols.push(s);
+    }
+    cols
+}
+
+fn updated_at_column() -> ModelColumn {
+    ModelColumn {
+        name: "updated_at".into(),
+        sql_type: "TEXT",
+        primary_key: false,
+        auto_increment: false,
+        not_null: false,
+        unique: false,
+        default_sql: None,
+        references: None,
     }
 }
 
@@ -83,6 +118,7 @@ fn table_columns(r: &Resource) -> Vec<ModelColumn> {
         not_null: false,
         unique: false,
         default_sql: None,
+        references: None,
     }];
     cols.extend(r.fields.iter().map(column));
     cols.push(ModelColumn {
@@ -93,7 +129,11 @@ fn table_columns(r: &Resource) -> Vec<ModelColumn> {
         not_null: false,
         unique: false,
         default_sql: Some("(datetime('now'))".into()),
+        references: None,
     });
+    if r.timestamps {
+        cols.push(updated_at_column());
+    }
     cols
 }
 
@@ -104,6 +144,9 @@ fn describe(f: &Field) -> String {
             s.push_str(", ");
             s.push_str(w);
         }
+    }
+    if let Some(t) = &f.references {
+        s.push_str(&format!(", references {t}"));
     }
     s
 }
@@ -155,6 +198,9 @@ pub fn plan(project: &Path, name: &str) -> Result<(Resource, Plan)> {
         if cur.store == Store::Sql {
             plan.up
                 .push(create_table_sql(&table, &table_columns(&cur), dialect) + ";");
+            for col in indexed(&cur) {
+                plan.up.push(index_up(&table, col));
+            }
             plan.down.push(format!("DROP TABLE IF EXISTS {table};"));
         }
         return Ok((cur, plan));
@@ -205,6 +251,9 @@ pub fn plan(project: &Path, name: &str) -> Result<(Resource, Plan)> {
                         ));
                         plan.down
                             .push(format!("ALTER TABLE {table} DROP COLUMN {};", f.name));
+                        if f.references.is_some() {
+                            plan.up.push(index_up(&table, &f.name));
+                        }
                     }
                 }
             }
@@ -259,6 +308,15 @@ pub fn plan(project: &Path, name: &str) -> Result<(Resource, Plan)> {
                         ));
                     }
                 }
+                if p.references != f.references {
+                    what.push("references changed".into());
+                    if sql {
+                        plan.notes.push(format!(
+                            "field {}: the foreign key of the existing column in {table} is not changed here. Write a migration by hand.",
+                            f.name
+                        ));
+                    }
+                }
                 if validation_of(p) != validation_of(f) {
                     what.push("validation changed".into());
                 }
@@ -277,6 +335,31 @@ pub fn plan(project: &Path, name: &str) -> Result<(Resource, Plan)> {
                 "field {} was removed: the code stops using it, but the data stays in {table}. Drop it with a hand-written migration if you want it gone.",
                 p.name
             ));
+        }
+    }
+    if prev.timestamps != cur.timestamps {
+        if cur.timestamps {
+            plan.changes.push("+ timestamps (updated_at)".into());
+            if sql {
+                plan.up
+                    .push(format!("ALTER TABLE {table} ADD COLUMN updated_at TEXT;"));
+                plan.down
+                    .push(format!("ALTER TABLE {table} DROP COLUMN updated_at;"));
+            }
+        } else {
+            plan.changes.push("- timestamps".into());
+            plan.notes.push(format!(
+                "timestamps was turned off: the code stops writing updated_at, the column stays in {table}."
+            ));
+        }
+    }
+    if prev.scope != cur.scope {
+        plan.changes.push(match &cur.scope {
+            Some(s) => format!("scope -> {s}"),
+            None => "scope removed".into(),
+        });
+        if sql && let Some(s) = cur.scope.as_deref() {
+            plan.up.push(index_up(&table, s));
         }
     }
     if prev.actions != cur.actions {
@@ -316,7 +399,11 @@ pub fn apply(project: &Path, name: &str) -> Result<Applied> {
     let stale = generated
         .iter()
         .any(|(p, text)| fs::read_to_string(p).ok().as_deref() != Some(text.as_str()));
-    if plan.is_empty() && !stale {
+    // A starter file that is gone (deleted to get a fresh one) is written again too.
+    let missing = ["model.tyl", "routes.tyl", &format!("{}_test.tyl", r.name)]
+        .iter()
+        .any(|f| !dir.join(f).exists());
+    if plan.is_empty() && !stale && !missing {
         out.plan = plan;
         return Ok(out);
     }

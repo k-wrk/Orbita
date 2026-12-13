@@ -102,6 +102,9 @@ pub struct Field {
     /// Shown, but not editable, in the admin.
     #[serde(default, skip_serializing_if = "is_false")]
     pub readonly: bool,
+    /// The table this integer column points at (`REFERENCES <table>(id)`, with an index). SQL only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub references: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -157,6 +160,13 @@ pub struct Resource {
     /// Page size of `index` (20 by default, at most 200).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub per_page: Option<u32>,
+    /// Adds an `updated_at` column that every update refreshes ("last modified").
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub timestamps: bool,
+    /// An integer field that holds the id of the signed-in user (`ctx.user.id`): the generated
+    /// routes only show, change and delete the rows of that user, and set it when creating one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
     #[serde(default, rename = "fields")]
     pub fields: Vec<Field>,
     #[serde(default, skip_serializing_if = "AdminSpec::is_empty")]
@@ -165,6 +175,9 @@ pub struct Resource {
 
 /// Names a resource cannot use for a field: the generated model owns them.
 const RESERVED: &[&str] = &["id", "_id", "created_at"];
+
+/// What `ctx:validate` and the routes treat as a column of the table besides the declared fields.
+pub const AUTO_COLUMNS: &[&str] = &["id", "_id", "created_at", "updated_at"];
 
 impl Resource {
     pub fn class(&self) -> String {
@@ -243,7 +256,7 @@ impl Resource {
                     f.name
                 )));
             }
-            if RESERVED.contains(&f.name.as_str()) {
+            if RESERVED.contains(&f.name.as_str()) || (self.timestamps && f.name == "updated_at") {
                 return Err(err(format!(
                     "field '{}' is reserved: the generated model adds it",
                     f.name
@@ -276,6 +289,26 @@ impl Resource {
                     f.name
                 )));
             }
+            if let Some(t) = &f.references {
+                if self.store != Store::Sql {
+                    return Err(err(format!(
+                        "field '{}': references needs store = \"sql\"",
+                        f.name
+                    )));
+                }
+                if f.kind != Kind::Integer {
+                    return Err(err(format!(
+                        "field '{}': references applies to integer fields",
+                        f.name
+                    )));
+                }
+                if !is_ident(t) {
+                    return Err(err(format!(
+                        "field '{}': references '{t}': use letters, digits and '_'",
+                        f.name
+                    )));
+                }
+            }
             if let Some(d) = &f.default {
                 let ok = match (f.kind, d) {
                     (Kind::String | Kind::Datetime, toml::Value::String(_)) => true,
@@ -293,9 +326,18 @@ impl Resource {
                 }
             }
         }
+        if let Some(s) = &self.scope {
+            match self.field(s) {
+                Some(f) if f.kind == Kind::Integer => {}
+                Some(_) => return Err(err(format!("scope '{s}' must be an integer field"))),
+                None => return Err(err(format!("scope '{s}' is not a field"))),
+            }
+        }
         let known = |what: &str, list: &[String]| -> Result<()> {
             for n in list {
-                if self.field(n).is_none() && !["id", "_id", "created_at"].contains(&n.as_str()) {
+                let auto =
+                    AUTO_COLUMNS.contains(&n.as_str()) && (n != "updated_at" || self.timestamps);
+                if self.field(n).is_none() && !auto {
                     return Err(err(format!("admin.{what}: '{n}' is not a field")));
                 }
             }
@@ -332,14 +374,15 @@ impl Resource {
                 },
                 required: s.required,
                 unique: s.unique,
-                default: None,
+                default: s.default.as_deref().map(|d| default_value(s.kind, d)),
                 min_length: None,
                 max_length: None,
-                one_of: Vec::new(),
+                one_of: s.one_of.clone(),
                 format: None,
                 label: None,
                 hidden: false,
                 readonly: false,
+                references: s.references.clone(),
             })
             .collect();
         let r = Resource {
@@ -349,6 +392,9 @@ impl Resource {
             path: None,
             actions: all_actions(),
             per_page: None,
+            // A new resource keeps a "last modified"; a file written by hand opts in.
+            timestamps: true,
+            scope: None,
             fields,
             admin: AdminSpec::default(),
         };
@@ -358,6 +404,27 @@ impl Resource {
 
     pub fn to_toml(&self) -> Result<String> {
         Ok(toml::to_string_pretty(self)?)
+    }
+}
+
+/// The TOML value of `default=<text>` for a field of `kind`; text that does not parse as the type
+/// stays a string, and `check` then refuses it with the usual message.
+fn default_value(kind: FieldKind, raw: &str) -> toml::Value {
+    let text = || toml::Value::String(raw.to_string());
+    match kind {
+        FieldKind::Integer => raw
+            .parse()
+            .map(toml::Value::Integer)
+            .unwrap_or_else(|_| text()),
+        FieldKind::Real => raw
+            .parse()
+            .map(toml::Value::Float)
+            .unwrap_or_else(|_| text()),
+        FieldKind::Boolean => raw
+            .parse()
+            .map(toml::Value::Boolean)
+            .unwrap_or_else(|_| text()),
+        _ => text(),
     }
 }
 

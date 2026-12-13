@@ -94,7 +94,7 @@ include = ["public/**"]
     write_if_missing(
         &project_dir.join("src/apps/home/routes/_layout.html"),
         &format!(
-            r#"<html lang="pt-BR">
+            r#"<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -141,6 +141,12 @@ include = ["public/**"]
     write_if_missing(
         &project_dir.join("src/apps/home/routes/index.html"),
         include_str!("../../templates/init_web_project/src/apps/home/routes/index.html"),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/apps/home/home_test.tyl"),
+        "local router = require(\"ob:router\")\n\nlocal function app()\n    return router.new():mount(\"/\", \"src/apps/home/routes\")\nend\n\ndescribe(\"home\", function()\n    test(\"GET / renders the page\", function()\n        local res = app():handle({ method = \"GET\", path = \"/\", headers = {} })\n        expect(res.status).to_be(200)\n        expect(res.body:find(\"<html\", 1, true) ~= nil).to_be(true)\n    end)\n\n    test(\"an unknown path renders the 404 page\", function()\n        local res = app():handle({ method = \"GET\", path = \"/nope\", headers = {} })\n        expect(res.status).to_be(404)\n    end)\nend)\n",
         &mut created,
     )?;
 
