@@ -58,10 +58,20 @@ pub fn parse_error(raw: &str) -> ParsedError {
     }
 
     // Pick primary location: prefer first app frame with a line number, else head_loc, else first frame
-    let primary = frames
-        .iter()
-        .find(|f| f.is_app && f.line.is_some())
-        .map(|f| (f.file.clone(), f.line))
+    // A syntax error names the broken file in its message; the stack only has the caller (`require`).
+    let syntax_loc = if kind == "SyntaxError" {
+        head_loc.clone()
+    } else {
+        None
+    };
+    let primary = syntax_loc
+        .map(|(f, l)| (f, Some(l)))
+        .or_else(|| {
+            frames
+                .iter()
+                .find(|f| f.is_app && f.line.is_some())
+                .map(|f| (f.file.clone(), f.line))
+        })
         .or_else(|| head_loc.map(|(f, l)| (f, Some(l))))
         .or_else(|| frames.first().map(|f| (f.file.clone(), f.line)));
 
@@ -333,10 +343,12 @@ pub fn format_error_with(
             st.bold_blue("-->")
         ));
 
+        // A syntax error at the end of the file points one line past the last one: show the last.
         if let Some((_, ref lines)) = source
             && line_no >= 1
-            && line_no <= lines.len()
+            && !lines.is_empty()
         {
+            let line_no = line_no.min(lines.len());
             let start = line_no.saturating_sub(3).max(1);
             let end = (line_no + 2).min(lines.len());
 

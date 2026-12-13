@@ -42,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `NO_COLOR`, `CLICOLOR_FORCE`, `FORCE_COLOR`, `CLICOLOR=0` and `TERM=dumb`. Until now the error report
   painted even when piped and ignored `NO_COLOR`. The unnamed frame of a file's top level, which showed as
   `function ' in '`, reads `in main chunk`.
+- **A thrown table is readable.** `error({ code = "E_PAY", message = "card expired" })` printed
+  `table: 0x...`; it now prints `card expired (code="E_PAY")`. The table that `pcall` returns is still the
+  same table (it only gains a `__tostring`, and only when it had no metatable).
+- **Syntax errors point at the broken file.** A syntax error in a module loaded with `require` showed the
+  file that required it; it now shows the module and the broken line. An error at the end of a file shows
+  the last line instead of no code.
 - **`ob tasks`** lists the `[scripts]` of `ob.toml` with the command each one runs (`--json` for tools).
 - `CollectedColumn::from_model_column`, so the generator asks the same questions as `ob db migrate --generate`.
 

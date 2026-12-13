@@ -139,6 +139,11 @@ pub fn prepare_source(raw: &str, filename: &str) -> Result<String> {
 fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
     let globals = lua.globals();
 
+    // A thrown table prints its fields, not `table: 0x...`.
+    lua.load(include_str!("thrown.lua"))
+        .set_name("__orb_thrown")
+        .exec()?;
+
     // Global `ob_jsx` for `.luax` / `.tylx` files
     let jsx_fn = create_jsx_fn(lua)?;
     globals.set("ob_jsx", jsx_fn.clone())?;

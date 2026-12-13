@@ -106,3 +106,38 @@ fn renders_laravel_style_dev_error_html() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_syntax_error_names_its_own_file_not_the_one_that_required_it() {
+    let dir = std::env::temp_dir().join("orbita_err_syntax_test");
+    let _ = std::fs::create_dir_all(&dir);
+    std::fs::write(
+        dir.join("bad.tyl"),
+        "local t = {\n  a = 1,\n  b = ,\n}\nreturn t\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("main.tyl"), "local m = require(\"./bad\")\n").unwrap();
+    let raw = format!(
+        "syntax error: {bad}:3: Expected identifier when parsing expression, got ','\nstack traceback:\n\t[C]: in function 'require'\n\t{main}:1: in ?",
+        bad = dir.join("bad.tyl").display(),
+        main = dir.join("main.tyl").display()
+    );
+    let out = format_error_with(&raw, &dir, None, &Style::plain());
+    assert!(out.contains("--> bad.tyl:3"), "{out}");
+    assert!(out.contains("b = ,"), "the broken line is shown: {out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_syntax_error_at_the_end_of_the_file_still_shows_the_last_line() {
+    let dir = std::env::temp_dir().join("orbita_err_eof_test");
+    let _ = std::fs::create_dir_all(&dir);
+    std::fs::write(dir.join("a.tyl"), "local x = 1\nprint(x\n").unwrap();
+    let raw = format!(
+        "syntax error: {}:3: Expected ')' (to close '(' at line 2), got <eof>",
+        dir.join("a.tyl").display()
+    );
+    let out = format_error_with(&raw, &dir, None, &Style::plain());
+    assert!(out.contains("a.tyl:3") && out.contains("print(x"), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

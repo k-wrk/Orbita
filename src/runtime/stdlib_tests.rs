@@ -161,3 +161,40 @@ async fn i18n_loads_catalogs_and_interpolates() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn a_thrown_table_prints_its_fields_and_stays_the_same_table() {
+    let rt = rt_all();
+    let uncaught = rt
+        .eval_source(
+            "error({ code = 'E_PAY', message = 'card expired', retry = false })",
+            "@thrown.tyl",
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        uncaught.contains("card expired (code=\"E_PAY\", retry=false)"),
+        "{uncaught}"
+    );
+    assert!(!uncaught.contains("table: 0x"), "{uncaught}");
+
+    // A caught error is the table that was thrown, and a string keeps the position of its caller.
+    rt.eval_source(
+        r#"
+        local t = { code = 7 }
+        local ok, e = pcall(error, t)
+        assert(not ok and e == t and e.code == 7)
+        local _, s = pcall(function() error("boom") end)
+        assert(s:find("boom", 1, true) and s:find(":", 1, true), s)
+        local _, s2 = pcall(function() error("plain", 0) end)
+        assert(s2 == "plain", s2)
+        local meta = setmetatable({ message = "mine" }, { __tostring = function() return "custom" end })
+        local _, m = pcall(error, meta)
+        assert(tostring(m) == "custom")
+        "#,
+        "@caught.tyl",
+    )
+    .await
+    .unwrap();
+}
