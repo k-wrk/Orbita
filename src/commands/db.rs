@@ -31,7 +31,7 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
             } else {
                 println!("Applied {} migration(s):", applied.len());
                 for name in applied {
-                    println!("  [OK] {name}");
+                    println!("  [{}] {name}", crate::style::Style::stdout().green("OK"));
                 }
             }
         }
@@ -42,7 +42,10 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
             } else {
                 println!("Rolled back {} migration(s):", rolled.len());
                 for name in rolled {
-                    println!("  [DOWN] {name}");
+                    println!(
+                        "  [{}] {name}",
+                        crate::style::Style::stdout().yellow("DOWN")
+                    );
                 }
             }
         }
@@ -64,7 +67,12 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
                 println!("No migrations found in migrations/.");
             } else {
                 for m in list {
-                    let tag = if m.applied { "applied" } else { "pending" };
+                    let st = crate::style::Style::stdout();
+                    let tag = if m.applied {
+                        st.green("applied")
+                    } else {
+                        st.yellow("pending")
+                    };
                     println!("  [{tag}] {}", m.name);
                 }
             }
@@ -139,7 +147,7 @@ async fn generate_from_models(cwd: &Path, name: Option<String>) -> Result<()> {
     let plan = schema_diff::diff(&models, &live, dialect);
 
     for note in &plan.notes {
-        println!("  note: {note}");
+        println!("  {} {note}", crate::style::Style::stdout().yellow("note:"));
     }
     if plan.is_empty() {
         if plan.notes.is_empty() {
@@ -219,7 +227,7 @@ async fn prepare(cwd: &Path, no_seed: bool) -> Result<()> {
     } else {
         println!("Migrations: applied {}.", applied.len());
         for name in &applied {
-            println!("  [OK] {name}");
+            println!("  [{}] {name}", crate::style::Style::stdout().green("OK"));
         }
     }
 

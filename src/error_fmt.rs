@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::style::Style;
+
 /// A single parsed frame from a Lua/TypeLua stack traceback.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StackFrame {
@@ -216,12 +218,23 @@ fn split_file_prefix(line: &str) -> Option<(&str, &str)> {
     None
 }
 
+/// The name of a frame. The Luau traceback of a file's top level has no function name and prints
+/// `function ' in '`; that frame is the main chunk.
+fn frame_name(raw: &str) -> String {
+    let t = raw.trim();
+    if t.is_empty() || t == "function ' in '" || t == "function '' in ''" {
+        "in main chunk".to_string()
+    } else {
+        t.to_string()
+    }
+}
+
 fn split_line_and_func(after: &str) -> (Option<usize>, String) {
     if let Some((line_str, func)) = after.split_once(':') {
         let num = line_str.trim().parse::<usize>().ok();
-        (num, func.trim().to_string())
+        (num, frame_name(func))
     } else {
-        (None, after.trim().to_string())
+        (None, frame_name(after))
     }
 }
 
@@ -278,6 +291,16 @@ pub fn format_terminal_error(
     project_dir: &Path,
     embedded: Option<&HashMap<String, Vec<u8>>>,
 ) -> String {
+    format_error_with(raw, project_dir, embedded, &Style::stderr())
+}
+
+/// `format_terminal_error` with the colors decided by the caller (`Style::plain()` for none).
+pub fn format_error_with(
+    raw: &str,
+    project_dir: &Path,
+    embedded: Option<&HashMap<String, Vec<u8>>>,
+    st: &Style,
+) -> String {
     let parsed = parse_error(raw);
     let mut out = String::new();
 
@@ -286,8 +309,9 @@ pub fn format_terminal_error(
 
     // Header: `error[Kind]: message`
     out.push_str(&format!(
-        "\x1b[1;31merror[{}]\x1b[0m\x1b[1m: {}\x1b[0m\n",
-        parsed.kind, parsed.message
+        "{}{}\n",
+        st.bold_red(format!("error[{}]", parsed.kind)),
+        st.bold(format!(": {}", parsed.message))
     ));
 
     // Source snippet block (if we have a file + line)
@@ -305,7 +329,8 @@ pub fn format_terminal_error(
         let pad = " ".repeat(gutter_w);
 
         out.push_str(&format!(
-            "{pad}\x1b[1;34m-->\x1b[0m {display_file}:{line_no}\n"
+            "{pad}{} {display_file}:{line_no}\n",
+            st.bold_blue("-->")
         ));
 
         if let Some((_, ref lines)) = source
@@ -315,14 +340,14 @@ pub fn format_terminal_error(
             let start = line_no.saturating_sub(3).max(1);
             let end = (line_no + 2).min(lines.len());
 
-            out.push_str(&format!("{pad} \x1b[1;34m|\x1b[0m\n"));
+            let bar = st.bold_blue("|");
+            out.push_str(&format!("{pad} {bar}\n"));
             for n in start..=end {
                 let src_line = &lines[n - 1];
                 if n == line_no {
                     out.push_str(&format!(
-                        "\x1b[1;31m{:>width$}\x1b[0m \x1b[1;34m|\x1b[0m {src_line}\n",
-                        n,
-                        width = gutter_w
+                        "{} {bar} {src_line}\n",
+                        st.bold_red(format!("{n:>gutter_w$}"))
                     ));
                     // Caret underline pointing at the non-whitespace span of the failing line
                     let leading_ws = src_line.chars().take_while(|c| c.is_whitespace()).count();
@@ -330,25 +355,26 @@ pub fn format_terminal_error(
                     let ws_pad = " ".repeat(leading_ws);
                     let carets = "^".repeat(trimmed_len);
                     out.push_str(&format!(
-                            "{pad} \x1b[1;34m|\x1b[0m {ws_pad}\x1b[1;31m{carets}\x1b[0m \x1b[31m{}\x1b[0m\n",
-                            parsed.message
-                        ));
+                        "{pad} {bar} {ws_pad}{} {}\n",
+                        st.bold_red(carets),
+                        st.red(&parsed.message)
+                    ));
                 } else {
                     out.push_str(&format!(
-                        "\x1b[34m{:>width$}\x1b[0m \x1b[1;34m|\x1b[0m \x1b[2m{src_line}\x1b[0m\n",
-                        n,
-                        width = gutter_w
+                        "{} {bar} {}\n",
+                        st.blue(format!("{n:>gutter_w$}")),
+                        st.dim(src_line)
                     ));
                 }
             }
-            out.push_str(&format!("{pad} \x1b[1;34m|\x1b[0m\n"));
+            out.push_str(&format!("{pad} {bar}\n"));
         }
     }
 
     // Concise stack trace (app frames first, dim internal frames)
     let app_frames: Vec<&StackFrame> = parsed.frames.iter().filter(|f| f.is_app).collect();
     if !app_frames.is_empty() {
-        out.push_str("  \x1b[1;33mstack trace:\x1b[0m\n");
+        out.push_str(&format!("  {}\n", st.bold_yellow("stack trace:")));
         for (i, frame) in app_frames.iter().take(8).enumerate() {
             let display_file = Path::new(&frame.file)
                 .strip_prefix(project_dir)
@@ -360,9 +386,10 @@ pub fn format_terminal_error(
                 None => display_file.to_string(),
             };
             out.push_str(&format!(
-                "    \x1b[2m{:>2}.\x1b[0m \x1b[36m{loc}\x1b[0m \x1b[2m{}\x1b[0m\n",
-                i + 1,
-                frame.func
+                "    {} {} {}\n",
+                st.dim(format!("{:>2}.", i + 1)),
+                st.cyan(&loc),
+                st.dim(&frame.func)
             ));
         }
     }
@@ -680,72 +707,4 @@ fn escape_html(s: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_mlua_runtime_error_with_stack_frames() {
-        let raw = "runtime error: ob:db invalid SQL identifier 'issues.id'\nstack traceback:\n\t[C]: in ?\n\tsrc/apps/issues/routes/issues/[id].tyl:12: in ?\n\t>[C]: in ?\n\tsrc/apps/issues/routes/issues/[id].tyl:8: in function 'load'\n\t[string \"__mlua_async_poll\"]:4: in ?";
-        let parsed = parse_error(raw);
-        assert_eq!(parsed.kind, "DatabaseError");
-        assert_eq!(parsed.message, "ob:db invalid SQL identifier 'issues.id'");
-        assert_eq!(
-            parsed.primary_file.as_deref(),
-            Some("src/apps/issues/routes/issues/[id].tyl")
-        );
-        assert_eq!(parsed.primary_line, Some(12));
-        assert!(parsed.frames.iter().filter(|f| f.is_app).count() == 2);
-    }
-
-    #[test]
-    fn formats_rust_style_terminal_error_with_source_snippet() {
-        let dir = std::env::temp_dir().join("orbita_err_fmt_test");
-        let _ = std::fs::create_dir_all(&dir);
-        let file = dir.join("demo.tyl");
-        std::fs::write(&file, "local a = 1\nlocal b = a.foo.bar\nprint(b)\n").unwrap();
-
-        let raw = format!(
-            "runtime error: attempt to index nil\nstack traceback:\n\t{}:2: in main chunk",
-            file.display()
-        );
-        let formatted = format_terminal_error(&raw, &dir, None);
-        assert!(formatted.contains("error[RuntimeError]"));
-        assert!(formatted.contains("demo.tyl:2"));
-        assert!(formatted.contains("-->"));
-        assert!(formatted.contains("local b = a.foo.bar"));
-        assert!(formatted.contains("^^^"));
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn renders_laravel_style_dev_error_html() {
-        let dir = std::env::temp_dir().join("orbita_err_html_test");
-        let _ = std::fs::create_dir_all(&dir);
-        let file = dir.join("route.tyl");
-        std::fs::write(
-            &file,
-            "return {\n  load = function(ctx)\n    error('boom')\n  end\n}\n",
-        )
-        .unwrap();
-
-        let raw = format!(
-            "runtime error: boom\nstack traceback:\n\t{}:3: in function 'load'",
-            file.display()
-        );
-        let req = RequestDebugInfo {
-            method: "GET".to_string(),
-            path: "/issues/1".to_string(),
-            query: "tab=comments".to_string(),
-            params: vec![("id".to_string(), "1".to_string())],
-        };
-        let html = render_dev_error_html(&raw, &req, &dir, None);
-        assert!(html.contains("Orbita Error Debugger"));
-        assert!(html.contains("RuntimeError"));
-        assert!(html.contains("boom"));
-        assert!(html.contains("error(&#39;boom&#39;)"));
-        assert!(html.contains("/issues/1"));
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+mod tests;

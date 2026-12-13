@@ -154,26 +154,37 @@ pub fn command(lua: &Lua, args: &[String]) -> anyhow::Result<()> {
                 Some(q) => vec![q.to_string()],
                 None => vec!["default".to_string()],
             };
+            let paint = crate::style::Style::stdout();
             println!(
-                "{:<16} {:>8} {:>8} {:>8} {:>8}  oldest",
-                "queue", "pending", "running", "done", "failed"
+                "{}",
+                paint.bold(format!(
+                    "{:<16} {:>8} {:>8} {:>8} {:>8}  oldest",
+                    "queue", "pending", "running", "done", "failed"
+                ))
             );
             for q in queues {
                 let st = rt.driver.stats(lua, Some(&q)).map_err(map)?;
+                let failed = format!("{:>8}", st.failed);
+                let failed = if st.failed > 0 {
+                    paint.bold_red(failed)
+                } else {
+                    paint.dim(failed)
+                };
+                let name = paint.cyan(format!("{q:<16}"));
                 println!(
-                    "{:<16} {:>8} {:>8} {:>8} {:>8}  {}s",
-                    q, st.pending, st.running, st.done, st.failed, st.oldest_age
+                    "{name} {:>8} {:>8} {:>8} {failed}  {}s",
+                    st.pending, st.running, st.done, st.oldest_age
                 );
             }
             let paused = rt.driver.paused(lua).unwrap_or_default();
             if !paused.is_empty() {
-                println!("paused: {}", paused.join(", "));
+                println!("{} {}", paint.yellow("paused:"), paused.join(", "));
             }
         }
         "failed" => {
             let jobs = rt.driver.failed(lua, 50).map_err(map)?;
             if jobs.is_empty() {
-                println!("no failed jobs");
+                println!("{}", crate::style::Style::stdout().green("no failed jobs"));
             }
             for j in jobs {
                 let first_line = j

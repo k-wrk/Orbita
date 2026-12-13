@@ -14,7 +14,7 @@ use crate::runtime::stdlib::RuntimeContext;
 // ============================================================================
 
 fn ansi_wrap(code: &str, text: &str) -> String {
-    format!("\x1b[{code}m{text}\x1b[0m")
+    crate::style::Style::stdout().paint(code, text)
 }
 
 pub fn render_box(title: &str, body: &str) -> String {
@@ -470,7 +470,7 @@ fn build_io_table(lua: &Lua) -> LuaResult<Table> {
     io_tbl.set(
         "error",
         lua.create_function(|_, msg: String| {
-            eprintln!("{} {msg}", ansi_wrap("1;31", "✖"));
+            eprintln!("{} {msg}", crate::style::Style::stderr().paint("1;31", "✖"));
             Ok(())
         })?,
     )?;

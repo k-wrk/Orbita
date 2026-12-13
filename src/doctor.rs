@@ -86,25 +86,43 @@ pub fn exit_failed(checks: &[Check], strict: bool) -> bool {
 }
 
 pub fn format_report(checks: &[Check]) -> String {
+    format_report_with(checks, &crate::style::Style::stdout())
+}
+
+/// `format_report` with the colors decided by the caller.
+pub fn format_report_with(checks: &[Check], st: &crate::style::Style) -> String {
     let width = checks.iter().map(|c| c.name.len()).max().unwrap_or(0);
     let mut out = String::new();
     for c in checks {
         let mark = match c.status {
-            Status::Ok => "ok  ",
-            Status::Warn => "warn",
-            Status::Fail => "FAIL",
+            Status::Ok => st.green("ok  "),
+            Status::Warn => st.bold_yellow("warn"),
+            Status::Fail => st.bold_red("FAIL"),
         };
-        out.push_str(&format!("[{mark}] {:<width$}  {}\n", c.name, c.message));
+        let message = match c.status {
+            Status::Ok => st.dim(&c.message),
+            Status::Warn => st.yellow(&c.message),
+            Status::Fail => st.red(&c.message),
+        };
+        out.push_str(&format!("[{mark}] {:<width$}  {message}\n", c.name));
     }
     let (w, f) = (
         checks.iter().filter(|c| c.status == Status::Warn).count(),
         checks.iter().filter(|c| c.status == Status::Fail).count(),
     );
+    let failed = if f > 0 {
+        st.bold_red(format!("{f} failed"))
+    } else {
+        format!("{f} failed")
+    };
+    let warnings = if w > 0 {
+        st.bold_yellow(format!("{w} warning(s)"))
+    } else {
+        format!("{w} warning(s)")
+    };
     out.push_str(&format!(
-        "\n{} check(s): {} failed, {} warning(s).\n",
-        checks.len(),
-        f,
-        w
+        "\n{} check(s): {failed}, {warnings}.\n",
+        checks.len()
     ));
     out
 }
@@ -623,168 +641,4 @@ fn resolve(dir: &Path, p: &str) -> PathBuf {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("ob-doctor-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    fn find<'a>(checks: &'a [Check], name: &str) -> &'a Check {
-        checks
-            .iter()
-            .find(|c| c.name == name)
-            .unwrap_or_else(|| panic!("no check '{name}' in {checks:#?}"))
-    }
-
-    #[test]
-    fn the_queue_check_probes_the_broker_and_names_what_is_missing() {
-        let mut cfg = AppConfig::default();
-        let mut out = Vec::new();
-        check_queue(&cfg, &mut out);
-        assert!(out.is_empty(), "the database driver adds nothing: {out:?}");
-
-        cfg.queue.driver = "rabbitmq".into();
-        cfg.queue.amqp_url = "amqp://u:secret@127.0.0.1:1/".into(); // nothing listens on port 1
-        check_queue(&cfg, &mut out);
-        let broker = out
-            .iter()
-            .find(|c| c.status == Status::Fail)
-            .expect("unreachable broker fails");
-        assert!(!broker.message.contains("secret"), "{}", broker.message);
-        assert!(
-            out.iter().any(|c| c.message.contains("[queue] store")),
-            "{out:?}"
-        );
-
-        let mut out = Vec::new();
-        cfg.queue.driver = "mybus".into();
-        check_queue(&cfg, &mut out);
-        assert!(out[0].message.contains("driver_module"), "{out:?}");
-    }
-
-    #[test]
-    fn host_port_drops_credentials_and_defaults_the_port() {
-        assert_eq!(
-            host_port("postgres://u:secret@db.internal:6432/app", 5432),
-            Some(("db.internal".into(), 6432))
-        );
-        assert_eq!(
-            host_port("mysql://root@localhost/app?ssl=1", 3306),
-            Some(("localhost".into(), 3306))
-        );
-        assert_eq!(
-            host_port("redis://127.0.0.1:6379/0", 6379),
-            Some(("127.0.0.1".into(), 6379))
-        );
-        assert_eq!(host_port("postgres://u:p@h:notaport/x", 5432), None);
-        assert_eq!(host_port("not a url", 1), None);
-        assert!(!format!("{:?}", host_port("postgres://u:secret@h/x", 1)).contains("secret"));
-    }
-
-    #[test]
-    fn backend_is_detected_from_the_url() {
-        assert_eq!(backend("postgresql://x"), Backend::Postgres);
-        assert_eq!(backend("MYSQL://x"), Backend::Mysql);
-        assert_eq!(backend("storage/app.db"), Backend::Sqlite);
-    }
-
-    #[test]
-    fn exit_status_follows_failures_and_strict_warnings() {
-        let ok = vec![Check::ok("a", "")];
-        let warn = vec![Check::ok("a", ""), Check::warn("b", "")];
-        let fail = vec![Check::fail("c", "")];
-        assert!(!exit_failed(&ok, true));
-        assert!(!exit_failed(&warn, false));
-        assert!(exit_failed(&warn, true));
-        assert!(exit_failed(&fail, false));
-    }
-
-    #[test]
-    fn a_directory_without_ob_toml_fails() {
-        let d = tmp("empty");
-        let checks = run_checks(&d);
-        assert_eq!(find(&checks, "ob.toml").status, Status::Fail);
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn a_broken_config_file_is_reported_not_ignored() {
-        let d = tmp("badcfg");
-        std::fs::write(d.join("config.toml"), "[server\nport = 1").unwrap();
-        let c = check_config_files(&d);
-        assert_eq!(c[0].status, Status::Fail);
-        assert!(c[0].message.contains("config.toml"));
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn production_requires_a_long_secret() {
-        let mut cfg = AppConfig::default();
-        cfg.app.env = "production".into();
-        cfg.app.secret = "short".into();
-        let c = check_production(&cfg, true);
-        assert_eq!(find(&c, "production secret").status, Status::Fail);
-        cfg.app.secret = "x".repeat(40);
-        let c = check_production(&cfg, true);
-        assert_eq!(find(&c, "production secret").status, Status::Ok);
-        assert!(
-            c.iter()
-                .any(|c| c.name == "production url" && c.status == Status::Warn)
-        );
-        cfg.app.env = "development".into();
-        assert!(
-            check_production(&cfg, true)
-                .iter()
-                .all(|c| c.status == Status::Ok)
-        );
-    }
-
-    #[test]
-    fn lockfile_drift_is_a_warning() {
-        let d = tmp("lock");
-        std::fs::write(d.join("ob.toml"), "[package]\nname = \"x\"\nversion = \"0.1.0\"\n\n[dependencies]\njson = \"acme/json@v1\"\n").unwrap();
-        let c = check_lockfile(&d);
-        assert_eq!(c[0].status, Status::Warn);
-        assert!(c[0].message.contains("not locked"));
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn unreachable_database_fails() {
-        let d = tmp("db");
-        let mut cfg = AppConfig::default();
-        // Port 1 on localhost: nothing listens there.
-        cfg.database.path = "postgres://u:pw@127.0.0.1:1/app".into();
-        let mut out = Vec::new();
-        assert!(!check_database(&d, &cfg, &mut out));
-        assert_eq!(out[0].status, Status::Fail);
-        assert!(
-            !out[0].message.contains("pw"),
-            "credentials leaked: {}",
-            out[0].message
-        );
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn an_unignored_secret_file_is_flagged() {
-        let d = tmp("git");
-        std::fs::write(d.join(".gitignore"), "target\n").unwrap();
-        std::fs::write(d.join(".env"), "A=1\n").unwrap();
-        assert_eq!(check_gitignore(&d)[0].status, Status::Warn);
-        std::fs::write(d.join(".gitignore"), "target\n.env\n").unwrap();
-        assert_eq!(check_gitignore(&d)[0].status, Status::Ok);
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn report_lists_every_check_and_a_summary() {
-        let r = format_report(&[Check::ok("a", "fine"), Check::fail("bb", "broken")]);
-        assert!(r.contains("[ok  ] a ") && r.contains("[FAIL] bb"));
-        assert!(r.contains("2 check(s): 1 failed, 0 warning(s)."));
-    }
-}
+mod tests;

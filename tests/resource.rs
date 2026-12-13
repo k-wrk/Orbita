@@ -304,3 +304,30 @@ fn ob_tasks_lists_the_scripts_of_the_manifest() {
     let scripts: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
     assert_eq!(scripts["test"], "ob test");
 }
+
+/// `ob tasks`, run by hand with the color switches the tests normally turn off.
+fn tasks_output(p: &Project, env: &[(&str, &str)]) -> String {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_ob"));
+    c.arg("tasks")
+        .current_dir(&p.dir)
+        .env_remove("NO_COLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .env_remove("FORCE_COLOR")
+        .env_remove("CLICOLOR");
+    for (k, v) in env {
+        c.env(k, v);
+    }
+    String::from_utf8_lossy(&c.output().expect("failed to run ob").stdout).into_owned()
+}
+
+#[test]
+fn colors_follow_the_terminal_and_the_usual_switches() {
+    let p = Project::new("colors");
+    // Piped (as here): plain text, so `ob tasks | grep` and CI logs have no escape codes.
+    assert!(!tasks_output(&p, &[]).contains('\x1b'));
+    // CLICOLOR_FORCE / FORCE_COLOR paint a pipe; NO_COLOR beats them; CLICOLOR=0 does not paint.
+    assert!(tasks_output(&p, &[("CLICOLOR_FORCE", "1")]).contains("\x1b[1;36m"));
+    assert!(tasks_output(&p, &[("FORCE_COLOR", "1")]).contains('\x1b'));
+    assert!(!tasks_output(&p, &[("CLICOLOR_FORCE", "1"), ("NO_COLOR", "1")]).contains('\x1b'));
+    assert!(!tasks_output(&p, &[("CLICOLOR_FORCE", "0")]).contains('\x1b'));
+}

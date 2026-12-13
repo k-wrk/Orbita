@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`ctx:validate` skips empty values, so the generated route handles it); `ob resource apply` writes a
   generated file again whenever it differs from what `ob` generates now, not only when the resource
   file changed.
+- **Colors for the command line.** Errors, `ob test`, `ob doctor`, `ob tasks`, `ob queue`, `ob db` and
+  `ob resource` use one color helper (`orbita::style`) that paints only on a terminal and honours
+  `NO_COLOR`, `CLICOLOR_FORCE`, `FORCE_COLOR`, `CLICOLOR=0` and `TERM=dumb`. Until now the error report
+  painted even when piped and ignored `NO_COLOR`. The unnamed frame of a file's top level, which showed as
+  `function ' in '`, reads `in main chunk`.
 - **`ob tasks`** lists the `[scripts]` of `ob.toml` with the command each one runs (`--json` for tools).
 - `CollectedColumn::from_model_column`, so the generator asks the same questions as `ob db migrate --generate`.
 

@@ -77,3 +77,15 @@ Rows appear in match order, most specific first.
 > **The entry point runs.** `ob routes` evaluates your entry file so the routes get registered:
 > top-level code (opening the database, creating tables, reading config) executes exactly as under
 > `ob run`. Only `http.serve` is skipped, so nothing listens on a port.
+
+## Colors
+
+`ob` colors its output (errors, `ob test`, `ob doctor`, `ob tasks`, `ob queue`, `ob db`, `ob resource`)
+only when the stream is a terminal, so a pipe or a redirected file gets plain text.
+
+| Variable | Effect |
+| :--- | :--- |
+| `NO_COLOR` (any non-empty value) | No colors, whatever else is set |
+| `CLICOLOR_FORCE=1` or `FORCE_COLOR=1` | Colors even when piped (a CI log that renders ANSI) |
+| `CLICOLOR=0` or `TERM=dumb` | No colors on a terminal |
+

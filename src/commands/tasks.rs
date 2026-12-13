@@ -4,16 +4,29 @@ use std::path::Path;
 use anyhow::Result;
 
 use crate::manifest::Manifest;
+use crate::style::Style;
 
 /// The table `ob tasks` prints: one line per script, the names padded to the longest one.
 pub fn format_tasks(scripts: &BTreeMap<String, String>) -> String {
+    format_tasks_with(scripts, &Style::stdout())
+}
+
+/// `format_tasks` with the colors decided by the caller.
+pub fn format_tasks_with(scripts: &BTreeMap<String, String>, st: &Style) -> String {
     if scripts.is_empty() {
         return "No scripts: add them under [scripts] in ob.toml, for example\n\n  [scripts]\n  dev = \"ob run src/main.tyl --watch\"\n".to_string();
     }
     let width = scripts.keys().map(|k| k.chars().count()).max().unwrap_or(0);
-    let mut out = String::from("Scripts in ob.toml (run one with `ob run <name>`):\n\n");
+    let mut out = format!(
+        "{}\n\n",
+        st.bold("Scripts in ob.toml (run one with `ob run <name>`):")
+    );
     for (name, command) in scripts {
-        out.push_str(&format!("  {name:<width$}  {command}\n"));
+        out.push_str(&format!(
+            "  {}  {}\n",
+            st.bold_cyan(format!("{name:<width$}")),
+            st.dim(command)
+        ));
     }
     out
 }
@@ -41,7 +54,7 @@ mod tests {
             "compile".to_string(),
             "ob build src/main.tyl --compile".to_string(),
         );
-        let text = format_tasks(&s);
+        let text = format_tasks_with(&s, &Style::plain());
         assert!(
             text.contains("  compile  ob build src/main.tyl --compile\n"),
             "{text}"
@@ -52,7 +65,7 @@ mod tests {
 
     #[test]
     fn no_scripts_explains_how_to_add_one() {
-        let text = format_tasks(&BTreeMap::new());
+        let text = format_tasks_with(&BTreeMap::new(), &Style::plain());
         assert!(
             text.contains("[scripts]") && text.contains("No scripts"),
             "{text}"

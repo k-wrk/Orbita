@@ -1,3 +1,4 @@
+use crate::style::Style;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -140,7 +141,7 @@ pub async fn run_tests(
                 .contains(&f.to_lowercase())
         });
         if filter.is_none() {
-            println!("\n{}", rel.display());
+            println!("\n{}", Style::stdout().cyan(rel.display()));
         }
 
         if reset {
@@ -171,21 +172,22 @@ pub async fn run_tests(
         let results: Table = run_fn.call_async(()).await?;
         let len = results.raw_len();
         if filter.is_some() && len > 0 {
-            println!("\n{}", rel.display());
+            println!("\n{}", Style::stdout().cyan(rel.display()));
         }
 
+        let st = Style::stdout();
         for i in 1..=len {
             let entry: Table = results.raw_get(i)?;
             let name: String = entry.get("name")?;
             let ok: bool = entry.get("ok")?;
             if ok {
                 total_passed += 1;
-                println!("  [PASS] {name}");
+                println!("  {} {name}", st.bold_green("[PASS]"));
             } else {
                 total_failed += 1;
                 let err: String = entry.get("error")?;
-                println!("  [FAIL] {name}");
-                println!("         {err}");
+                println!("  {} {}", st.bold_red("[FAIL]"), st.bold(&name));
+                println!("         {}", st.red(&err));
             }
         }
     }
@@ -196,9 +198,17 @@ pub async fn run_tests(
     {
         println!("\nNo test matches '{f}' (it is compared with test names and file paths).");
     }
+    let st = Style::stdout();
+    let passed = st.green(format!("{total_passed} passed"));
+    let failed = if total_failed == 0 {
+        st.dim(format!("{total_failed} failed"))
+    } else {
+        st.bold_red(format!("{total_failed} failed"))
+    };
     println!(
-        "\nSummary: {total_passed} passed, {total_failed} failed ({} file(s) in {elapsed}ms)",
-        files.len()
+        "\n{} {passed}, {failed} {}",
+        st.bold("Summary:"),
+        st.dim(format!("({} file(s) in {elapsed}ms)", files.len()))
     );
 
     // A filter that matches nothing is almost always a typo: do not let it pass a CI job.
