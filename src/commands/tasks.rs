@@ -28,8 +28,6 @@ pub fn format_tasks_with(scripts: &BTreeMap<String, String>, st: &Style) -> Stri
             st.dim(command)
         ));
     }
-    // A blank line at the end keeps the next shell prompt away from the table.
-    out.push('\n');
     out
 }
 
@@ -62,10 +60,7 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("  test     ob test\n"), "{text}");
-        assert!(
-            text.ends_with("ob test\n\n"),
-            "ends with a blank line: {text:?}"
-        );
+        assert!(text.ends_with("ob test\n"), "{text:?}");
         assert!(text.find("compile").unwrap() < text.find("test").unwrap());
     }
 

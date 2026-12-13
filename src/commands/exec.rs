@@ -127,7 +127,6 @@ pub async fn custom(
     let cmd_dir = cwd.join("src/commands");
     match name {
         None => {
-            println!();
             if !cmd_dir.is_dir() {
                 println!("No custom commands found in src/commands/.");
                 println!("Create one with: ob g command <name>");
@@ -153,7 +152,6 @@ pub async fn custom(
                     }
                 }
             }
-            println!();
         }
         Some(cmd_name) => {
             let clean = cmd_name.trim().replace([':', '-'], "_");
@@ -169,10 +167,7 @@ pub async fn custom(
                     })?;
             let p = permissions_or_allow_all(&perms);
             let rt = OrbRuntime::new(cwd.to_path_buf(), p, None, args)?;
-            println!();
-            let res = rt.run_file(&target).await;
-            println!();
-            res?;
+            rt.run_file(&target).await?;
         }
     }
     Ok(())

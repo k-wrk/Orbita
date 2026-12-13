@@ -1,7 +1,9 @@
 //! `ob` — the Orbita command line. All logic lives in the `orbita` library.
 
-use std::path::PathBuf;
+use std::io::IsTerminal;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -14,19 +16,48 @@ use orbita::commands::{
 use orbita::runtime::OrbRuntime;
 use orbita::{bundler, docs_cli, error_fmt, fmt_lint, lsp, repl, tailwind};
 
+/// Set once the command is surrounded by blank lines, so an error does not add a second one.
+static PADDED: AtomicBool = AtomicBool::new(false);
+
 #[tokio::main]
 async fn main() -> ExitCode {
     match run().await {
         Ok(code) => code,
         Err(err) => {
             let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            eprint!(
-                "{}",
-                error_fmt::format_terminal_error(&format!("{err:#}"), &cwd, None)
-            );
+            let text = error_fmt::format_terminal_error(&format!("{err:#}"), &cwd, None);
+            if PADDED.load(Ordering::Relaxed) {
+                // The blank line before is already printed; add the one after.
+                let body = text.trim_start_matches('\n');
+                eprint!("{body}");
+                if !body.ends_with("\n\n") {
+                    eprintln!();
+                }
+            } else {
+                eprint!("{text}");
+            }
             ExitCode::from(1)
         }
     }
+}
+
+/// On a terminal, human-readable output sits between two blank lines. Piped output is left alone
+/// (scripts and tests read it as is), and so are the JSON modes and the language server.
+fn wants_padding(command: &Commands) -> bool {
+    padding_for(std::io::stdout().is_terminal(), command)
+}
+
+fn padding_for(is_terminal: bool, command: &Commands) -> bool {
+    if !is_terminal {
+        return false;
+    }
+    !matches!(
+        command,
+        Commands::Lsp
+            | Commands::Doctor { json: true, .. }
+            | Commands::Routes { json: true, .. }
+            | Commands::Tasks { json: true }
+    )
 }
 
 async fn run() -> Result<ExitCode> {
@@ -45,13 +76,46 @@ async fn run() -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    let command = Cli::parse().command;
+    let command = match Cli::try_parse() {
+        Ok(cli) => cli.command,
+        // `--help`, `--version` and usage errors are commands too: same blank lines around them.
+        Err(e) => {
+            let tty = if e.use_stderr() {
+                std::io::stderr().is_terminal()
+            } else {
+                std::io::stdout().is_terminal()
+            };
+            if tty {
+                println!();
+            }
+            let _ = e.print();
+            if tty {
+                println!();
+            }
+            return Ok(ExitCode::from(u8::try_from(e.exit_code()).unwrap_or(2)));
+        }
+    };
     // A project that pins an Orbita version runs on that version. `install` and `self` are what
     // fix a mismatch, so they never hand over; `doctor` reports a missing version instead of
     // refusing.
     if !matches!(command, Commands::Install { .. } | Commands::SelfCmd { .. }) {
         orbita::toolchain::dispatch_if_needed(&cwd, matches!(command, Commands::Doctor { .. }))?;
     }
+
+    let padded = wants_padding(&command);
+    if padded {
+        println!();
+        PADDED.store(true, Ordering::Relaxed);
+    }
+    let result = execute(&cwd, command).await;
+    if padded && result.is_ok() {
+        println!();
+    }
+    result
+}
+
+async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
+    let cwd = cwd.to_path_buf();
     // Commands that start the application refuse a configuration that would silently fall back
     // to defaults. `doctor` and `config show` report instead of refusing.
     if matches!(
@@ -163,4 +227,36 @@ async fn run() -> Result<ExitCode> {
     }
 
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_terminal_gets_blank_lines_around_the_output_and_a_pipe_does_not() {
+        let tasks = Commands::Tasks { json: false };
+        assert!(padding_for(true, &tasks));
+        assert!(!padding_for(false, &tasks));
+    }
+
+    #[test]
+    fn json_output_and_the_language_server_are_left_alone() {
+        assert!(!padding_for(true, &Commands::Tasks { json: true }));
+        assert!(!padding_for(
+            true,
+            &Commands::Doctor {
+                json: true,
+                strict: false
+            }
+        ));
+        assert!(!padding_for(true, &Commands::Lsp));
+        assert!(padding_for(
+            true,
+            &Commands::Doctor {
+                json: false,
+                strict: false
+            }
+        ));
+    }
 }

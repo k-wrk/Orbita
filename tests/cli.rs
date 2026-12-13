@@ -1593,3 +1593,59 @@ fn the_cache_section_of_config_toml_is_applied() {
         "v"
     );
 }
+
+/// Ctrl+C on `ob run --watch` with a server and an open connection must end the process; a watch
+/// that survived left a server holding the port after the terminal was closed.
+#[cfg(unix)]
+#[test]
+fn ctrl_c_ends_watch_mode_even_with_a_connection_open() {
+    use std::io::Write;
+    let p = Project::new("watch-sigint");
+    let port = free_port();
+    p.write(
+        "w.tyl",
+        &format!(
+            r#"local http = require("ob:http")
+local router = require("ob:router")
+local app = router.new():get("/hello", function(ctx) return ctx:text("hi") end)
+http.serve({{ host = "127.0.0.1", port = {port} }}, app:handler())
+"#
+        ),
+    );
+    let mut server = Command::new(env!("CARGO_BIN_EXE_ob"))
+        .args(["run", "--watch", "w.tyl", "-A"])
+        .current_dir(&p.dir)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let addr = format!("127.0.0.1:{port}");
+    let up = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::net::TcpStream::connect(&addr).is_ok()
+    });
+    assert!(up, "the server did not start");
+
+    // A keep-alive connection that stays open while the signal arrives.
+    let mut idle = std::net::TcpStream::connect(&addr).unwrap();
+    idle.write_all(b"GET /hello HTTP/1.1\r\nHost: x\r\n\r\n")
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+
+    Command::new("kill")
+        .args(["-INT", &server.id().to_string()])
+        .status()
+        .unwrap();
+    let started = std::time::Instant::now();
+    let stopped = loop {
+        if server.try_wait().unwrap().is_some() {
+            break true;
+        }
+        if started.elapsed() > std::time::Duration::from_secs(12) {
+            let _ = server.kill();
+            break false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    assert!(stopped, "Ctrl+C did not end `ob run --watch`");
+}

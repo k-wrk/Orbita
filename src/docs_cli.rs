@@ -326,7 +326,9 @@ pub fn search_text(query: &str) -> Result<String> {
 }
 
 pub fn search_docs(query: &str) -> Result<()> {
-    print!("{}", search_text(query)?);
+    // The result of each topic ends with a blank line; the last one is `ob`'s own, printed after
+    // every command.
+    println!("{}", search_text(query)?.trim_end());
     Ok(())
 }
 

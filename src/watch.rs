@@ -15,6 +15,39 @@ pub fn watch_boot_id() -> u64 {
     WATCH_BOOT_ID.load(Ordering::Relaxed)
 }
 
+/// Waits for Ctrl+C. On Unix the handler is installed when this is created, so no signal is lost
+/// between two polls; creating it also stops the default action (the process no longer dies on the
+/// first Ctrl+C by itself), which is why `run_watch` has to end the process on its own.
+struct Interrupt {
+    #[cfg(unix)]
+    sig: Option<tokio::signal::unix::Signal>,
+}
+
+impl Interrupt {
+    fn new() -> Self {
+        Interrupt {
+            #[cfg(unix)]
+            sig: tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).ok(),
+        }
+    }
+
+    async fn next(&mut self) {
+        #[cfg(unix)]
+        match self.sig.as_mut() {
+            Some(sig) => {
+                sig.recv().await;
+            }
+            None => std::future::pending::<()>().await,
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+/// How long a server gets to finish its open requests after Ctrl+C (the server itself waits up to
+/// five seconds).
+const STOP_GRACE: Duration = Duration::from_secs(7);
+
 /// Runs a file in `--watch` mode, reloading automatically when changes are saved.
 /// Supports both one-off scripts and long-running HTTP servers (`http.serve`).
 pub async fn run_watch(
@@ -29,6 +62,7 @@ pub async fn run_watch(
     );
 
     let mut snapshot = take_snapshot(project_dir);
+    let mut interrupt = Interrupt::new();
 
     loop {
         if let Ok(n) = crate::js_compiler::compile_project_islands(project_dir)
@@ -49,6 +83,19 @@ pub async fn run_watch(
             tokio::select! {
                 _ = &mut run_fut, if !finished => {
                     finished = true;
+                }
+                _ = interrupt.next() => {
+                    // Ctrl+C ends the watch. A server got the same signal and is finishing its open
+                    // requests: let it, but not for long, and a second Ctrl+C ends it at once.
+                    if !finished {
+                        println!("[watch] Stopping (Ctrl+C again to force)...");
+                        tokio::select! {
+                            _ = &mut run_fut => {}
+                            _ = tokio::time::sleep(STOP_GRACE) => {}
+                            _ = interrupt.next() => {}
+                        }
+                    }
+                    return Ok(());
                 }
                 _ = tokio::time::sleep(Duration::from_millis(250)) => {
                     let next = take_snapshot(project_dir);

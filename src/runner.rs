@@ -78,6 +78,11 @@ pub async fn run_script(
         cmd.env(crate::toolchain::BIN_ENV, exe);
     }
 
+    // Ctrl+C reaches the script and this process together (same terminal group). This process stays
+    // until the script ends, so the shell prompt does not come back while the script is still
+    // finishing its work and printing.
+    let _interrupt = IgnoreInterrupt::new();
+
     let status = cmd
         .current_dir(project_dir)
         .env("OB_PACKAGES_DIR", &abs_packages_dir)
@@ -91,7 +96,56 @@ pub async fn run_script(
             source,
         })?;
 
-    Ok(status.code().unwrap_or(1))
+    Ok(exit_code(&status))
+}
+
+/// The exit code of a script; a script stopped by a signal reports `128 + signal`, as a shell does.
+fn exit_code(status: &std::process::ExitStatus) -> i32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(sig) = status.signal() {
+            return 128 + sig;
+        }
+    }
+    status.code().unwrap_or(1)
+}
+
+/// While alive, Ctrl+C does not end this process (the script gets it and decides).
+struct IgnoreInterrupt {
+    #[cfg(unix)]
+    _signal: Option<tokio::signal::unix::Signal>,
+    #[cfg(not(unix))]
+    _task: tokio::task::JoinHandle<()>,
+}
+
+impl IgnoreInterrupt {
+    fn new() -> Self {
+        #[cfg(unix)]
+        {
+            IgnoreInterrupt {
+                _signal: tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
+                    .ok(),
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            IgnoreInterrupt {
+                _task: tokio::spawn(async {
+                    loop {
+                        let _ = tokio::signal::ctrl_c().await;
+                    }
+                }),
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
+impl Drop for IgnoreInterrupt {
+    fn drop(&mut self) {
+        self._task.abort();
+    }
 }
 
 /// Prints a clean tree of declared dependencies, versions, status and SHA-256 prefix.

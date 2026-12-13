@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- On a terminal, every `ob` command (help, version and usage errors included) prints one blank line
+  before its output and one after it, so the prompt never touches the text. Piped output, `--json` and
+  `ob lsp` are unchanged. `ob tasks`, `ob test`, `ob search` and `ob cmd` no longer add blank lines of
+  their own at the edges.
 - **BREAKING (behaviour).** The `[cache]` section of `config.toml` (and `CACHE_DRIVER`, `REDIS_URL`) is
   applied when the app starts. It was parsed and then ignored, so the cache stayed in memory unless the
   code called `cache.use(...)`. An app that set `driver = "sqlite"` or `"redis"` there now really uses it
@@ -55,6 +59,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ob run --watch` did not stop on Ctrl+C when a server was running: the watch loop kept the process
+  alive after the server had shut down, leaving it (and its port) behind once the terminal closed.
+  Ctrl+C now ends the watch after the server finishes its open requests (at most seven seconds; a
+  second Ctrl+C stops at once). `ob run <script>` stays until its script has finished instead of
+  returning the prompt early, and reports `128 + signal` when the script was killed by one.
 - The documentation told you to install packages with `ob install`; the command is `ob sync`.
 - A handler that waits (the disk of `ob:storage`, the network, `cron.sleep`) failed with `attempt to
   yield across metamethod/C-call boundary` behind `router.csrf()`, `rate_limit`, `security_headers`,

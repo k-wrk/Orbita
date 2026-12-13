@@ -639,8 +639,12 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     }
                 }
 
-                // Drains in-flight connections for up to 5 seconds on shutdown
-                let _ = tokio::time::timeout(Duration::from_secs(5), graceful.shutdown()).await;
+                // Drains in-flight connections for up to 5 seconds on shutdown; a second Ctrl+C
+                // stops waiting.
+                tokio::select! {
+                    _ = tokio::time::timeout(Duration::from_secs(5), graceful.shutdown()) => {}
+                    _ = tokio::signal::ctrl_c() => {}
+                }
                 Ok(())
             }
         })?,

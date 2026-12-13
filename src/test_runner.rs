@@ -133,6 +133,7 @@ pub async fn run_tests(
     let mut total_passed = 0usize;
     let mut total_failed = 0usize;
 
+    let mut printed_a_file = false;
     for file in &files {
         let rel = file.strip_prefix(project_dir).unwrap_or(file);
         let file_matches = filter.is_some_and(|f| {
@@ -141,7 +142,11 @@ pub async fn run_tests(
                 .contains(&f.to_lowercase())
         });
         if filter.is_none() {
-            println!("\n{}", Style::stdout().cyan(rel.display()));
+            // A blank line between files; the first one follows the blank line `ob` prints before
+            // every command.
+            let gap = if printed_a_file { "\n" } else { "" };
+            println!("{gap}{}", Style::stdout().cyan(rel.display()));
+            printed_a_file = true;
         }
 
         if reset {
@@ -172,7 +177,9 @@ pub async fn run_tests(
         let results: Table = run_fn.call_async(()).await?;
         let len = results.raw_len();
         if filter.is_some() && len > 0 {
-            println!("\n{}", Style::stdout().cyan(rel.display()));
+            let gap = if printed_a_file { "\n" } else { "" };
+            println!("{gap}{}", Style::stdout().cyan(rel.display()));
+            printed_a_file = true;
         }
 
         let st = Style::stdout();
@@ -196,7 +203,8 @@ pub async fn run_tests(
     if let Some(f) = filter
         && total_passed + total_failed == 0
     {
-        println!("\nNo test matches '{f}' (it is compared with test names and file paths).");
+        let gap = if printed_a_file { "\n" } else { "" };
+        println!("{gap}No test matches '{f}' (it is compared with test names and file paths).");
     }
     let st = Style::stdout();
     let passed = st.green(format!("{total_passed} passed"));
