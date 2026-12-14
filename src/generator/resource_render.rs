@@ -159,9 +159,18 @@ pub fn render_model(r: &Resource) -> String {
     if r.timestamps {
         out.push_str("    updated_at = db.datetime(),\n");
     }
-    out.push_str(&format!(
-        "}})\n\nconn:create_tables({class})\n\nreturn {class}\n"
-    ));
+    out.push_str(&format!("}})\n\nconn:create_tables({class})\n\n"));
+    if let Some((f, _)) = r.expiry() {
+        // A table object cannot be given methods, so the model is wrapped: the two new functions,
+        // and every other call goes to the table. `os.date("!...")` is UTC in the format the
+        // datetime columns hold, so the comparison is textual.
+        out.push_str(&format!(
+            "-- Rows past their `{n}`. `expired()` is a query you can count or read; `prune_expired()` deletes\n-- them and returns how many went (`ob db prune` calls it for every resource that has one).\nlocal base = {class}\n\nlocal function cutoff()\n    return os.date(\"!%Y-%m-%d %H:%M:%S\")\nend\n\n{class} = setmetatable({{\n    expired = function()\n        return base:select():where(\"{n}\", \"<\", cutoff())\n    end,\n    prune_expired = function()\n        return conn:exec(\"DELETE FROM {t} WHERE {n} < ?\", {{ cutoff() }})\n    end,\n}}, {{\n    __index = function(_, key)\n        local member = base[key]\n        if type(member) == \"function\" then\n            return function(_, ...)\n                return member(base, ...)\n            end\n        end\n        return member\n    end,\n}})\n\n",
+            n = f.name,
+            t = table
+        ));
+    }
+    out.push_str(&format!("return {class}\n"));
     out
 }
 
@@ -233,7 +242,7 @@ pub fn render_test(r: &Resource) -> String {
         .fields
         .iter()
         .filter(|f| r.scope.as_deref() != Some(f.name.as_str()))
-        .filter(|f| f.required || f.default.is_none())
+        .filter(|f| f.required || !f.has_default())
         .map(|f| format!("{} = {}", f.name, sample(f)))
         .collect();
     let body = "payload()".to_string();
@@ -245,7 +254,36 @@ pub fn render_test(r: &Resource) -> String {
             "-- The rows this resource points at belong to other resources: this file tests the routes of\n-- this one alone, so SQLite does not check the foreign keys here.\npcall(function()\n    require(\"ob:db\").default():exec(\"PRAGMA foreign_keys = OFF\")\nend)\n\n",
         );
     }
-    if r.scope.is_some() {
+    if let Some(m) = &r.membership {
+        // User 1 may do everything, user 3 only holds a role that reads, user 2 is nobody.
+        let top = m
+            .roles
+            .delete
+            .first()
+            .or(m.roles.write.first())
+            .cloned()
+            .unwrap_or_default();
+        let viewer = m
+            .roles
+            .read
+            .iter()
+            .find(|v| !m.roles.write.contains(v))
+            .cloned();
+        o.push_str(&format!(
+            "-- The join table of the memberships: users 1 and 3 belong to parent 1, user 2 to nothing.\nlocal conn = require(\"ob:db\").default()\nconn:exec(\"CREATE TABLE IF NOT EXISTS {t} (id INTEGER PRIMARY KEY AUTOINCREMENT, {p} INTEGER NOT NULL, user_id INTEGER NOT NULL, role TEXT NOT NULL)\")\nconn:exec(\"INSERT INTO {t} ({p}, user_id, role) VALUES (1, 1, '{top}')\")\n",
+            t = m.table,
+            p = m.parent,
+            top = top,
+        ));
+        if let Some(v) = &viewer {
+            o.push_str(&format!(
+                "conn:exec(\"INSERT INTO {} ({}, user_id, role) VALUES (1, 3, '{v}')\")\n",
+                m.table, m.parent
+            ));
+        }
+        o.push('\n');
+    }
+    if r.scope.is_some() || r.membership.is_some() {
         o.push_str(
             "-- The signed-in user of the test: the routes only see this user's rows.\nlocal function signed_in(id)\n    return function(ctx, next)\n        ctx.user = { id = id }\n        return next()\n    end\nend\n\nlocal function app(user_id)\n    local a = router.new()\n    a:use(signed_in(user_id or 1))\n    require(\"./routes\")(a)\n    return a\nend\n\n",
         );
@@ -266,7 +304,7 @@ pub fn render_test(r: &Resource) -> String {
             "    test(\"creates a {key}\", function()\n        local res = request(app(), \"POST\", {p}, {body})\n        expect(res.status).to_be(201)\n        expect(json.decode(res.body).{key} ~= nil).to_be(true)\n    end)\n",
             p = lua_str(&base)
         ));
-        if r.fields.iter().any(|f| f.required && f.default.is_none()) {
+        if r.fields.iter().any(|f| f.required && !f.has_default()) {
             tests.push(format!(
                 "    test(\"an empty body is a 422 problem document\", function()\n        local res = request(app(), \"POST\", {p}, {{}})\n        expect(res.status).to_be(422)\n        expect(json.decode(res.body).code).to_be(\"validation_failed\")\n    end)\n",
                 p = lua_str(&base)
@@ -318,6 +356,29 @@ pub fn render_test(r: &Resource) -> String {
             .unwrap_or_default();
         tests.push(format!(
             "    test(\"sorts and filters the list\", function()\n        local a = app()\n        request(a, \"POST\", {p}, {body})\n        local sorted = request(a, \"GET\", {p}, nil, {{ sort = \"-created_at,id\", per_page = \"5\" }})\n        expect(sorted.status).to_be(200)\n        expect(json.decode(sorted.body).per_page).to_be(5)\n{filter}    end)\n",
+            p = lua_str(&base)
+        ));
+    }
+    if let (Some(m), true) = (&r.membership, r.has(Action::Create) && r.has(Action::Show)) {
+        tests.push(format!(
+            "    test(\"a {key} of a parent the user does not belong to is a 404, and no session is a 401\", function()\n        local created = json.decode(request(app(1), \"POST\", {p}, {body}).body).{key}\n        local id = created.id or created._id\n        expect(request(app(2), \"GET\", {p} .. \"/\" .. tostring(id)).status).to_be(404)\n        expect(request(app(1), \"GET\", {p} .. \"/\" .. tostring(id)).status).to_be(200)\n        local bare = router.new()\n        require(\"./routes\")(bare)\n        expect(request(bare, \"GET\", {p}).status).to_be(401)\n    end)\n",
+            p = lua_str(&base)
+        ));
+        if m.roles.read.iter().any(|v| !m.roles.write.contains(v)) {
+            let mut writes = String::new();
+            if r.has(Action::Update) {
+                writes.push_str(&format!("        expect(request(app(3), \"PUT\", {p} .. \"/\" .. tostring(id), {body}).status).to_be(403)\n", p = lua_str(&base)));
+            }
+            if r.has(Action::Delete) {
+                writes.push_str(&format!("        expect(request(app(3), \"DELETE\", {p} .. \"/\" .. tostring(id)).status).to_be(403)\n", p = lua_str(&base)));
+            }
+            tests.push(format!(
+                "    test(\"a role that only reads can show a {key} but not create, change or delete one\", function()\n        local created = json.decode(request(app(1), \"POST\", {p}, {body}).body).{key}\n        local id = created.id or created._id\n        expect(request(app(3), \"GET\", {p} .. \"/\" .. tostring(id)).status).to_be(200)\n        expect(request(app(3), \"POST\", {p}, {body}).status).to_be(403)\n{writes}    end)\n",
+                p = lua_str(&base)
+            ));
+        }
+        tests.push(format!(
+            "    test(\"the list only holds the rows of the parents the user belongs to\", function()\n        request(app(1), \"POST\", {p}, {body})\n        expect(json.decode(request(app(1), \"GET\", {p}).body).total >= 1).to_be(true)\n        expect(json.decode(request(app(2), \"GET\", {p}).body).total).to_be(0)\n    end)\n",
             p = lua_str(&base)
         ));
     }

@@ -5,37 +5,59 @@ use std::path::Path;
 
 use anyhow::Result;
 
-/// Adds `require("./apps/<name>/routes")(app)` before `http.serve(` in `src/main.tyl` (or
-/// `main.lua`). Returns the file that changed, or `None` when it was already there or the file is
-/// not the shape the scaffold writes (no `local app =` or no `http.serve(`): the caller then prints
-/// the line for the user to place.
+/// Adds `require("./apps/<name>/routes")(app)` where the application is built: before
+/// `return app` in `src/app.tyl` (the scaffold's `create_app`), or before `http.serve(` in
+/// `src/main.tyl` for a project that builds the app there. Returns the file that changed, or `None`
+/// when the line was already there or no file has the shape the scaffold writes: the caller then
+/// prints the line for the user to place.
 pub fn register_routes(project: &Path, name: &str) -> Result<Option<String>> {
-    for rel in ["src/main.tyl", "src/main.lua"] {
-        let path = project.join(rel);
-        let Ok(text) = fs::read_to_string(&path) else {
+    let line = format!("require(\"./apps/{name}/routes\")(app)");
+    let mut changed = None;
+    for rel in ["src/app.tyl", "src/app.lua", "src/main.tyl", "src/main.lua"] {
+        let Ok(text) = fs::read_to_string(project.join(rel)) else {
             continue;
         };
-        let line = format!("require(\"./apps/{name}/routes\")(app)");
-        if text.contains(&line) || text.contains(&format!("apps/{name}/routes")) {
+        if text.contains(&format!("apps/{name}/routes")) {
+            // Already wired, in this file or where the app is built.
             return Ok(None);
         }
-        if !text.contains("local app =") {
-            return Ok(None);
+        if changed.is_some() || !text.contains("local app =") {
+            continue;
         }
-        let Some(at) = text.find("http.serve(") else {
-            return Ok(None);
+        let Some(out) = insert_line(&text, &line, rel.contains("app.")) else {
+            continue;
         };
-        // Insert at the start of the line that holds `http.serve(`.
-        let at = text[..at].rfind('\n').map_or(0, |i| i + 1);
-        let mut out = String::with_capacity(text.len() + line.len() + 1);
-        out.push_str(&text[..at]);
-        out.push_str(&line);
-        out.push('\n');
-        out.push_str(&text[at..]);
-        fs::write(&path, out)?;
-        return Ok(Some(rel.to_string()));
+        fs::write(project.join(rel), out)?;
+        changed = Some(rel.to_string());
     }
-    Ok(None)
+    Ok(changed)
+}
+
+/// `text` with `line` placed before the `return app` of `create_app` (`in_factory`) or before the
+/// `http.serve(` call; `None` when that anchor is not there.
+fn insert_line(text: &str, line: &str, in_factory: bool) -> Option<String> {
+    let (at, indent) = if in_factory {
+        // The last `return app` of the file, with the indentation it has.
+        let mut found = None;
+        let mut offset = 0;
+        for l in text.split_inclusive('\n') {
+            if l.trim() == "return app" {
+                found = Some((offset, &l[..l.len() - l.trim_start().len()]));
+            }
+            offset += l.len();
+        }
+        found?
+    } else {
+        let at = text.find("http.serve(")?;
+        (text[..at].rfind('\n').map_or(0, |i| i + 1), "")
+    };
+    let mut out = String::with_capacity(text.len() + line.len() + 8);
+    out.push_str(&text[..at]);
+    out.push_str(indent);
+    out.push_str(line);
+    out.push('\n');
+    out.push_str(&text[at..]);
+    Some(out)
 }
 
 #[cfg(test)]
@@ -62,6 +84,48 @@ mod tests {
         assert!(
             text.ends_with("require(\"./apps/task/routes\")(app)\nhttp.serve(app:handler())\n"),
             "{text}"
+        );
+        assert_eq!(register_routes(&dir, "task").unwrap(), None);
+    }
+
+    fn project_with_app(app: &str, main: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "ob-register-app-{}-{}",
+            std::process::id(),
+            app.len() + main.len()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/app.tyl"), app).unwrap();
+        fs::write(dir.join("src/main.tyl"), main).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_line_goes_into_create_app_when_the_app_lives_in_its_own_file() {
+        let app = "local function create_app()\n    local app = router.new()\n\n    return app\nend\n\nreturn create_app\n";
+        let main = "local create_app = require(\"./app\")\nhttp.serve(create_app():handler())\n";
+        let dir = project_with_app(app, main);
+        assert_eq!(
+            register_routes(&dir, "task").unwrap().as_deref(),
+            Some("src/app.tyl")
+        );
+        let text = fs::read_to_string(dir.join("src/app.tyl")).unwrap();
+        assert!(
+            text.contains("    require(\"./apps/task/routes\")(app)\n    return app\n"),
+            "{text}"
+        );
+        // main.tyl is untouched, and a second run changes nothing.
+        assert_eq!(fs::read_to_string(dir.join("src/main.tyl")).unwrap(), main);
+        assert_eq!(register_routes(&dir, "task").unwrap(), None);
+        assert_eq!(fs::read_to_string(dir.join("src/app.tyl")).unwrap(), text);
+    }
+
+    #[test]
+    fn an_app_file_without_return_app_is_left_alone() {
+        let dir = project_with_app(
+            "local app = router.new()\nreturn function() return app end\n",
+            "http.serve(x)\n",
         );
         assert_eq!(register_routes(&dir, "task").unwrap(), None);
     }

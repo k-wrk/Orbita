@@ -362,6 +362,9 @@ pub fn plan(project: &Path, name: &str) -> Result<(Resource, Plan)> {
             plan.up.push(index_up(&table, s));
         }
     }
+    if prev.membership != cur.membership {
+        plan.changes.push("membership changed".into());
+    }
     if prev.actions != cur.actions {
         plan.changes.push("actions changed".into());
     }

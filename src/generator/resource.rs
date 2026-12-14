@@ -105,6 +105,32 @@ pub struct Field {
     /// The table this integer column points at (`REFERENCES <table>(id)`, with an index). SQL only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub references: Option<String>,
+    /// A `datetime` field that marks when the row stops being valid: on create it defaults to now
+    /// plus this long (`30m`, `1h`, `7d`). The model gets `expired()` and `prune_expired()`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in: Option<String>,
+}
+
+impl Field {
+    /// A value is filled in when the client sends none: a `default`, or the `expires_in` offset.
+    pub fn has_default(&self) -> bool {
+        self.default.is_some() || self.expires_in.is_some()
+    }
+}
+
+/// `30s`, `15m`, `1h`, `7d` as seconds. `None` for anything else, and for zero.
+pub fn parse_duration(text: &str) -> Option<u64> {
+    let text = text.trim();
+    let unit = text.chars().last()?;
+    let n: u64 = text[..text.len() - unit.len_utf8()].parse().ok()?;
+    let secs = match unit {
+        's' => n,
+        'm' => n.checked_mul(60)?,
+        'h' => n.checked_mul(3600)?,
+        'd' => n.checked_mul(86_400)?,
+        _ => return None,
+    };
+    (secs > 0).then_some(secs)
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -167,10 +193,33 @@ pub struct Resource {
     /// routes only show, change and delete the rows of that user, and set it when creating one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
+    /// Rows that belong to a parent row: a user sees them when the join table gives them a role there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub membership: Option<Membership>,
     #[serde(default, rename = "fields")]
     pub fields: Vec<Field>,
     #[serde(default, skip_serializing_if = "AdminSpec::is_empty")]
     pub admin: AdminSpec,
+}
+
+/// Who may read, change and delete the rows of a resource that belongs to a parent (`[membership]`):
+/// the role a user holds in the join table decides.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Membership {
+    /// The integer field of this resource that points at the parent row (`project_id`).
+    pub parent: String,
+    /// The join table: columns `<parent>`, `user_id` and `role`.
+    pub table: String,
+    pub roles: Roles,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Roles {
+    pub read: Vec<String>,
+    pub write: Vec<String>,
+    pub delete: Vec<String>,
 }
 
 /// Names a resource cannot use for a field: the generated model owns them.
@@ -207,6 +256,13 @@ impl Resource {
 
     pub fn has(&self, a: Action) -> bool {
         self.actions.contains(&a)
+    }
+
+    /// The field that says when a row expires, with its offset in seconds.
+    pub fn expiry(&self) -> Option<(&Field, u64)> {
+        self.fields
+            .iter()
+            .find_map(|f| Some((f, parse_duration(f.expires_in.as_deref()?)?)))
     }
 
     pub fn field(&self, name: &str) -> Option<&Field> {
@@ -321,6 +377,43 @@ impl Resource {
                     )));
                 }
             }
+            if let Some(e) = &f.expires_in {
+                if f.kind != Kind::Datetime {
+                    return Err(err(format!(
+                        "field '{}': expires_in applies to datetime fields",
+                        f.name
+                    )));
+                }
+                if self.store != Store::Sql {
+                    return Err(err(format!(
+                        "field '{}': expires_in needs store = \"sql\"",
+                        f.name
+                    )));
+                }
+                if parse_duration(e).is_none() {
+                    return Err(err(format!(
+                        "field '{}': expires_in '{e}' is not a duration such as 30m, 1h or 7d",
+                        f.name
+                    )));
+                }
+                if f.default.is_some() {
+                    return Err(err(format!(
+                        "field '{}': use either default or expires_in, not both",
+                        f.name
+                    )));
+                }
+                if self
+                    .fields
+                    .iter()
+                    .filter(|g| g.expires_in.is_some())
+                    .count()
+                    > 1
+                {
+                    return Err(err(
+                        "only one field can have expires_in: it is the one `expired()` and `prune_expired()` use".into(),
+                    ));
+                }
+            }
             if let Some(d) = &f.default {
                 let ok = match (f.kind, d) {
                     (Kind::String | Kind::Datetime, toml::Value::String(_)) => true,
@@ -343,6 +436,57 @@ impl Resource {
                 Some(f) if f.kind == Kind::Integer => {}
                 Some(_) => return Err(err(format!("scope '{s}' must be an integer field"))),
                 None => return Err(err(format!("scope '{s}' is not a field"))),
+            }
+        }
+        if let Some(m) = &self.membership {
+            if self.scope.is_some() {
+                return Err(err("use either scope or [membership], not both".into()));
+            }
+            if self.store != Store::Sql {
+                return Err(err("[membership] needs store = \"sql\"".into()));
+            }
+            match self.field(&m.parent) {
+                Some(f) if f.kind == Kind::Integer && f.required => {}
+                Some(_) => {
+                    return Err(err(format!(
+                        "membership.parent '{}' must be a required integer field",
+                        m.parent
+                    )));
+                }
+                None => {
+                    return Err(err(format!(
+                        "membership.parent '{}' is not a field",
+                        m.parent
+                    )));
+                }
+            }
+            if !is_ident(&m.table) {
+                return Err(err(format!(
+                    "membership.table '{}': use letters, digits and '_'",
+                    m.table
+                )));
+            }
+            if m.roles.read.is_empty() {
+                return Err(err(
+                    "membership.roles.read must name at least one role".into()
+                ));
+            }
+            for (what, list) in [
+                ("read", &m.roles.read),
+                ("write", &m.roles.write),
+                ("delete", &m.roles.delete),
+            ] {
+                if list.iter().any(|v| {
+                    v.is_empty()
+                        || v.contains('\'')
+                        || v.contains('"')
+                        || v.contains('\\')
+                        || v.contains('\n')
+                }) {
+                    return Err(err(format!(
+                        "membership.roles.{what}: a role is plain text without quotes or backslashes"
+                    )));
+                }
             }
         }
         let known = |what: &str, list: &[String]| -> Result<()> {
@@ -402,6 +546,7 @@ impl Resource {
                 hidden: false,
                 readonly: false,
                 references: s.references.clone(),
+                expires_in: None,
             })
             .collect();
         let r = Resource {
@@ -414,6 +559,7 @@ impl Resource {
             // A new resource keeps a "last modified"; a file written by hand opts in.
             timestamps: true,
             scope: None,
+            membership: None,
             fields,
             admin: AdminSpec::default(),
         };

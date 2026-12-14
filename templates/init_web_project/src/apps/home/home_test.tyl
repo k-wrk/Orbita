@@ -1,0 +1,19 @@
+local create_app = require("@src/app")
+
+describe("home", function()
+    test("GET / renders the page", function()
+        local res = create_app():handle({ method = "GET", path = "/", headers = {} })
+        expect(res.status).to_be(200)
+        expect(res.body:find("<html", 1, true) ~= nil).to_be(true)
+    end)
+
+    test("an unknown path renders the 404 page", function()
+        local res = create_app():handle({ method = "GET", path = "/nope", headers = {} })
+        expect(res.status).to_be(404)
+    end)
+
+    test("responses carry the security headers", function()
+        local res = create_app():handle({ method = "GET", path = "/", headers = {} })
+        expect(res.headers["X-Content-Type-Options"]).to_be("nosniff")
+    end)
+end)

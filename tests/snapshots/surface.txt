@@ -331,6 +331,8 @@ ob db migrate --generate
 ob db migrate --name
 ob db prepare
 ob db prepare --no-seed
+ob db prune
+ob db prune --dry-run
 ob db rollback
 ob db rollback --steps
 ob db seed

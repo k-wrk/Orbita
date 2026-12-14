@@ -147,6 +147,30 @@ impl UserData for QueryBuilder {
             },
         );
 
+        // :where_in("project_id", { 1, 2, 3 }); an empty list matches nothing
+        methods.add_function(
+            "where_in",
+            |_, (ud, col, values): (AnyUserData, String, Table)| {
+                validate_col_ref(&col)?;
+                let mut params = Vec::new();
+                for i in 1..=values.raw_len() {
+                    params.push(lua_val_to_sql(values.raw_get(i)?)?);
+                }
+                {
+                    let qb = ud.borrow::<QueryBuilder>()?;
+                    let mut st = qb.state.lock().unwrap();
+                    if params.is_empty() {
+                        st.wheres.push("1 = 0".to_string());
+                    } else {
+                        let marks = vec!["?"; params.len()].join(", ");
+                        st.wheres.push(format!("{col} IN ({marks})"));
+                        st.params.extend(params);
+                    }
+                }
+                Ok(ud)
+            },
+        );
+
         // :where_or_like({ "title", "description" }, "%orb%")
         methods.add_function(
             "where_or_like",

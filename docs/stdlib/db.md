@@ -185,7 +185,7 @@ alphabetical**: the schema is a Lua table, which keeps no declaration order. The
 
 When you need filtering, searching, sorting, pagination, or `JOIN`s, call `:select(...)` or `:where(...)` on a table to enter the **Fluent Query Builder**. Every builder method returns the builder itself so you can chain clauses cleanly, and executes only when you call a terminal method (`:all()`, `:first()`, `:count()`, or `:exec()`).
 
-### Filtering with `:where()`, `:where_like()`, and `:where_or_like()`
+### Filtering with `:where()`, `:where_in()`, `:where_like()`, and `:where_or_like()`
 
 ```lua
 -- Exact match via table
@@ -226,7 +226,7 @@ local rows = Issues:select({
 ```
 
 !!! note "Qualified Column Validation"
-    `ob:db` validates every identifier in `:select()`, `:join()`, `:left_join()`, `:where()`, `:where_like()`, `:where_or_like()`, and `:order_by()`. Both plain column names (`status`) and table-qualified names (`issues.status`) are accepted, while arbitrary SQL fragments are rejected immediately to prevent SQL injection.
+    `ob:db` validates every identifier in `:select()`, `:join()`, `:left_join()`, `:where()`, `:where_in()`, `:where_like()`, `:where_or_like()`, and `:order_by()`. Both plain column names (`status`) and table-qualified names (`issues.status`) are accepted, while arbitrary SQL fragments are rejected immediately to prevent SQL injection.
 
 ### Bulk Updates & Deletes
 You can also build filtered `UPDATE` and `DELETE` queries without loading rows into memory first:

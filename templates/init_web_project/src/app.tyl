@@ -1,0 +1,16 @@
+local router = require("ob:router")
+
+-- The application, built by a function so a test can create one without binding a port.
+-- `src/main.tyl` serves it; `ob g app` and `ob g resource` register their routes here.
+local function create_app()
+    local app = router.new()
+        :static("/public", "public")
+        :use(router.security_headers())
+        :use(router.csrf())
+        :use(router.rate_limit({ max = 120, window = 60 }))
+        :mount("/", "src/apps/home/routes")
+
+    return app
+end
+
+return create_app

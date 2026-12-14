@@ -10,7 +10,7 @@ use super::resource_render::{header, lua_str};
 /// The `ctx:validate` rule of one field. `required` is left out when updating.
 fn rule(f: &Field, creating: bool) -> String {
     let mut parts: Vec<String> = Vec::new();
-    if f.required && creating && f.default.is_none() {
+    if f.required && creating && !f.has_default() {
         parts.push("required".into());
     }
     match f.kind {
@@ -36,15 +36,18 @@ fn rule(f: &Field, creating: bool) -> String {
 
 /// The fields a client may send: excludes the scope (comes from the session),
 /// hidden fields (never client-writable by default), and readonly fields.
-fn input_fields(r: &Resource) -> Vec<&Field> {
+/// A row cannot be moved to another parent by an update: that would need a role in both.
+fn input_fields(r: &Resource, creating: bool) -> Vec<&Field> {
+    let parent = r.membership.as_ref().map(|m| m.parent.as_str());
     r.fields
         .iter()
         .filter(|f| r.scope.as_deref() != Some(f.name.as_str()) && !f.hidden && !f.readonly)
+        .filter(|f| creating || parent != Some(f.name.as_str()))
         .collect()
 }
 
 fn rules_table(r: &Resource, creating: bool) -> String {
-    input_fields(r)
+    input_fields(r, creating)
         .into_iter()
         .map(|f| {
             let rule = rule(f, creating);
@@ -61,6 +64,30 @@ fn value_expr(f: &Field) -> String {
         Kind::Boolean => format!("to_bool(data.{})", f.name),
         Kind::String | Kind::Datetime => format!("data.{}", f.name),
     }
+}
+
+/// The value a create stores: what the client sent, or for the expiry field, now plus its offset.
+fn create_expr(f: &Field) -> String {
+    match f.expires_in.as_deref().and_then(parse_duration) {
+        Some(secs) => format!("data.{} or later({secs})", f.name),
+        None => value_expr(f),
+    }
+}
+
+/// How a route finds its row and checks the role: `bind` keeps the row in `record`.
+fn lookup(r: &Resource, perm: &str, bind: bool) -> String {
+    let find = "find(ctx, ctx.params.id)";
+    let not_found = "            return not_found(ctx, ctx.params.id)\n        end\n";
+    if r.membership.is_none() {
+        return if bind {
+            format!("        local record = {find}\n        if not record then\n{not_found}")
+        } else {
+            format!("        if not {find} then\n{not_found}")
+        };
+    }
+    format!(
+        "        local record, role = {find}\n        if not record then\n{not_found}        if not ROLES.{perm}[role] then\n            return forbidden(ctx)\n        end\n"
+    )
 }
 
 fn kind_tag(k: Kind) -> &'static str {
@@ -90,6 +117,12 @@ fn index_query(r: &Resource, mongo: bool) -> String {
         o.push_str(&format!("        local query = {class}:select()\n"));
         if let Some(s) = &r.scope {
             o.push_str(&format!("        query = query:where({{ {s} = uid }})\n"));
+        }
+        if let Some(m) = &r.membership {
+            o.push_str(&format!(
+                "        query = query:where_in(\"{}\", readable_parents(ctx))\n",
+                m.parent
+            ));
         }
         o.push_str("        for name, kind in pairs(FILTERS) do\n            local v = filter_value(kind, ctx.query[name])\n            if v ~= nil then\n                query = query:where({ [name] = v })\n            end\n        end\n");
         let search: Vec<String> = if r.admin.search.is_empty() {
@@ -125,7 +158,7 @@ pub fn render_routes(r: &Resource) -> String {
     let key = r.snake();
     let plural = r.table_name();
     let mongo = r.store == Store::Mongo;
-    let scoped = r.scope.is_some();
+    let scoped = r.scope.is_some() || r.membership.is_some();
     let hidden: Vec<&Field> = r.fields.iter().filter(|f| f.hidden).collect();
     let guarded = r.fields.iter().any(|f| f.unique || f.references.is_some());
     let mut o = header(&r.name);
@@ -167,6 +200,9 @@ pub fn render_routes(r: &Resource) -> String {
     o.push_str(&format!(
         "-- A query-string value as the column stores it; nil when it was not sent or is not valid.\nlocal function filter_value(kind, raw)\n    if raw == nil or raw == \"\" then\n        return nil\n    end\n    if kind == \"integer\" or kind == \"real\" then\n        return tonumber(raw)\n    end\n    if kind == \"boolean\" then\n        if raw == \"true\" or raw == \"1\" then\n            return {truthy}\n        end\n        if raw == \"false\" or raw == \"0\" then\n            return {falsy}\n        end\n        return nil\n    end\n    return raw\nend\n\n"
     ));
+    if r.expiry().is_some() {
+        o.push_str("-- Now plus some seconds, in the format the datetime columns use.\nlocal function later(seconds)\n    return os.date(\"!%Y-%m-%d %H:%M:%S\", os.time() + seconds)\nend\n\n");
+    }
     if r.timestamps {
         o.push_str("local function now()\n    return os.date(\"!%Y-%m-%d %H:%M:%S\")\nend\n\n");
     }
@@ -179,7 +215,22 @@ pub fn render_routes(r: &Resource) -> String {
         }
         o.push_str("    return record\nend\n\n");
     }
-    if let Some(s) = &r.scope {
+    if let Some(m) = &r.membership {
+        let roles = |list: &[String]| {
+            list.iter()
+                .map(|v| format!("[{}] = true", lua_str(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        o.push_str(&format!(
+            "-- These rows belong to a `{p}`: what a user may do depends on the role the `{t}` table gives them\n-- there. Someone with no role at all gets a 404, so the existence of a row is not revealed.\nlocal db = require(\"ob:db\")\nlocal conn = db.default()\n\nlocal ROLES = {{\n    read = {{ {rr} }},\n    write = {{ {rw} }},\n    delete = {{ {rd} }},\n}}\n\nlocal function owner(ctx)\n    return ctx.user and tonumber(ctx.user.id)\nend\n\nlocal function unauthorized(ctx)\n    return ctx:problem(401, \"Sign in to use this endpoint\")\nend\n\nlocal function forbidden(ctx)\n    return ctx:problem(403, \"Your role does not allow this\")\nend\n\n-- The role of the signed-in user in one parent row, or nil.\nlocal function role_of(ctx, parent_id)\n    local rows = conn:query(\"SELECT role FROM {t} WHERE {p} = ? AND user_id = ?\", {{ parent_id, owner(ctx) }})\n    if rows and rows[1] then\n        return rows[1].role\n    end\n    return nil\nend\n\n-- The parent rows where the user holds a role that may read.\nlocal function readable_parents(ctx)\n    local ids = {{}}\n    for _, row in ipairs(conn:query(\"SELECT {p}, role FROM {t} WHERE user_id = ?\", {{ owner(ctx) }})) do\n        if ROLES.read[row.role] then\n            ids[#ids + 1] = row.{p}\n        end\n    end\n    return ids\nend\n\n-- The row and the role of the user in its parent; nil when there is no row or no role.\nlocal function find(ctx, id)\n    local record = {class}:find(id)\n    if record == nil then\n        return nil\n    end\n    local role = role_of(ctx, record.{p})\n    if role == nil then\n        return nil\n    end\n    return record, role\nend\n\n",
+            p = m.parent,
+            t = m.table,
+            rr = roles(&m.roles.read),
+            rw = roles(&m.roles.write),
+            rd = roles(&m.roles.delete),
+        ));
+    } else if let Some(s) = &r.scope {
         o.push_str(&format!(
             "-- This resource belongs to the signed-in user: `{s}` is `ctx.user.id`.\nlocal function owner(ctx)\n    return ctx.user and tonumber(ctx.user.id)\nend\n\nlocal function unauthorized(ctx)\n    return ctx:problem(401, \"Sign in to use this endpoint\")\nend\n\n"
         ));
@@ -230,14 +281,15 @@ pub fn render_routes(r: &Resource) -> String {
     }
     if r.has(Action::Show) {
         blocks.push(format!(
-            "    app:get({}, function(ctx)\n{uid_check}        local record = find(ctx, ctx.params.id)\n        if not record then\n            return not_found(ctx, ctx.params.id)\n        end\n        return ctx:json({{ {key} = present(record) }})\n    end)\n",
-            lua_str(&format!("{base}/:id"))
+            "    app:get({}, function(ctx)\n{uid_check}{look}        return ctx:json({{ {key} = present(record) }})\n    end)\n",
+            lua_str(&format!("{base}/:id")),
+            look = lookup(r, "read", true)
         ));
     }
     if r.has(Action::Create) {
-        let mut assigns: String = input_fields(r)
+        let mut assigns: String = input_fields(r, true)
             .into_iter()
-            .map(|f| format!("            {} = {},\n", f.name, value_expr(f)))
+            .map(|f| format!("            {} = {},\n", f.name, create_expr(f)))
             .collect();
         if let Some(s) = &r.scope {
             assigns.push_str(&format!("            {s} = uid,\n"));
@@ -245,6 +297,13 @@ pub fn render_routes(r: &Resource) -> String {
         if r.timestamps {
             assigns.push_str("            updated_at = now(),\n");
         }
+        let parent_check = match &r.membership {
+            Some(m) => format!(
+                "        local role = role_of(ctx, to_number(data.{p}))\n        if role == nil then\n            return ctx:problem(404, \"{p} \" .. tostring(data.{p}) .. \" not found\")\n        end\n        if not ROLES.write[role] then\n            return forbidden(ctx)\n        end\n",
+                p = m.parent
+            ),
+            None => String::new(),
+        };
         let create = if guarded {
             format!(
                 "        local ok, record = pcall(function()\n            return {class}:create({{\n{assigns}        }})\n        end)\n        if not ok then\n            return refused(ctx, record)\n        end\n"
@@ -253,7 +312,7 @@ pub fn render_routes(r: &Resource) -> String {
             format!("        local record = {class}:create({{\n{assigns}        }})\n")
         };
         blocks.push(format!(
-            "    app:post({}, function(ctx)\n{uid_check}        local data, errs = ctx:validate({{\n{}        }})\n        if errs then\n            return invalid(ctx, errs)\n        end\n{create}        return ctx:json({{ {key} = present(record) }}, 201)\n    end)\n",
+            "    app:post({}, function(ctx)\n{uid_check}        local data, errs = ctx:validate({{\n{}        }})\n        if errs then\n            return invalid(ctx, errs)\n        end\n{parent_check}{create}        return ctx:json({{ {key} = present(record) }}, 201)\n    end)\n",
             lua_str(&base),
             rules_table(r, true),
         ));
@@ -261,7 +320,7 @@ pub fn render_routes(r: &Resource) -> String {
     if r.has(Action::Update) {
         // `ctx:validate` skips an empty value, so an empty string needs its own line: it is how a
         // client clears an optional text field.
-        let clears: String = input_fields(r)
+        let clears: String = input_fields(r, false)
             .into_iter()
             .filter(|f| {
                 !f.required
@@ -280,7 +339,7 @@ pub fn render_routes(r: &Resource) -> String {
         } else {
             "        local raw_body = ctx:json_body()\n        local body = type(raw_body) == \"table\" and raw_body or {}\n"
         };
-        let sets: String = input_fields(r)
+        let sets: String = input_fields(r, false)
             .into_iter()
             .map(|f| {
                 format!(
@@ -303,15 +362,17 @@ pub fn render_routes(r: &Resource) -> String {
             format!("            {class}:update(ctx.params.id, changes)\n")
         };
         blocks.push(format!(
-            "    app:put({path}, function(ctx)\n{uid_check}        if not find(ctx, ctx.params.id) then\n            return not_found(ctx, ctx.params.id)\n        end\n        local data, errs = ctx:validate({{\n{rules}        }})\n        if errs then\n            return invalid(ctx, errs)\n        end\n        local changes = {{}}\n{body_line}{sets}{clears}        if next(changes) ~= nil then\n{touch}{write}        end\n        return ctx:json({{ {key} = present(find(ctx, ctx.params.id)) }})\n    end)\n",
+            "    app:put({path}, function(ctx)\n{uid_check}{look}        local data, errs = ctx:validate({{\n{rules}        }})\n        if errs then\n            return invalid(ctx, errs)\n        end\n        local changes = {{}}\n{body_line}{sets}{clears}        if next(changes) ~= nil then\n{touch}{write}        end\n        return ctx:json({{ {key} = present(find(ctx, ctx.params.id)) }})\n    end)\n",
             path = lua_str(&format!("{base}/:id")),
+            look = lookup(r, "write", false),
             rules = rules_table(r, false),
         ));
     }
     if r.has(Action::Delete) {
         blocks.push(format!(
-            "    app:delete({}, function(ctx)\n{uid_check}        if not find(ctx, ctx.params.id) then\n            return not_found(ctx, ctx.params.id)\n        end\n        {class}:destroy(ctx.params.id)\n        return ctx:json({{ deleted = true }})\n    end)\n",
-            lua_str(&format!("{base}/:id"))
+            "    app:delete({}, function(ctx)\n{uid_check}{look}        {class}:destroy(ctx.params.id)\n        return ctx:json({{ deleted = true }})\n    end)\n",
+            lua_str(&format!("{base}/:id")),
+            look = lookup(r, "delete", false)
         ));
     }
     o.push_str(&blocks.join("\n"));

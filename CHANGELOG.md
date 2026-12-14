@@ -12,6 +12,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > **From 1.0** — semantic versioning is guaranteed: `1.1.0` adds, `1.0.1` fixes,
 > `2.0.0` breaks.
 
+## [0.9.11] - 2026-12-13
+
+### Added
+
+- **`[membership]` in a resource** (`parent`, `table`, `roles = { read, write, delete }`): rows that belong
+  to a project or team. The role a user holds in the join table decides what the generated routes allow:
+  no role is a `404`, a role that does not cover the action a `403`, the list shows only the user's parents.
+  `ob:db` queries gain **`:where_in(column, list)`**.
+- **`expires_in` on a resource `datetime` field** (`"30m"`, `"1h"`, `"7d"`): the value defaults to now plus that
+  long, and the model gets `expired()` and `prune_expired()`. **`ob db prune [--dry-run]`** deletes the expired
+  rows of every resource that has one.
+
+### Changed
+
+- **The web scaffold builds its app in `src/app.tyl`.** `ob init --web` writes `create_app()` in
+  `src/app.tyl` (as `--api` already did) and a `src/main.tyl` that only serves it, so a test can create the
+  app without binding a port; the scaffold's own test now does, and also checks the security headers.
+  Existing projects are not touched.
+- **`ob g resource` registers a new resource's routes in `src/app.tyl`**, before `return app` of
+  `create_app`, when the app lives there; a project that builds the app in `src/main.tyl` keeps working
+  as before. Running it twice never adds the line twice.
+
 ## [0.9.10] - 2026-12-13
 
 ### Added

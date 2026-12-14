@@ -344,7 +344,7 @@ fn references_scope_timestamps_enums_and_registration() {
     let p = Project { dir };
     p.ok(&["init", "--web"]);
     // The web scaffold ships a test that passes.
-    assert!(p.ok(&["test"]).contains("2 passed"));
+    assert!(p.ok(&["test"]).contains("3 passed"));
     assert!(
         p.read("src/apps/home/routes/_404.html")
             .contains("lang=\"en\"")
@@ -361,15 +361,18 @@ fn references_scope_timestamps_enums_and_registration() {
         "owner_id:integer",
     ]);
     assert!(
-        out.contains("registered the routes in src/main.tyl"),
+        out.contains("registered the routes in src/app.tyl"),
         "{out}"
     );
-    let main = p.read("src/main.tyl");
+    // The app is built in src/app.tyl (create_app), so the line goes there, before `return app`;
+    // main.tyl only serves it and is left alone.
+    let app = p.read("src/app.tyl");
     assert!(
-        main.contains("require(\"./apps/task/routes\")(app)")
-            && main.find("apps/task/routes") < main.find("http.serve("),
-        "{main}"
+        app.contains("require(\"./apps/task/routes\")(app)")
+            && app.find("apps/task/routes") < app.rfind("return app"),
+        "{app}"
     );
+    assert!(!p.read("src/main.tyl").contains("apps/task/routes"));
 
     let sql = p.read("migrations/002_create_tasks.sql");
     assert!(
@@ -410,4 +413,163 @@ fn references_scope_timestamps_enums_and_registration() {
     let tests = p.ok(&["test"]);
     assert!(tests.contains("of another user is a 404"), "{tests}");
     assert!(!tests.contains("FAIL"), "{tests}");
+}
+
+#[test]
+fn an_expires_in_field_defaults_to_later_and_expired_rows_are_pruned() {
+    let p = Project::new("expires");
+    std::fs::create_dir_all(p.dir.join("resources")).unwrap();
+    std::fs::write(
+        p.dir.join("resources/invite.toml"),
+        r#"[[fields]]
+name = "email"
+type = "string"
+required = true
+
+[[fields]]
+name = "expires_at"
+type = "datetime"
+required = true
+expires_in = "2h"
+"#,
+    )
+    .unwrap();
+    p.ok(&["resource", "apply", "invite"]);
+    let routes = p.read("src/apps/invite/routes.generated.tyl");
+    // Not demanded on create, and filled in with now + 2 hours.
+    assert!(
+        routes.contains("expires_at = data.expires_at or later(7200)"),
+        "{routes}"
+    );
+    assert!(!routes.contains("expires_at = \"required"), "{routes}");
+    let model = p.read("src/apps/invite/model.generated.tyl");
+    assert!(
+        model.contains("expired = function()") && model.contains("prune_expired = function()"),
+        "{model}"
+    );
+    p.ok(&["db", "migrate"]);
+
+    // Two rows: one already expired, one valid (written through the model, like an app would).
+    std::fs::write(
+        p.dir.join("seed_rows.tyl"),
+        r#"local Invite = require("@src/apps/invite/model")
+Invite:create({ email = "old@x.com", expires_at = "2000-01-01 00:00:00" })
+Invite:create({ email = "new@x.com", expires_at = "2999-01-01 00:00:00" })
+"#,
+    )
+    .unwrap();
+    p.ok(&["run", "-A", "seed_rows.tyl"]);
+
+    let dry = p.ok(&["db", "prune", "--dry-run"]);
+    assert!(dry.contains("invite: 1 expired row(s)"), "{dry}");
+    let done = p.ok(&["db", "prune"]);
+    assert!(done.contains("invite: 1 expired row(s) removed"), "{done}");
+    assert!(
+        p.ok(&["db", "prune", "--dry-run"])
+            .contains("invite: 0 expired")
+    );
+}
+
+#[test]
+fn expires_in_is_checked() {
+    let p = Project::new("expires-bad");
+    std::fs::create_dir_all(p.dir.join("resources")).unwrap();
+    let check = |field: &str, needle: &str| {
+        std::fs::write(
+            p.dir.join("resources/invite.toml"),
+            format!("[[fields]]\nname = \"email\"\ntype = \"string\"\n\n[[fields]]\nname = \"expires_at\"\n{field}\n"),
+        )
+        .unwrap();
+        let (ok, text) = p.run(&["resource", "diff", "invite"], &[]);
+        assert!(!ok && text.contains(needle), "{needle}: {text}");
+    };
+    check(
+        "type = \"string\"\nexpires_in = \"1h\"",
+        "applies to datetime fields",
+    );
+    check(
+        "type = \"datetime\"\nexpires_in = \"soon\"",
+        "is not a duration",
+    );
+    check(
+        "type = \"datetime\"\nexpires_in = \"0h\"",
+        "is not a duration",
+    );
+    check(
+        "type = \"datetime\"\nexpires_in = \"1h\"\ndefault = \"2030-01-01\"",
+        "not both",
+    );
+}
+
+#[test]
+fn membership_gives_a_role_per_parent_and_hides_other_rows() {
+    let p = Project::new("membership");
+    std::fs::create_dir_all(p.dir.join("resources")).unwrap();
+    std::fs::write(
+        p.dir.join("resources/job.toml"),
+        r#"[membership]
+parent = "team_id"
+table = "team_members"
+roles = { read = ["viewer", "editor", "owner"], write = ["editor", "owner"], delete = ["owner"] }
+
+[[fields]]
+name = "team_id"
+type = "integer"
+required = true
+
+[[fields]]
+name = "title"
+type = "string"
+required = true
+"#,
+    )
+    .unwrap();
+    p.ok(&["resource", "apply", "job"]);
+    let routes = p.read("src/apps/job/routes.generated.tyl");
+    assert!(
+        routes.contains("where_in(\"team_id\", readable_parents(ctx))"),
+        "{routes}"
+    );
+    assert!(routes.contains("ROLES.delete[role]"), "{routes}");
+    // The parent cannot be changed by an update.
+    let update = routes.split("app:put").nth(1).unwrap();
+    assert!(!update.contains("team_id"), "{update}");
+    p.ok(&["db", "migrate"]);
+    let tests = p.ok(&["test", "src/apps/job"]);
+    assert!(tests.contains("11 passed, 0 failed"), "{tests}");
+    assert!(tests.contains("a role that only reads"), "{tests}");
+}
+
+#[test]
+fn membership_is_checked() {
+    let p = Project::new("membership-bad");
+    std::fs::create_dir_all(p.dir.join("resources")).unwrap();
+    let check = |head: &str, needle: &str| {
+        std::fs::write(
+            p.dir.join("resources/job.toml"),
+            format!("{head}\n[[fields]]\nname = \"team_id\"\ntype = \"integer\"\nrequired = true\n\n[[fields]]\nname = \"owner_id\"\ntype = \"integer\"\n"),
+        )
+        .unwrap();
+        let (ok, text) = p.run(&["resource", "diff", "job"], &[]);
+        assert!(!ok && text.contains(needle), "{needle}: {text}");
+    };
+    let roles = "roles = { read = [\"a\"], write = [], delete = [] }";
+    check(
+        &format!(
+            "scope = \"owner_id\"\n[membership]\nparent = \"team_id\"\ntable = \"m\"\n{roles}"
+        ),
+        "not both",
+    );
+    check(
+        &format!("[membership]\nparent = \"nope\"\ntable = \"m\"\n{roles}"),
+        "is not a field",
+    );
+    check(
+        &format!("[membership]\nparent = \"owner_id\"\ntable = \"m\"\n{roles}"),
+        "required integer field",
+    );
+    check(
+        "[membership]\nparent = \"team_id\"\ntable = \"m\"\nroles = { read = [], write = [], delete = [] }",
+        "at least one role",
+    );
 }

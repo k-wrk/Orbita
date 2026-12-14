@@ -546,6 +546,12 @@ pub enum DbCommands {
     },
     /// Show applied and pending migrations
     Status,
+    /// Delete the expired rows of every resource that has an `expires_in` field
+    Prune {
+        /// Only count the expired rows
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// One command to get a database ready: open it (creating a SQLite file), apply pending
     /// migrations, and seed it the first time. Safe to run again.
     Prepare {

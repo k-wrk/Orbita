@@ -25,7 +25,8 @@ my-web-app/
 │   └── styles.css
 ├── storage/             # Local SQLite database (app.db)
 └── src/
-    ├── main.tyl         # App entrypoint
+    ├── app.tyl          # create_app(): the router, its middleware and mounts
+    ├── main.tyl         # Entry point: serves create_app()
     └── apps/
         └── home/
             └── routes/
@@ -39,23 +40,36 @@ my-web-app/
 ## Fluent Router API
 
 ```lua
--- src/main.tyl
-local http = require("ob:http")
+-- src/app.tyl
 local router = require("ob:router")
 
-local app = router.new()
-    :static("/public", "public")
-    :use(router.security_headers())
-    :use(router.rate_limit({ max = 20, window = 60, path_prefix = "/auth" }))
-    :use(router.csrf())
-    :mount("/auth", "src/apps/auth/routes")
-    :mount("/", "src/apps/tasks/routes")
-    :get("/health", function(ctx)
-        return ctx:json({ status = "ok", version = ob.version })
-    end)
+local function create_app()
+    return router.new()
+        :static("/public", "public")
+        :use(router.security_headers())
+        :use(router.rate_limit({ max = 20, window = 60, path_prefix = "/auth" }))
+        :use(router.csrf())
+        :mount("/auth", "src/apps/auth/routes")
+        :mount("/", "src/apps/tasks/routes")
+        :get("/health", function(ctx)
+            return ctx:json({ status = "ok", version = ob.version })
+        end)
+end
 
-http.serve(app:handler()) -- reads [server] from config.toml + $HOST/$PORT
+return create_app
 ```
+
+```lua
+-- src/main.tyl
+local http = require("ob:http")
+local create_app = require("./app")
+
+http.serve(create_app():handler()) -- reads [server] from config.toml + $HOST/$PORT
+```
+
+The app lives in a function so a test can build one without binding a port:
+`require("@src/app")()` returns a router you can call with `app:handle({ method = "GET", path = "/", headers = {} })`.
+`ob g resource` adds the routes of a new resource to `create_app` for you.
 
 ---
 

@@ -1,12 +1,5 @@
 local http = require("ob:http")
-local router = require("ob:router")
+local create_app = require("./app")
 require("./jobs") -- the job definitions, shared with the worker (src/worker.tyl)
 
-local app = router.new()
-    :static("/public", "public")
-    :use(router.security_headers())
-    :use(router.csrf())
-    :use(router.rate_limit({ max = 120, window = 60 }))
-    :mount("/", "src/apps/home/routes")
-
-http.serve(app:handler())
+http.serve(create_app():handler())

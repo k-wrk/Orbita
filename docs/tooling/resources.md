@@ -47,9 +47,11 @@ Files named `*.generated.tyl` are rewritten every time you apply. Nothing else i
 put your code in `model.tyl` and `routes.tyl`. A starter file you delete is written again by the next
 `ob resource apply`.
 
-The routes are registered for you in `src/main.tyl`: the line
-`require("./apps/post/routes")(app)` goes in before `http.serve(`. When the file is not shaped like
-the scaffold's (no `local app =` or no `http.serve(`), the line is printed instead and you place it.
+The routes are registered for you where the app is built: the line
+`require("./apps/post/routes")(app)` goes in `src/app.tyl` before the `return app` of `create_app` (the
+scaffold's layout), or in `src/main.tyl` before `http.serve(` for a project that builds `app` there. When
+neither file is shaped like that (no `local app =`, no `return app` or `http.serve(`), the line is printed
+instead and you place it.
 
 ## The resource file
 
@@ -105,6 +107,7 @@ per_page = 50
 | `min_length`, `max_length`, `one_of`, `format = "email"` | Validation of string fields |
 | `label`, `readonly` | Read by an admin screen |
 | `hidden` | Left out of every API response |
+| `expires_in = "1h"` | `datetime` field, SQL only, one per resource: when a row is created without a value it is set to now plus this long (`30s`, `15m`, `1h`, `7d`). The model gets `expired()` (a query) and `prune_expired()` (deletes the rows and returns how many) |
 | `references = "projects"` | Integer field, SQL only: `REFERENCES projects(id)` plus an index; a missing parent is a `422` (`invalid_reference`) |
 
 The file is checked before anything is written: an unknown key, a reserved or repeated name, a default
@@ -181,3 +184,54 @@ the model loads.
 
 - [Project kit & generators](project-kit.md) covers the other `ob g` generators.
 - [Database](../stdlib/db.md) and [MongoDB](../stdlib/mongo.md) describe the two stores.
+
+## Rows that expire
+
+A token, an invitation or a reset link stops being valid after a while. Give its `datetime` field `expires_in`
+and the model keeps the rest:
+
+```toml
+[[fields]]
+name = "expires_at"
+type = "datetime"
+required = true
+expires_in = "1h"
+```
+
+```lua
+local Invite = require("@src/apps/invite/model")
+local old = Invite:expired():count()
+Invite:prune_expired()
+```
+
+`ob db prune` calls `prune_expired()` for every resource that has such a field (`--dry-run` only counts).
+Run it on a schedule, for example from a queue job.
+
+## Rows that belong to a team
+
+`scope` gives every row to one user. When a project, a team or an account is shared, name the parent and
+the table that says who belongs to it:
+
+```toml
+# resources/task.toml
+[membership]
+parent = "project_id"                    # a required integer field of this resource
+table = "project_members"                # columns: project_id, user_id, role
+roles = { read = ["viewer", "editor", "owner"], write = ["editor", "owner"], delete = ["owner"] }
+
+[[fields]]
+name = "project_id"
+type = "integer"
+required = true
+references = "projects"
+```
+
+- The user is `ctx.user.id`; no session is a `401`.
+- `index` lists the rows of the parents where the user holds a `read` role.
+- A user with no role in the row's parent gets a `404`, never a `403`, so the row's existence is not
+  revealed. A user with a role that is not in the list for the action gets a `403` problem document.
+- `create` needs a `write` role in the parent named by the body; an update cannot move a row to another parent.
+- The join table is a resource you declare yourself (with `project_id`, `user_id` and `role`, and a unique
+  pair if you want one row per user and parent). SQL only, and not together with `scope`.
+- The generated test covers the non-member `404`, the role that only reads, and the scoped list.
+

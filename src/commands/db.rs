@@ -61,6 +61,7 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
             println!("Database seeded via {}", seed_file.display());
         }
         DbCommands::Prepare { no_seed } => prepare(cwd, no_seed).await?,
+        DbCommands::Prune { dry_run } => prune_expired(cwd, dry_run).await?,
         DbCommands::Status => {
             let list = blocking(|| migrations::migration_status(cwd))?;
             if list.is_empty() {
@@ -212,6 +213,41 @@ async fn run_seed(cwd: &Path, seed_file: &Path) -> Result<()> {
         Vec::new(),
     )?;
     rt.run_file(seed_file).await?;
+    Ok(())
+}
+
+/// `ob db prune`: calls `prune_expired()` (or counts `expired()` with `--dry-run`) on the model of
+/// every resource that declares an `expires_in` field.
+async fn prune_expired(cwd: &Path, dry_run: bool) -> Result<()> {
+    let mut targets = Vec::new();
+    for name in crate::generator::resource_names(cwd)? {
+        let r = crate::generator::load_resource(cwd, &name)?;
+        if r.expiry().is_some() {
+            targets.push(r.name.clone());
+        }
+    }
+    if targets.is_empty() {
+        println!("No resource has an expires_in field: nothing to prune.");
+        return Ok(());
+    }
+    let rt = OrbRuntime::new(
+        cwd.to_path_buf(),
+        permissions::Permissions::allow_all(),
+        None,
+        Vec::new(),
+    )?;
+    for name in targets {
+        let script = if dry_run {
+            format!(
+                "local Model = require(\"@src/apps/{name}/model\")\nprint(\"{name}: \" .. tostring(Model:expired():count()) .. \" expired row(s)\")\n"
+            )
+        } else {
+            format!(
+                "local Model = require(\"@src/apps/{name}/model\")\nprint(\"{name}: \" .. tostring(Model:prune_expired() or 0) .. \" expired row(s) removed\")\n"
+            )
+        };
+        rt.eval_source(&script, "@db_prune").await?;
+    }
     Ok(())
 }
 

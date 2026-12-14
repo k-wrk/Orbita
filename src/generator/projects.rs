@@ -2,7 +2,7 @@ use super::kit;
 use super::*;
 
 /// Initializes a complete web project in the canonical Orbita layout
-/// (`ob.toml`, `.gitignore`, `public/`, `storage/`, `src/main.tyl`, `src/config/database.tyl`, `src/apps/home/`).
+/// (`ob.toml`, `.gitignore`, `public/`, `storage/`, `src/app.tyl`, `src/main.tyl`, `src/apps/home/`).
 pub fn init_web_project(project_dir: &Path, name: Option<String>) -> Result<Vec<PathBuf>> {
     let orbita_pin = crate::toolchain::default_pin();
     let pkg_name = name.unwrap_or_else(|| {
@@ -73,6 +73,12 @@ include = ["public/**"]
     write_if_missing(
         &project_dir.join("config.test.toml"),
         include_str!("../../templates/init_web_project/config.test.toml"),
+        &mut created,
+    )?;
+
+    write_if_missing(
+        &project_dir.join("src/app.tyl"),
+        include_str!("../../templates/init_web_project/src/app.tyl"),
         &mut created,
     )?;
 
@@ -149,7 +155,7 @@ include = ["public/**"]
 
     write_if_missing(
         &project_dir.join("src/apps/home/home_test.tyl"),
-        "local router = require(\"ob:router\")\n\nlocal function app()\n    return router.new():mount(\"/\", \"src/apps/home/routes\")\nend\n\ndescribe(\"home\", function()\n    test(\"GET / renders the page\", function()\n        local res = app():handle({ method = \"GET\", path = \"/\", headers = {} })\n        expect(res.status).to_be(200)\n        expect(res.body:find(\"<html\", 1, true) ~= nil).to_be(true)\n    end)\n\n    test(\"an unknown path renders the 404 page\", function()\n        local res = app():handle({ method = \"GET\", path = \"/nope\", headers = {} })\n        expect(res.status).to_be(404)\n    end)\nend)\n",
+        include_str!("../../templates/init_web_project/src/apps/home/home_test.tyl"),
         &mut created,
     )?;
 
@@ -169,7 +175,8 @@ This project runs on **Orbita (`ob`)**, an all-in-one Luau/TypeLua runtime writt
 ## Project Layout
 - `ob.toml`: Package manifest, scripts, and `[embed]` assets.
 - `config.toml`: Runtime configuration (`[server]`, `[database]`, `[mongo]`, `[storage]`, `[mail]`).
-- `src/main.tyl`: Entry point wiring `ob:router` and `ob:http`.
+- `src/app.tyl`: `create_app()` builds the router (middleware, mounts); tests create the app from it.
+- `src/main.tyl`: Entry point, serves `create_app()` with `ob:http`.
 - `src/apps/<feature>/`: Modular feature apps (`model.tyl`, `routes/*.tyl`, `routes/*.html`).
 - `public/`: Static assets served at `/public`.
 - `storage/`: Local SQLite database and local disk uploads.
