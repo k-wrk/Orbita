@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > **From 1.0** — semantic versioning is guaranteed: `1.1.0` adds, `1.0.1` fixes,
 > `2.0.0` breaks.
 
+## [Unreleased]
+
+### Fixed
+
+- **Templates no longer glue valueless attributes together.** `<input required autofocus />` was sent to the
+  browser as `requiredautofocus`, and `required aria-label="x"` as `requiredaria-label="x"`, so the browser
+  lost both attributes. The space after a valueless attribute is now kept.
+
 ## [0.9.16] - 2026-12-13
 
 ### Added

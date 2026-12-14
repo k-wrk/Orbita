@@ -443,7 +443,14 @@ impl<'a> TemplateCompiler<'a> {
                 self.pos += 1;
                 continue;
             }
+            // Whitespace after the name is only skipped when `=` follows. A valueless attribute
+            // (`required`, `autofocus`) leaves it to the next turn of the loop, which copies it:
+            // skipping it here glued `required autofocus` into `requiredautofocus`.
+            let after_name = self.pos;
             self.skip_ws();
+            if self.peek() != Some(b'=') {
+                self.pos = after_name;
+            }
             if self.peek() == Some(b'=') {
                 self.pos += 1;
                 static_buf.push('=');
@@ -681,5 +688,31 @@ mod tests {
         assert!(lua.contains("data-ob-on-submit=\\\"save\\\""));
         assert!(lua.contains("data-ob-mod-submit=\\\"prevent\\\""));
         assert!(lua.contains("__escape(title)"));
+    }
+
+    #[test]
+    fn a_valueless_attribute_keeps_the_space_before_the_next_one() {
+        // The text between the tags is what is sent to the browser: every attribute must stay a word.
+        let lua = compile_template(
+            r#"<input type="email" name="email" required autofocus aria-label="Email" />
+<input required aria-label="x">
+<input required />
+<input name = "spaced" required>"#,
+        )
+        .unwrap();
+        assert!(
+            lua.contains(r#"required autofocus aria-label=\"Email\" />"#),
+            "{lua}"
+        );
+        assert!(
+            lua.contains(r#"<input required aria-label=\"x\">"#),
+            "{lua}"
+        );
+        assert!(lua.contains("<input required />"), "{lua}");
+        assert!(lua.contains(r#"name=\"spaced\" required>"#), "{lua}");
+        assert!(
+            !lua.contains("requiredautofocus") && !lua.contains("requiredaria"),
+            "{lua}"
+        );
     }
 }
