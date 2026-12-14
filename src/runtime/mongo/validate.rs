@@ -162,9 +162,7 @@ pub(super) fn validate_filter(doc: &Document, allow_server_side_js: bool) -> Res
     }
     fn check_field_pred(doc: &Document) -> Result<(), String> {
         for (key, val) in doc {
-            if key.starts_with('$')
-                && !BSON_OPERATORS.contains(&key.as_str())
-                && key != "$options"
+            if key.starts_with('$') && !BSON_OPERATORS.contains(&key.as_str()) && key != "$options"
             {
                 return Err(format!(
                     "ob:mongo: operator '{key}' is not allowed in a field predicate."

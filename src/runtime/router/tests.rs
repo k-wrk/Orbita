@@ -699,3 +699,83 @@ async fn csrf_reads_the_token_of_a_multipart_form() {
     "#;
     rt.eval_source(script, "@csrf_multipart").await.unwrap();
 }
+
+#[tokio::test]
+async fn page_routes_and_error_pages_can_yield() {
+    use crate::runtime::OrbRuntime;
+    use crate::runtime::Permissions;
+
+    let mut embedded = HashMap::new();
+    embedded.insert(
+        "routes/_layout.tyl".to_string(),
+        br#"local cron = require("ob:cron")
+        return function(ctx)
+            cron.sleep(0.001)
+            return { shell = "async-layout" }
+        end"#
+            .to_vec(),
+    );
+    embedded.insert(
+        "routes/_layout.html".to_string(),
+        b"<div data-shell=\"{{ shell }}\">{{{ children }}}</div>".to_vec(),
+    );
+    embedded.insert(
+        "routes/contact.tyl".to_string(),
+        br#"local cron = require("ob:cron")
+        local mail = require("ob:mail")
+        return {
+            load = function(ctx)
+                cron.sleep(0.001)
+                return { greeting = "hello-async" }
+            end,
+            action = function(ctx)
+                mail.send({ to = "a@example.com", subject = "Hi", text = "Body" })
+                return { sent = "yes" }
+            end,
+        }"#
+        .to_vec(),
+    );
+    embedded.insert(
+        "routes/contact.html".to_string(),
+        b"<p>{{ greeting }}:{{ sent or 'no' }}</p>".to_vec(),
+    );
+    embedded.insert(
+        "routes/boom.tyl".to_string(),
+        br#"return function(ctx) error("kaboom") end"#.to_vec(),
+    );
+    embedded.insert(
+        "routes/_error.tyl".to_string(),
+        br#"local cron = require("ob:cron")
+        return function(props)
+            cron.sleep(0.001)
+            return { status = 500, body = "async-err:" .. tostring(props.error) }
+        end"#
+            .to_vec(),
+    );
+
+    let rt = OrbRuntime::new(
+        PathBuf::from("."),
+        Permissions::allow_all(),
+        Some(embedded),
+        Vec::new(),
+    )
+    .unwrap();
+    let script = r#"
+        local router = require("ob:router")
+        local mail = require("ob:mail")
+        mail.fake()
+        local app = router.new():mount("/", "routes")
+
+        local r1 = app:handle({ method = "GET", path = "/contact", headers = {}, query = {} })
+        assert(r1.status == 200 and r1.body:find("hello-async:no", 1, true) and r1.body:find("async-layout", 1, true), tostring(r1.body))
+
+        local r2 = app:handle({ method = "POST", path = "/contact", headers = {}, query = {} })
+        assert(r2.status == 200 and r2.body:find("hello-async:yes", 1, true), tostring(r2.body))
+        assert(#mail.sent() == 1, "expected 1 fake email sent from async action")
+        mail.restore()
+
+        local r3 = app:handle({ method = "GET", path = "/boom", headers = {}, query = {} })
+        assert(r3.status == 500 and r3.body:find("async-err:", 1, true), tostring(r3.body))
+    "#;
+    rt.eval_source(script, "@rt02_async_pages").await.unwrap();
+}

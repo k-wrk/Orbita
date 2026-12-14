@@ -193,8 +193,28 @@ async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
             database,
             reset,
             filter,
+            no_migrate,
+            watch,
+            coverage,
+            lcov,
             perms,
-        } => return exec::test(&cwd, path, database, reset, filter, perms).await,
+        } => {
+            return exec::test(
+                &cwd,
+                exec::TestCommand {
+                    path,
+                    database,
+                    reset,
+                    filter,
+                    no_migrate,
+                    watch,
+                    coverage,
+                    lcov,
+                    perms,
+                },
+            )
+            .await;
+        }
         Commands::Repl { perms } => repl::run_repl(&cwd, perms.resolve_with_manifest(&cwd)).await?,
         Commands::Console { perms } => exec::console(&cwd, perms).await?,
         Commands::Cmd { name, perms, args } => exec::custom(&cwd, name, perms, args).await?,

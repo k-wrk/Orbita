@@ -336,9 +336,11 @@ fn add_response_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
     )?;
     methods.raw_set(
         "sse",
-        lua.create_function(|lua, (_self, events): (Value, Value)| {
-            build_sse_response(lua, events)
-        })?,
+        lua.create_function(
+            |lua, (_self, events, opts): (Value, Value, Option<Table>)| {
+                build_sse_response(lua, events, opts)
+            },
+        )?,
     )?;
     methods.raw_set(
         "redirect",

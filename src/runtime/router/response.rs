@@ -130,7 +130,31 @@ pub(super) fn build_json_raw_response(
     Ok(Value::Table(resp))
 }
 
-pub(super) fn build_sse_response(lua: &Lua, events: Value) -> LuaResult<Value> {
+pub(super) fn build_sse_response(
+    lua: &Lua,
+    events: Value,
+    opts: Option<Table>,
+) -> LuaResult<Value> {
+    let keep_alive = opts
+        .as_ref()
+        .and_then(|o| o.get::<u64>("keep_alive").ok())
+        .unwrap_or(15);
+
+    if let Value::Function(producer) = events {
+        let resp = lua.create_table_with_capacity(0, 6)?;
+        resp.raw_set("__orb_response", true)?;
+        resp.raw_set("__orb_sse_stream", producer)?;
+        resp.raw_set("__orb_sse_keep_alive", keep_alive)?;
+        resp.raw_set("status", 200u16)?;
+        let hdrs = lua.create_table_with_capacity(0, 3)?;
+        hdrs.raw_set("Content-Type", "text/event-stream; charset=utf-8")?;
+        hdrs.raw_set("Cache-Control", "no-store")?;
+        hdrs.raw_set("X-Accel-Buffering", "no")?;
+        resp.raw_set("headers", hdrs)?;
+        resp.raw_set("body", "")?;
+        return Ok(Value::Table(resp));
+    }
+
     let mut body = String::new();
     match events {
         Value::String(s) => {
@@ -166,14 +190,14 @@ pub(super) fn build_sse_response(lua: &Lua, events: Value) -> LuaResult<Value> {
     resp.raw_set("status", 200u16)?;
     let hdrs = lua.create_table_with_capacity(0, 3)?;
     hdrs.raw_set("Content-Type", "text/event-stream; charset=utf-8")?;
-    hdrs.raw_set("Cache-Control", "no-cache")?;
+    hdrs.raw_set("Cache-Control", "no-store")?;
     hdrs.raw_set("X-Accel-Buffering", "no")?;
     resp.raw_set("headers", hdrs)?;
     resp.raw_set("body", body)?;
     Ok(Value::Table(resp))
 }
 
-pub(super) fn format_sse_item(out: &mut String, item: Value) -> LuaResult<()> {
+pub(crate) fn format_sse_item(out: &mut String, item: Value) -> LuaResult<()> {
     match item {
         Value::String(s) => {
             for line in s.to_str()?.lines() {

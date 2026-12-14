@@ -12,7 +12,7 @@ use argon2::{
 use bytes::Bytes;
 use flate2::{Compression, write::GzEncoder};
 use futures_util::{SinkExt, StreamExt};
-use http_body_util::{BodyExt, Full, Limited};
+use http_body_util::{BodyExt, Limited};
 use hyper::body::Incoming;
 use hyper::header::{HeaderName, HeaderValue};
 use hyper::service::service_fn;

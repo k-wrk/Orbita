@@ -34,6 +34,16 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## Unreleased
+
+### 🟡 `ob test` applies `migrations/` automatically
+
+When `migrations/` contains `.sql` files, `ob test` now applies them once before the first test file.
+If your test files create the same tables manually with `CREATE TABLE` (without `IF NOT EXISTS`),
+pass `ob test --no-migrate` or let the migrations create the schema.
+
+---
+
 ## 0.9.9
 
 ### 🟡 Queue drivers enforce `--allow-net`

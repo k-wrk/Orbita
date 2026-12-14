@@ -268,7 +268,7 @@ fn normalize_path(path: &Path) -> PathBuf {
 /// `mysql://` and `redis://` all collapsed to the literal scheme prefix
 /// (`"mongodb:"`), so no host entry could ever match — and the entry
 /// `"mongodb:"` matched *every* MongoDB host.
-fn extract_host(input: &str) -> &str {
+pub(crate) fn extract_host(input: &str) -> &str {
     let without_scheme = match input.find("://") {
         Some(idx) => &input[idx + 3..],
         None => input,
@@ -426,7 +426,8 @@ mod tests {
         assert!(p.check_net("http://sub.127.0.0.1:8080/").is_err());
 
         // Regression: an empty allow-net value fails closed (Denied), not AllowAll.
-        let empty = Permissions::from_flags(false, None, None, Some(Some(String::new())), None, None);
+        let empty =
+            Permissions::from_flags(false, None, None, Some(Some(String::new())), None, None);
         assert!(empty.check_net("https://api.github.com").is_err());
     }
 }

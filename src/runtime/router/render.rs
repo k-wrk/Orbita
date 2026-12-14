@@ -13,7 +13,7 @@ pub(super) fn route_load_fn(tbl: &Table) -> LuaResult<Function> {
 }
 
 impl OrbRouter {
-    pub(super) fn execute_file_route(
+    pub(super) async fn execute_file_route(
         &self,
         lua: &Lua,
         route: &PairedRoute,
@@ -44,7 +44,7 @@ impl OrbRouter {
                 let exported = self.load_module(lua, script_key)?;
                 match exported {
                     Value::Function(func) => {
-                        let res = func.call::<Value>(ctx_tbl.clone())?;
+                        let res = func.call_async::<Value>(ctx_tbl.clone()).await?;
                         if is_special_response(&res) {
                             return Ok(res);
                         }
@@ -59,7 +59,7 @@ impl OrbRouter {
                         }
 
                         if let Ok(method_fn) = tbl.get::<Function>(method) {
-                            let res = method_fn.call::<Value>(ctx_tbl.clone())?;
+                            let res = method_fn.call_async::<Value>(ctx_tbl.clone()).await?;
                             if is_special_response(&res) {
                                 return Ok(res);
                             }
@@ -68,12 +68,12 @@ impl OrbRouter {
                             }
                         } else if method == "POST" && tbl.contains_key("action")? {
                             let action_fn = tbl.get::<Function>("action")?;
-                            let action_res = action_fn.call::<Value>(ctx_tbl.clone())?;
+                            let action_res = action_fn.call_async::<Value>(ctx_tbl.clone()).await?;
                             if is_special_response(&action_res) {
                                 return Ok(action_res);
                             }
                             if let Ok(load_fn) = route_load_fn(&tbl) {
-                                let lr = load_fn.call::<Value>(ctx_tbl.clone())?;
+                                let lr = load_fn.call_async::<Value>(ctx_tbl.clone()).await?;
                                 if is_special_response(&lr) {
                                     return Ok(lr);
                                 }
@@ -85,7 +85,7 @@ impl OrbRouter {
                                 merge_table(&data_tbl, &t)?;
                             }
                         } else if let Ok(load_fn) = route_load_fn(&tbl) {
-                            let lr = load_fn.call::<Value>(ctx_tbl.clone())?;
+                            let lr = load_fn.call_async::<Value>(ctx_tbl.clone()).await?;
                             if is_special_response(&lr) {
                                 return Ok(lr);
                             }
@@ -100,32 +100,34 @@ impl OrbRouter {
 
             let mut rendered =
                 self.render_paired_template(lua, tpl_key, route.style_key.as_deref(), data_tbl)?;
-            rendered = self.apply_layouts_to_html(lua, rendered, layouts, ctx_tbl)?;
+            rendered = self
+                .apply_layouts_to_html(lua, rendered, layouts, ctx_tbl)
+                .await?;
             return build_html_response(lua, Value::String(lua.create_string(&rendered)?), 200);
         }
 
-        // Case 2: script-only route (`.luax` ou API `.tyl`)
+        // Case 2: script-only route (`.luax` or API `.tyl`)
         let Some(ref module_key) = route.script_key else {
             return build_text_response(lua, "Empty route", 500, "text/plain; charset=utf-8");
         };
         let exported = self.load_module(lua, module_key)?;
 
         let result = match exported {
-            // Estilo Astro: `return function(ctx) ... end`
-            Value::Function(func) => func.call::<Value>(ctx_tbl.clone())?,
-            // Tabela: API route (`GET`/`POST`/...) ou Fullstack (`load`/`action`/`page`)
+            // Astro-style: `return function(ctx) ... end`
+            Value::Function(func) => func.call_async::<Value>(ctx_tbl.clone()).await?,
+            // Table: API route (`GET`/`POST`/...) or Fullstack (`load`/`action`/`page`)
             Value::Table(tbl) => {
                 if let Ok(method_fn) = tbl.get::<Function>(method) {
-                    method_fn.call::<Value>(ctx_tbl.clone())?
+                    method_fn.call_async::<Value>(ctx_tbl.clone()).await?
                 } else if method == "POST" && tbl.contains_key("action")? {
                     let action_fn = tbl.get::<Function>("action")?;
-                    let action_res = action_fn.call::<Value>(ctx_tbl.clone())?;
+                    let action_res = action_fn.call_async::<Value>(ctx_tbl.clone()).await?;
                     if is_special_response(&action_res) {
                         return Ok(action_res);
                     }
                     if let Ok(page_fn) = tbl.get::<Function>("page") {
                         let loader_data = if let Ok(loader_fn) = route_load_fn(&tbl) {
-                            loader_fn.call::<Value>(ctx_tbl.clone())?
+                            loader_fn.call_async::<Value>(ctx_tbl.clone()).await?
                         } else {
                             Value::Nil
                         };
@@ -133,13 +135,13 @@ impl OrbRouter {
                         props.set("data", loader_data)?;
                         props.set("action_data", action_res)?;
                         props.set("ctx", ctx_tbl.clone())?;
-                        page_fn.call::<Value>(props)?
+                        page_fn.call_async::<Value>(props).await?
                     } else {
                         action_res
                     }
                 } else if (method == "GET" || method == "HEAD") && tbl.contains_key("page")? {
                     let loader_data = if let Ok(loader_fn) = route_load_fn(&tbl) {
-                        let lr = loader_fn.call::<Value>(ctx_tbl.clone())?;
+                        let lr = loader_fn.call_async::<Value>(ctx_tbl.clone()).await?;
                         if is_special_response(&lr) {
                             return Ok(lr);
                         }
@@ -151,7 +153,7 @@ impl OrbRouter {
                     let props = lua.create_table()?;
                     props.set("data", loader_data)?;
                     props.set("ctx", ctx_tbl.clone())?;
-                    page_fn.call::<Value>(props)?
+                    page_fn.call_async::<Value>(props).await?
                 } else {
                     return error_response(lua, ctx_tbl, 405, None, None, || {
                         build_text_response(
@@ -169,7 +171,9 @@ impl OrbRouter {
         // If the result is a .luax VNode, wrap it in the `_layout` files of the hierarchy
         if is_vnode(&result) && !layouts.is_empty() {
             let html = render_vnode(&result)?;
-            let wrapped = self.apply_layouts_to_html(lua, html, layouts, ctx_tbl)?;
+            let wrapped = self
+                .apply_layouts_to_html(lua, html, layouts, ctx_tbl)
+                .await?;
             return build_html_response(lua, Value::String(lua.create_string(&wrapped)?), 200);
         }
 
@@ -202,7 +206,7 @@ impl OrbRouter {
         Ok(html)
     }
 
-    pub(super) fn apply_layouts_to_html(
+    pub(super) async fn apply_layouts_to_html(
         &self,
         lua: &Lua,
         mut html: String,
@@ -226,7 +230,7 @@ impl OrbRouter {
                     let exported = self.load_module(lua, script_key)?;
                     match exported {
                         Value::Function(f) => {
-                            if let Value::Table(t) = f.call::<Value>(ctx_tbl.clone())? {
+                            if let Value::Table(t) = f.call_async::<Value>(ctx_tbl.clone()).await? {
                                 merge_table(&data_tbl, &t)?;
                             }
                         }
@@ -235,7 +239,8 @@ impl OrbRouter {
                                 merge_table(&data_tbl, &comps)?;
                             }
                             if let Ok(load_fn) = route_load_fn(&tbl)
-                                && let Value::Table(t) = load_fn.call::<Value>(ctx_tbl.clone())?
+                                && let Value::Table(t) =
+                                    load_fn.call_async::<Value>(ctx_tbl.clone()).await?
                             {
                                 merge_table(&data_tbl, &t)?;
                             }
@@ -259,7 +264,7 @@ impl OrbRouter {
                     let props = lua.create_table()?;
                     props.set("children", raw_child)?;
                     props.set("ctx", ctx_tbl.clone())?;
-                    let res = layout_fn.call::<Value>(props)?;
+                    let res = layout_fn.call_async::<Value>(props).await?;
                     html = match res {
                         Value::String(s) => s.to_str()?.to_string(),
                         other => render_vnode(&other)?,
@@ -270,7 +275,7 @@ impl OrbRouter {
         Ok(html)
     }
 
-    pub(super) fn finalize_response(
+    pub(super) async fn finalize_response(
         &self,
         lua: &Lua,
         val: Value,
@@ -279,7 +284,8 @@ impl OrbRouter {
         let mut resp = match val {
             Value::Table(ref tbl) if tbl.get::<bool>("__orb_not_found").unwrap_or(false) => {
                 let custom_msg = tbl.get::<String>("body").ok();
-                self.render_not_found(lua, ctx_tbl, custom_msg.as_deref())?
+                self.render_not_found(lua, ctx_tbl, custom_msg.as_deref())
+                    .await?
             }
             Value::Table(ref tbl) if tbl.get::<bool>("__orb_vnode").unwrap_or(false) => {
                 build_html_response(lua, val, 200)?

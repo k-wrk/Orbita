@@ -1,6 +1,7 @@
 use crate::style::Style;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use mlua::Table;
@@ -113,12 +114,68 @@ function __orb_run_collected_tests()
 end
 "#;
 
+#[derive(Default, Clone, Copy)]
+pub struct TestOptions<'a> {
+    pub reset: bool,
+    pub no_migrate: bool,
+    pub filter: Option<&'a str>,
+    pub coverage: bool,
+    pub lcov: Option<&'a Path>,
+}
+
+struct EphemeralTestDbGuard {
+    path: PathBuf,
+}
+
+impl Drop for EphemeralTestDbGuard {
+    fn drop(&mut self) {
+        crate::config::set_database_override(None);
+        let _ = std::fs::remove_file(&self.path);
+        let mut wal = self.path.as_os_str().to_os_string();
+        wal.push("-wal");
+        let _ = std::fs::remove_file(wal);
+        let mut shm = self.path.as_os_str().to_os_string();
+        shm.push("-shm");
+        let _ = std::fs::remove_file(shm);
+    }
+}
+
+fn has_sql_migrations(project_dir: &Path) -> bool {
+    let dir = crate::migrations::migrations_dir(project_dir);
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        e.path().is_file()
+            && e.path()
+                .extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("sql"))
+    })
+}
+
+fn allow_temp_db_path(perms: &mut Permissions, db_path: &Path) {
+    let s = db_path.to_string_lossy().to_string();
+    for state in [&mut perms.allow_read, &mut perms.allow_write] {
+        match state {
+            crate::permissions::PermissionState::AllowAll => {}
+            crate::permissions::PermissionState::Denied => {
+                *state = crate::permissions::PermissionState::AllowList(vec![s.clone()]);
+            }
+            crate::permissions::PermissionState::AllowList(list) => {
+                if !list.iter().any(|p| p == &s) {
+                    list.push(s.clone());
+                }
+            }
+        }
+    }
+}
+
 pub async fn run_tests(
     project_dir: &Path,
     target: Option<&Path>,
-    permissions: Permissions,
-    reset: bool,
-    filter: Option<&str>,
+    mut permissions: Permissions,
+    opts: TestOptions<'_>,
 ) -> Result<bool> {
     let started = Instant::now();
     let files = discover_test_files(project_dir, target)?;
@@ -130,8 +187,44 @@ pub async fn run_tests(
         return Ok(true);
     }
 
+    // Apply project migrations once per `ob test` run (unless `--no-migrate` or `--reset`, which
+    // resets and migrates before each file). When the test database is `:memory:`, back the run
+    // with an ephemeral temporary SQLite file so the migrated schema is shared across every test
+    // file in the run and deleted on exit.
+    let _ephemeral_db_guard = if !opts.no_migrate && !opts.reset && has_sql_migrations(project_dir)
+    {
+        let db_target = crate::config::AppConfig::load(project_dir).database.path;
+        let guard = if db_target == ":memory:" || db_target.trim().is_empty() {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let tmp =
+                std::env::temp_dir().join(format!("orbita-test-{}-{nanos}.db", std::process::id()));
+            crate::config::set_database_override(Some(tmp.to_string_lossy().to_string()));
+            allow_temp_db_path(&mut permissions, &tmp);
+            Some(EphemeralTestDbGuard { path: tmp })
+        } else {
+            None
+        };
+        let dir = project_dir.to_path_buf();
+        let applied =
+            tokio::task::spawn_blocking(move || crate::migrations::run_migrations(&dir)).await??;
+        if !applied.is_empty() {
+            println!("(migrated: applied {} migration(s))", applied.len());
+        }
+        guard
+    } else {
+        None
+    };
+
+    let reset = opts.reset;
+    let filter = opts.filter;
+
     let mut total_passed = 0usize;
     let mut total_failed = 0usize;
+    // File path -> (1-based line number -> execution count)
+    let mut coverage_map: BTreeMap<String, BTreeMap<usize, u64>> = BTreeMap::new();
 
     let mut printed_a_file = false;
     for file in &files {
@@ -165,6 +258,11 @@ pub async fn run_tests(
             None,
             Vec::new(),
         )?;
+        let cov_tracker = if opts.coverage {
+            Some(rt.enable_coverage())
+        } else {
+            None
+        };
         rt.eval_source(TEST_HARNESS_LUA, "@ob:test_harness").await?;
         if let Some(f) = filter {
             let globals = rt.lua().globals();
@@ -175,6 +273,9 @@ pub async fn run_tests(
 
         let run_fn: mlua::Function = rt.lua().globals().get("__orb_run_collected_tests")?;
         let results: Table = run_fn.call_async(()).await?;
+        if let Some(tracker) = cov_tracker {
+            collect_coverage(rt.lua(), &tracker, &mut coverage_map);
+        }
         let len = results.raw_len();
         if filter.is_some() && len > 0 {
             let gap = if printed_a_file { "\n" } else { "" };
@@ -219,9 +320,132 @@ pub async fn run_tests(
         st.dim(format!("({} file(s) in {elapsed}ms)", files.len()))
     );
 
+    if opts.coverage {
+        print_coverage_report(&coverage_map);
+        if let Some(lcov_path) = opts.lcov {
+            write_lcov(&coverage_map, lcov_path)?;
+            println!("Coverage report written to {}", lcov_path.display());
+        }
+    }
+
     // A filter that matches nothing is almost always a typo: do not let it pass a CI job.
     let none_matched = filter.is_some() && total_passed + total_failed == 0;
     Ok(total_failed == 0 && !none_matched)
+}
+
+/// Runs tests in `--watch` mode, re-running automatically when source or test files change.
+/// Exits cleanly on Ctrl+C.
+pub async fn watch_tests(
+    project_dir: &Path,
+    target: Option<&Path>,
+    permissions: Permissions,
+    opts: TestOptions<'_>,
+) -> Result<()> {
+    println!(
+        "[watch] Watching tests in '{}' (Ctrl+C to stop)...",
+        project_dir.display()
+    );
+    let mut snapshot = crate::watch::take_snapshot(project_dir);
+    let mut interrupt = crate::watch::Interrupt::new();
+
+    loop {
+        if let Err(err) = run_tests(project_dir, target, permissions.clone(), opts).await {
+            eprintln!("[watch] test run error: {err:#}");
+        }
+        loop {
+            tokio::select! {
+                _ = interrupt.next() => {
+                    println!("\n[watch] Stopped.");
+                    return Ok(());
+                }
+                _ = tokio::time::sleep(Duration::from_millis(250)) => {
+                    let current = crate::watch::take_snapshot(project_dir);
+                    if current != snapshot {
+                        snapshot = current;
+                        println!("\n[watch] Change detected — re-running tests...\n");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn collect_coverage(
+    lua: &mlua::Lua,
+    tracker: &crate::runtime::CoverageTracker,
+    out: &mut BTreeMap<String, BTreeMap<usize, u64>>,
+) {
+    let entries = tracker.0.lock().unwrap();
+    for (file, key) in entries.iter() {
+        let Ok(func) = lua.registry_value::<mlua::Function>(key) else {
+            continue;
+        };
+        let lines = out.entry(file.clone()).or_default();
+        func.coverage(|cov| {
+            for (idx, &hits) in cov.hits.iter().enumerate() {
+                if hits >= 0 {
+                    let line_no = idx;
+                    if line_no > 0 {
+                        *lines.entry(line_no).or_insert(0) += hits as u64;
+                    }
+                }
+            }
+        });
+    }
+}
+
+fn print_coverage_report(map: &BTreeMap<String, BTreeMap<usize, u64>>) {
+    if map.is_empty() {
+        return;
+    }
+    let st = Style::stdout();
+    println!("\n{}", st.bold("Coverage:"));
+    let mut total_lines = 0usize;
+    let mut total_hit = 0usize;
+    for (file, lines) in map {
+        let found = lines.len();
+        let hit = lines.values().filter(|&&c| c > 0).count();
+        if found == 0 {
+            continue;
+        }
+        total_lines += found;
+        total_hit += hit;
+        let pct = (hit as f64 / found as f64) * 100.0;
+        println!("  {file:<44} {hit:>4}/{found:<4} ({pct:>5.1}%)");
+    }
+    if total_lines > 0 {
+        let pct = (total_hit as f64 / total_lines as f64) * 100.0;
+        println!(
+            "  {:<44} {total_hit:>4}/{total_lines:<4} ({pct:>5.1}%)",
+            st.bold("Total")
+        );
+    }
+}
+
+fn write_lcov(map: &BTreeMap<String, BTreeMap<usize, u64>>, path: &Path) -> Result<()> {
+    let mut buf = String::new();
+    for (file, lines) in map {
+        if lines.is_empty() {
+            continue;
+        }
+        buf.push_str(&format!("SF:{file}\n"));
+        let mut hit = 0usize;
+        for (line, count) in lines {
+            if *count > 0 {
+                hit += 1;
+            }
+            buf.push_str(&format!("DA:{line},{count}\n"));
+        }
+        buf.push_str(&format!("LF:{}\nLH:{hit}\nend_of_record\n", lines.len()));
+    }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, buf)?;
+    Ok(())
 }
 
 fn discover_test_files(project_dir: &Path, target: Option<&Path>) -> Result<Vec<PathBuf>> {

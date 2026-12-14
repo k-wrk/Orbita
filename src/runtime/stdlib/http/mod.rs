@@ -2,9 +2,11 @@ use super::*;
 
 mod client;
 mod server;
+mod sse;
 mod ws;
 
 use server::*;
+use sse::*;
 use ws::*;
 
 pub(super) fn build_http_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {

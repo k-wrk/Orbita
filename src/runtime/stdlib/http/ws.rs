@@ -54,7 +54,7 @@ pub(super) fn handle_ws_upgrade(
     req: Request<Incoming>,
     ws_fn: Function,
     remote_ip: String,
-) -> Response<Full<Bytes>> {
+) -> Response<RespBody> {
     let path = req.uri().path().to_string();
     let query_str = req.uri().query().unwrap_or("").to_string();
     // The headers of the upgrade request (names in lower case), so that an authorizer can read the
@@ -99,7 +99,7 @@ pub(super) fn handle_ws_upgrade(
                     }
                 }
             });
-            resp.map(|_| Full::new(Bytes::new()))
+            resp.map(|_| full_body(Bytes::new()))
         }
         Err(e) => plain_error_response(400, &format!("WebSocket upgrade failed: {e}")),
     }

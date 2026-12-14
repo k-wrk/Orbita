@@ -12,7 +12,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > **From 1.0** — semantic versioning is guaranteed: `1.1.0` adds, `1.0.1` fixes,
 > `2.0.0` breaks.
 
-## [Unreleased]
+## [0.9.10] - 2026-12-13
+
+### Added
+
+- **`ob test` automatic migrations (`--no-migrate`).** When `migrations/` contains `.sql` files, `ob test` applies them once before the first test file (backing `:memory:` runs with an ephemeral temporary SQLite file cleaned up on exit). Pass `--no-migrate` to opt out.
+- **Async page routes, layouts, and error pages.** File-based route functions (`load`, `action`, HTTP method exports, `_layout`, `_error`, `_404`) and `app:handle` / `app:test_request` now execute asynchronously via `call_async`, allowing `mail.send`, `http.fetch`, disk I/O, and remote queue pushes inside page routes.
+- **Streaming Server-Sent Events (`ctx:sse`).** `ctx:sse(function(emit) ... end, { keep_alive = 15 })` streams events over a live HTTP response body, sends periodic keep-alive comments, sets `Cache-Control: no-store`, and cancels the producer immediately when the client disconnects.
+- **Derived network permissions.** When `[permissions].net` is omitted in `ob.toml`, Orbita derives the minimal network allowlist from `config.toml` (`[server]`, `[database]`, `[cache]`, `[queue]`, `[mail]`) and `ob doctor` prints the derived hosts. Explicit `net = [...]` (including `net = []`) always wins.
+- **`ob test --watch` (`-w`).** Re-runs tests automatically when source or test files change and exits cleanly on Ctrl+C.
+- **`ob test --coverage` and `--lcov <file>`.** Reports per-file statement line coverage using Luau's native coverage API (`mlua` `coverage_level = 1`) with zero overhead when disabled.
 
 ## [0.9.9] - 2026-12-13
 

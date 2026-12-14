@@ -88,10 +88,29 @@ For one-way server-to-client updates (order status feeds, live notifications, pr
 
 Orbita automatically sets:
 - `Content-Type: text/event-stream; charset=utf-8`
-- `Cache-Control: no-cache`
+- `Cache-Control: no-store`
 - `X-Accel-Buffering: no` *(disables Nginx response buffering automatically)*
 
-### Event Format
+### Streaming Events Over Time
+
+Pass a producer function `function(emit)` to stream events live as they are produced. `emit(event)` pushes one event immediately and returns `false` if the client has disconnected. Periodic `: keep-alive` comments are sent every 15 seconds by default (set `keep_alive = 0` to disable):
+
+```lua
+local cron = require("ob:cron")
+
+app:get("/api/orders/:id/stream", function(ctx)
+    return ctx:sse(function(emit)
+        for step = 1, 5 do
+            if not emit({ id = tostring(step), event = "status", data = { step = step } }) then
+                return
+            end
+            cron.sleep(1)
+        end
+    end, { keep_alive = 15 })
+end)
+```
+
+### One-Shot Event Format
 
 Pass a string, a single event table, or an array of event tables:
 

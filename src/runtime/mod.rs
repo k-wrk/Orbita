@@ -39,6 +39,10 @@ use crate::pkg_cache::packages_dir;
 use crate::runtime::stdlib::{RuntimeContext, create_jsx_fn, load_builtin_module};
 
 /// Orbita Luau execution engine, with support for `.lua`, `.tyl` (TypeLua) e `.luax`/`.tylx`.
+/// Tracks compiled Lua chunks when `ob test --coverage` is enabled.
+#[derive(Clone)]
+pub struct CoverageTracker(pub Arc<Mutex<Vec<(String, mlua::RegistryKey)>>>);
+
 pub struct OrbRuntime {
     lua: Lua,
     ctx: RuntimeContext,
@@ -96,8 +100,40 @@ impl OrbRuntime {
         self.eval_source(&source, &format!("@{entry_key}")).await
     }
 
+    /// Enables Luau statement-level code coverage (`coverage_level = 1`) for
+    /// every chunk loaded in this runtime.
+    pub fn enable_coverage(&self) -> CoverageTracker {
+        self.lua
+            .set_compiler(mlua::Compiler::default().set_coverage_level(1));
+        let tracker = CoverageTracker(Arc::new(Mutex::new(Vec::new())));
+        self.lua.set_app_data(tracker.clone());
+        tracker
+    }
+
     /// Evaluates Lua/TypeLua/Luax code directly.
     pub async fn eval_source(&self, source: &str, chunk_name: &str) -> Result<()> {
+        let tracker = self
+            .lua
+            .app_data_ref::<CoverageTracker>()
+            .map(|t| t.clone());
+        if let Some(tracker) = tracker
+            && let Some(file_name) = chunk_name.strip_prefix('@')
+            && !file_name.starts_with("ob:")
+        {
+            let func = self
+                .lua
+                .load(source)
+                .set_name(chunk_name)
+                .into_function()
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            if let Ok(key) = self.lua.create_registry_value(func.clone()) {
+                tracker.0.lock().unwrap().push((file_name.to_string(), key));
+            }
+            func.call_async::<()>(())
+                .await
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            return Ok(());
+        }
         let chunk = self.lua.load(source).set_name(chunk_name);
         chunk
             .exec_async()
@@ -220,10 +256,21 @@ fn setup_globals_and_require(lua: &Lua, ctx: &RuntimeContext) -> Result<()> {
         let prepared = prepare_source(&raw_code, &module_name)
             .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
 
-        let result: Value = lua
-            .load(&prepared)
-            .set_name(format!("@{module_name}"))
-            .eval()?;
+        let tracker = lua.app_data_ref::<CoverageTracker>().map(|t| t.clone());
+        let result: Value = if let Some(tracker) = tracker {
+            let func = lua
+                .load(&prepared)
+                .set_name(format!("@{module_name}"))
+                .into_function()?;
+            if let Ok(key) = lua.create_registry_value(func.clone()) {
+                tracker.0.lock().unwrap().push((module_name.clone(), key));
+            }
+            func.call::<Value>(())?
+        } else {
+            lua.load(&prepared)
+                .set_name(format!("@{module_name}"))
+                .eval()?
+        };
 
         let cached_val = match result {
             Value::Nil => Value::Boolean(true),

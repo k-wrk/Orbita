@@ -55,6 +55,22 @@ ob test --filter issues_test    # every test of the files whose path contains is
 
 A filter that matches nothing exits with status 1, so a typo cannot pass a CI job.
 
+### Automatic Migrations, Watch Mode & Coverage
+
+- **Migrations:** when `migrations/` contains `.sql` files, `ob test` applies them once before the first test file (using an ephemeral temporary SQLite file when `[database].path` is `:memory:`). Pass `--no-migrate` if your tests build their own schema by hand.
+- **Watch mode:** pass `--watch` (`-w`) to re-run tests whenever a source or test file changes (Ctrl+C exits cleanly):
+
+```bash
+ob test --watch
+```
+
+- **Line coverage:** pass `--coverage` to print per-file line coverage for `.tyl`/`.lua` files, and optionally `--lcov <file>` to emit an LCOV report (zero overhead when omitted):
+
+```bash
+ob test --coverage
+ob test --coverage --lcov coverage.lcov
+```
+
 ---
 
 ## Built-In `expect()` Matchers

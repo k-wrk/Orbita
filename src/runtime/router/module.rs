@@ -186,13 +186,18 @@ impl UserData for OrbRouter {
                     let mut composed = funcs.pop().unwrap();
                     for mw in funcs.into_iter().rev() {
                         let next_fn = composed;
-                        composed = lua.create_function(move |lua, ctx: Table| {
-                            let ctx_for_next = ctx.clone();
+                        composed = lua.create_async_function(move |lua, ctx: Table| {
+                            let mw = mw.clone();
                             let next_clone = next_fn.clone();
-                            let next_cb = lua.create_function(move |_, ()| {
-                                next_clone.call::<Value>(ctx_for_next.clone())
-                            })?;
-                            mw.call::<Value>((ctx, next_cb))
+                            async move {
+                                let ctx_for_next = ctx.clone();
+                                let next_cb = lua.create_async_function(move |_, ()| {
+                                    let next_inner = next_clone.clone();
+                                    let ctx_inner = ctx_for_next.clone();
+                                    async move { next_inner.call_async::<Value>(ctx_inner).await }
+                                })?;
+                                mw.call_async::<Value>((ctx, next_cb)).await
+                            }
                         })?;
                     }
 
@@ -229,14 +234,14 @@ impl UserData for OrbRouter {
         );
 
         // app:handle(req) -> response
-        methods.add_method("handle", |lua, this, req: Table| {
-            this.handle_request(lua, req)
+        methods.add_async_method("handle", |lua, this, req: Table| async move {
+            this.handle_request_async(&lua, req).await
         });
 
         // app:test_request(method, path, opts?) -> response (in-process HTTP test, zero TCP sockets)
-        methods.add_method(
+        methods.add_async_method(
             "test_request",
-            |lua, this, (method, raw_path, opts): (String, String, Option<Table>)| {
+            |lua, this, (method, raw_path, opts): (String, String, Option<Table>)| async move {
                 let req = lua.create_table()?;
                 req.set("method", method.to_ascii_uppercase())?;
 
@@ -299,7 +304,7 @@ impl UserData for OrbRouter {
                 req.set("body", body_str)?;
                 req.set("remote_addr", "127.0.0.1")?;
 
-                let res = this.handle_request(lua, req)?;
+                let res = this.handle_request_async(&lua, req).await?;
                 if let Value::Table(ref res_tbl) = res {
                     let body_for_json = res_tbl.get::<String>("body").unwrap_or_default();
                     res_tbl.set(

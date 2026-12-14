@@ -71,8 +71,8 @@ pub struct PermissionsConfig {
     pub read: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub write: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub net: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -81,6 +81,25 @@ pub struct PermissionsConfig {
 
 impl PermissionsConfig {
     pub fn to_permissions(&self) -> crate::permissions::Permissions {
+        self.to_permissions_with_derived_net(&[])
+    }
+
+    /// Resolves permissions against `project_dir`: when `[permissions].net` is absent
+    /// (not explicitly set to `[]` or a list), derives the minimal set of network hosts
+    /// from the project's configuration (`[server]`, `[database]`, `[cache]`, `[queue]`, `[mail]`).
+    pub fn to_permissions_for(&self, project_dir: &Path) -> crate::permissions::Permissions {
+        if self.net.is_none() {
+            let derived = derive_net_from_config(project_dir);
+            self.to_permissions_with_derived_net(&derived)
+        } else {
+            self.to_permissions()
+        }
+    }
+
+    fn to_permissions_with_derived_net(
+        &self,
+        derived_net: &[String],
+    ) -> crate::permissions::Permissions {
         use crate::permissions::{PermissionState, Permissions};
         if self.allow_all {
             return Permissions::allow_all();
@@ -94,14 +113,89 @@ impl PermissionsConfig {
                 PermissionState::AllowList(list.to_vec())
             }
         };
+        let allow_net = match &self.net {
+            Some(explicit) => convert(explicit),
+            None => convert(derived_net),
+        };
         Permissions {
             allow_read: convert(&self.read),
             allow_write: convert(&self.write),
-            allow_net: convert(&self.net),
+            allow_net,
             allow_env: convert(&self.env),
             allow_run: convert(&self.run),
         }
     }
+}
+
+/// Derives the minimal network allowlist from the project's resolved `AppConfig`.
+pub fn derive_net_from_config(project_dir: &Path) -> Vec<String> {
+    let cfg = crate::config::AppConfig::load(project_dir);
+    let mut hosts: Vec<String> = Vec::new();
+    let mut push_unique = |entry: String| {
+        let trimmed = entry.trim().to_string();
+        if !trimmed.is_empty() && !hosts.iter().any(|h| h == &trimmed) {
+            hosts.push(trimmed);
+        }
+    };
+
+    if !cfg.server.host.is_empty() && cfg.server.port > 0 {
+        push_unique(format!("{}:{}", cfg.server.host, cfg.server.port));
+    }
+    if cfg.database.path.contains("://") {
+        push_unique(crate::permissions::extract_host(&cfg.database.path).to_string());
+    }
+    if cfg.mongo.url.contains("://") && cfg.mongo.url != "mongodb://127.0.0.1:27017/orbita" {
+        push_unique(crate::permissions::extract_host(&cfg.mongo.url).to_string());
+    }
+    if cfg.cache.driver.eq_ignore_ascii_case("redis") && !cfg.cache.url.is_empty() {
+        push_unique(crate::permissions::extract_host(&cfg.cache.url).to_string());
+    }
+    match cfg.queue.driver.to_ascii_lowercase().as_str() {
+        "redis" => {
+            let url = if !cfg.queue.redis_url.is_empty() {
+                cfg.queue.redis_url.as_str()
+            } else {
+                cfg.cache.url.as_str()
+            };
+            if !url.is_empty() {
+                push_unique(crate::permissions::extract_host(url).to_string());
+            }
+        }
+        "rabbitmq" if !cfg.queue.amqp_url.is_empty() => {
+            push_unique(crate::permissions::extract_host(&cfg.queue.amqp_url).to_string());
+        }
+        "sqs" => {
+            if !cfg.queue.sqs_endpoint.is_empty() {
+                push_unique(crate::permissions::extract_host(&cfg.queue.sqs_endpoint).to_string());
+            } else {
+                let region = if cfg.queue.sqs_region.is_empty() {
+                    std::env::var("AWS_REGION")
+                        .or_else(|_| std::env::var("AWS_DEFAULT_REGION"))
+                        .unwrap_or_else(|_| "us-east-1".into())
+                } else {
+                    cfg.queue.sqs_region.clone()
+                };
+                push_unique(format!("sqs.{region}.amazonaws.com"));
+            }
+        }
+        "database" if cfg.queue.connection.contains("://") => {
+            push_unique(crate::permissions::extract_host(&cfg.queue.connection).to_string());
+        }
+        _ => {}
+    }
+    match cfg.mail.driver.to_ascii_lowercase().as_str() {
+        "smtp" => {
+            if !cfg.mail.host.is_empty() && cfg.mail.port > 0 {
+                push_unique(format!("{}:{}", cfg.mail.host, cfg.mail.port));
+            }
+        }
+        "resend" => {
+            push_unique("api.resend.com".to_string());
+        }
+        _ => {}
+    }
+
+    hosts
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -305,4 +399,69 @@ fn ensure_gitignore_entry(dir: &Path) -> Result<bool, ManifestError> {
     })?;
 
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn derives_network_permissions_from_config_when_net_is_absent() {
+        let dir = std::env::temp_dir().join(format!("orbita-rt04-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("config.toml"),
+            r#"
+[server]
+host = "127.0.0.1"
+port = 4123
+
+[database]
+path = "postgres://app:secret@db.internal:5432/prod"
+
+[cache]
+driver = "redis"
+url = "redis://cache.internal:6379/0"
+
+[mail]
+driver = "smtp"
+host = "smtp.internal"
+port = 587
+"#,
+        )
+        .unwrap();
+
+        let pcfg = PermissionsConfig {
+            allow_all: false,
+            read: vec![".".into()],
+            write: vec![],
+            net: None,
+            env: vec![],
+            run: vec![],
+        };
+        let perms = pcfg.to_permissions_for(&dir);
+        assert!(perms.check_net("http://127.0.0.1:4123/").is_ok());
+        assert!(
+            perms
+                .check_net("postgres://u:p@db.internal:5432/prod")
+                .is_ok()
+        );
+        assert!(perms.check_net("redis://cache.internal:6379/0").is_ok());
+        assert!(perms.check_net("smtp.internal:587").is_ok());
+        assert!(perms.check_net("https://evil.example.com/").is_err());
+
+        let explicit_empty = PermissionsConfig {
+            net: Some(vec![]),
+            ..pcfg.clone()
+        };
+        assert!(
+            explicit_empty
+                .to_permissions_for(&dir)
+                .check_net("http://127.0.0.1:4123/")
+                .is_err()
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

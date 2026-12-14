@@ -72,9 +72,32 @@ pub fn run_checks(project_dir: &Path) -> Vec<Check> {
         out.extend(check_migrations(project_dir));
     }
     out.extend(check_lockfile(project_dir));
+    out.extend(check_permissions(project_dir));
     out.push(check_port(&cfg));
     out.extend(check_gitignore(project_dir));
     out
+}
+
+fn check_permissions(project_dir: &Path) -> Vec<Check> {
+    let Ok(manifest) = Manifest::load(project_dir) else {
+        return Vec::new();
+    };
+    let Some(pcfg) = manifest.permissions else {
+        return Vec::new();
+    };
+    if pcfg.allow_all || pcfg.net.is_some() {
+        return Vec::new();
+    }
+    let derived = crate::manifest::derive_net_from_config(project_dir);
+    let summary = if derived.is_empty() {
+        "none".to_string()
+    } else {
+        derived.join(", ")
+    };
+    vec![Check::ok(
+        "permissions",
+        format!("network hosts derived from config: {summary}"),
+    )]
 }
 
 /// The exit status `ob doctor` should use for these results.

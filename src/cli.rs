@@ -103,7 +103,7 @@ impl PermissionFlags {
         if let Ok(manifest) = crate::manifest::Manifest::load(project_dir)
             && let Some(ref pcfg) = manifest.permissions
         {
-            return pcfg.to_permissions();
+            return pcfg.to_permissions_for(project_dir);
         }
         self.to_permissions()
     }
@@ -299,6 +299,22 @@ pub enum Commands {
         /// contains it (case-insensitive).
         #[arg(long, value_name = "TEXT")]
         filter: Option<String>,
+
+        /// Skip applying `migrations/` automatically before running tests.
+        #[arg(long)]
+        no_migrate: bool,
+
+        /// Re-run tests automatically when source or test files change.
+        #[arg(short = 'w', long)]
+        watch: bool,
+
+        /// Print per-file line coverage for `.tyl`/`.lua` files executed by the test suite.
+        #[arg(long)]
+        coverage: bool,
+
+        /// Write an LCOV coverage report to this file (implies `--coverage`).
+        #[arg(long, value_name = "FILE")]
+        lcov: Option<PathBuf>,
 
         #[command(flatten)]
         perms: PermissionFlags,

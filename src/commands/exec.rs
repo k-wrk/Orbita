@@ -50,32 +50,37 @@ pub async fn eval(cwd: &Path, code: String, perms: PermissionFlags) -> Result<()
     Ok(())
 }
 
-pub async fn test(
-    cwd: &Path,
-    path: Option<PathBuf>,
-    database: Option<String>,
-    reset: bool,
-    filter: Option<String>,
-    perms: PermissionFlags,
-) -> Result<ExitCode> {
+pub struct TestCommand {
+    pub path: Option<PathBuf>,
+    pub database: Option<String>,
+    pub reset: bool,
+    pub filter: Option<String>,
+    pub no_migrate: bool,
+    pub watch: bool,
+    pub coverage: bool,
+    pub lcov: Option<PathBuf>,
+    pub perms: PermissionFlags,
+}
+
+pub async fn test(cwd: &Path, cmd: TestCommand) -> Result<ExitCode> {
     // Tests run under the `test` profile unless the environment says otherwise, so a project's
     // config.test.toml applies without anyone remembering to set APP_ENV.
     crate::config::set_profile_default(Some(crate::test_isolation::TEST_PROFILE.to_string()));
-    for warning in crate::test_isolation::isolation_warnings(cwd, database.is_some()) {
+    for warning in crate::test_isolation::isolation_warnings(cwd, cmd.database.is_some()) {
         eprintln!("warning: {warning}");
     }
-    if let Some(url) = &database {
+    if let Some(url) = &cmd.database {
         if url.trim().is_empty() {
             anyhow::bail!(
                 "--database needs a value (a SQLite path, postgres://... or mysql://...)"
             );
         }
-        if reset && crate::config::AppConfig::load(cwd).is_prod() {
+        if cmd.reset && crate::config::AppConfig::load(cwd).is_prod() {
             anyhow::bail!(
                 "--reset drops every table in the target database and is refused when APP_ENV is production"
             );
         }
-        if reset {
+        if cmd.reset {
             crate::test_isolation::check_reset_target(url)?;
         }
         crate::config::set_database_override(Some(url.clone()));
@@ -84,14 +89,19 @@ pub async fn test(
             crate::config::redact_database_url(url)
         );
     }
-    let passed = test_runner::run_tests(
-        cwd,
-        path.as_deref(),
-        perms.resolve_with_manifest(cwd),
-        reset,
-        filter.as_deref().filter(|f| !f.trim().is_empty()),
-    )
-    .await?;
+    let permissions = cmd.perms.resolve_with_manifest(cwd);
+    let opts = test_runner::TestOptions {
+        reset: cmd.reset,
+        no_migrate: cmd.no_migrate,
+        filter: cmd.filter.as_deref().filter(|f| !f.trim().is_empty()),
+        coverage: cmd.coverage || cmd.lcov.is_some(),
+        lcov: cmd.lcov.as_deref(),
+    };
+    if cmd.watch {
+        test_runner::watch_tests(cwd, cmd.path.as_deref(), permissions, opts).await?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let passed = test_runner::run_tests(cwd, cmd.path.as_deref(), permissions, opts).await?;
     if !passed {
         return Ok(ExitCode::from(1));
     }

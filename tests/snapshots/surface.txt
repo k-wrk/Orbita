@@ -416,9 +416,13 @@ ob test --allow-net
 ob test --allow-read
 ob test --allow-run
 ob test --allow-write
+ob test --coverage
 ob test --database
 ob test --filter
+ob test --lcov
+ob test --no-migrate
 ob test --reset
+ob test --watch
 ob tree
 ob worker
 ob worker --allow-all

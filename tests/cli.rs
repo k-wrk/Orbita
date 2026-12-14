@@ -500,9 +500,26 @@ fn the_web_scaffold_may_reach_the_dev_postgres_port() {
     let p = Project::new("kit-perms");
     p.ok(&["init", "--web"]);
     let manifest = std::fs::read_to_string(p.dir.join("ob.toml")).unwrap();
+    // RT-04: fresh scaffolds omit `[permissions].net` and derive hosts from config.
     assert!(
-        manifest.contains("127.0.0.1:5433") && manifest.contains("127.0.0.1:27018"),
+        !manifest.contains("net   =") && !manifest.contains("net ="),
         "{manifest}"
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_ob"))
+        .current_dir(&p.dir)
+        .env("NO_COLOR", "1")
+        .env("APP_ENV", "dev")
+        .env(
+            "DATABASE_URL",
+            "postgres://orbita:orbita@127.0.0.1:5433/orbita",
+        )
+        .arg("doctor")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("127.0.0.1:5433"),
+        "expected derived dev postgres port in doctor output:\n{stdout}"
     );
 }
 

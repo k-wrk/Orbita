@@ -84,7 +84,7 @@ pub(super) async fn handle_hyper_request(
     remote_ip: String,
     compress: bool,
     compress_min_bytes: usize,
-) -> Response<Full<Bytes>> {
+) -> Response<RespBody> {
     let req_start = std::time::Instant::now();
     let log_method = req.method().as_str().to_string();
     let log_path = req.uri().path().to_string();
@@ -122,7 +122,7 @@ fn is_production_env() -> bool {
     crate::config::AppConfig::load(&cwd).is_prod()
 }
 
-fn server_error_response(is_prod: bool, detail: &str) -> Response<Full<Bytes>> {
+fn server_error_response(is_prod: bool, detail: &str) -> Response<RespBody> {
     if is_prod {
         plain_error_response(500, "Internal Server Error")
     } else {
@@ -138,7 +138,7 @@ pub(super) async fn handle_hyper_request_inner(
     remote_ip: String,
     compress: bool,
     compress_min_bytes: usize,
-) -> Response<Full<Bytes>> {
+) -> Response<RespBody> {
     let is_prod = is_production_env();
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
@@ -261,6 +261,10 @@ pub(super) async fn handle_hyper_request_inner(
         }
     };
 
+    if let Some(sse_resp) = try_build_sse_stream_response(&lua, &res_val) {
+        return sse_resp;
+    }
+
     let (status, content_type, extra_headers, mut resp_body) = match extract_http_response(res_val)
     {
         Ok(tuple) => tuple,
@@ -307,12 +311,15 @@ pub(super) async fn handle_hyper_request_inner(
     }
 
     builder
-        .body(Full::new(Bytes::from(resp_body)))
+        .body(full_body(resp_body))
         .unwrap_or_else(|_| plain_error_response(500, "Failed to build HTTP response"))
 }
 
 pub(super) fn is_compressible_mime(ct: &str) -> bool {
     let lower = ct.to_ascii_lowercase();
+    if lower.starts_with("text/event-stream") {
+        return false;
+    }
     lower.starts_with("text/")
         || lower.contains("application/json")
         || lower.contains("application/javascript")
@@ -320,11 +327,11 @@ pub(super) fn is_compressible_mime(ct: &str) -> bool {
         || lower.contains("application/xml")
 }
 
-pub(super) fn plain_error_response(status: u16, msg: &str) -> Response<Full<Bytes>> {
+pub(super) fn plain_error_response(status: u16, msg: &str) -> Response<RespBody> {
     Response::builder()
         .status(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR))
         .header(hyper::header::CONTENT_TYPE, "text/plain; charset=utf-8")
-        .body(Full::new(Bytes::from(msg.to_string())))
+        .body(full_body(msg.to_string()))
         .unwrap()
 }
 
@@ -335,7 +342,7 @@ fn request_error_response(
     text: &str,
     api_client: bool,
     path: &str,
-) -> Response<Full<Bytes>> {
+) -> Response<RespBody> {
     if !api_client {
         return plain_error_response(status, text);
     }
@@ -346,7 +353,7 @@ fn request_error_response(
             hyper::header::CONTENT_TYPE,
             crate::runtime::problem::CONTENT_TYPE,
         )
-        .body(Full::new(Bytes::from(doc.to_string())))
+        .body(full_body(doc.to_string()))
         .unwrap()
 }
 

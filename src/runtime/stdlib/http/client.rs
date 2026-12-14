@@ -184,7 +184,8 @@ pub(super) fn fetch_redirect_policy() -> reqwest::redirect::Policy {
         for addr in addrs {
             checked += 1;
             if is_blocked_fetch_ip(&addr.ip()) {
-                return attempt.error("http.fetch: the redirect target resolves to a blocked address");
+                return attempt
+                    .error("http.fetch: the redirect target resolves to a blocked address");
             }
         }
         if checked == 0 {

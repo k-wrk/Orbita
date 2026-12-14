@@ -86,6 +86,8 @@ local app   = require("@src/app") -- built-in alias, works without config!
 ### `[permissions]` — Declarative Sandbox
 When `[permissions]` is present in `ob.toml`, `ob run`, `ob test`, `ob repl`, and `ob build --compile` apply these capabilities automatically — eliminating repetitive CLI flags. Use `["*"]` inside any list to allow all targets for that category, or pass explicit CLI flags (`-A`, `--allow-read=...`) to override for a single run.
 
+When `net` is **omitted** from `[permissions]`, Orbita derives the minimal network allowlist from `config.toml` (the `[server]` bind address, network `[database]` URL, Redis `[cache]`, `[queue]` broker, and `[mail]` relay) and `ob doctor` prints the derived hosts. Setting `net = []` explicitly denies all network access; setting an explicit list replaces the derivation. For `ob build --compile`, derivation happens at build time.
+
 ### `[scripts]` — Project Shortcuts
 Run any script defined in `[scripts]` with `ob run <name>`:
 

@@ -1,7 +1,7 @@
 use super::*;
 
 impl OrbRouter {
-    pub(super) fn render_not_found(
+    pub(super) async fn render_not_found(
         &self,
         lua: &Lua,
         ctx_tbl: &Table,
@@ -20,7 +20,7 @@ impl OrbRouter {
         };
 
         if let Some(func) = nf_fn {
-            let res = func.call::<Value>(ctx_tbl.clone())?;
+            let res = func.call_async::<Value>(ctx_tbl.clone()).await?;
             if is_vnode(&res) {
                 return build_html_response(lua, res, 404);
             }
@@ -40,7 +40,7 @@ impl OrbRouter {
             } else if let Some(ref file_key) = nf.script_key
                 && let Ok(Value::Function(func)) = self.load_module(lua, file_key)
             {
-                let res = func.call::<Value>(ctx_tbl.clone())?;
+                let res = func.call_async::<Value>(ctx_tbl.clone()).await?;
                 if is_vnode(&res) {
                     return build_html_response(lua, res, 404);
                 }
@@ -62,7 +62,7 @@ impl OrbRouter {
         })
     }
 
-    pub(super) fn render_error(
+    pub(super) async fn render_error(
         &self,
         lua: &Lua,
         err_msg: &str,
@@ -126,7 +126,7 @@ impl OrbRouter {
                 let props = lua.create_table()?;
                 props.set("error", public_err)?;
                 props.set("ctx", ctx_tbl.clone())?;
-                if let Ok(res) = func.call::<Value>(props) {
+                if let Ok(res) = func.call_async::<Value>(props).await {
                     if is_vnode(&res) {
                         return build_html_response(lua, res, 500);
                     }

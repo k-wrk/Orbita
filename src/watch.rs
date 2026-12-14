@@ -18,20 +18,20 @@ pub fn watch_boot_id() -> u64 {
 /// Waits for Ctrl+C. On Unix the handler is installed when this is created, so no signal is lost
 /// between two polls; creating it also stops the default action (the process no longer dies on the
 /// first Ctrl+C by itself), which is why `run_watch` has to end the process on its own.
-struct Interrupt {
+pub(crate) struct Interrupt {
     #[cfg(unix)]
     sig: Option<tokio::signal::unix::Signal>,
 }
 
 impl Interrupt {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Interrupt {
             #[cfg(unix)]
             sig: tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).ok(),
         }
     }
 
-    async fn next(&mut self) {
+    pub(crate) async fn next(&mut self) {
         #[cfg(unix)]
         match self.sig.as_mut() {
             Some(sig) => {
@@ -130,7 +130,7 @@ async fn execute_once(
     }
 }
 
-fn take_snapshot(root: &Path) -> HashMap<PathBuf, SystemTime> {
+pub(crate) fn take_snapshot(root: &Path) -> HashMap<PathBuf, SystemTime> {
     let mut map = HashMap::new();
     scan_dir(root, &mut map);
     map
