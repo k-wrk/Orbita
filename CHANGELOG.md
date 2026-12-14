@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > **From 1.0** — semantic versioning is guaranteed: `1.1.0` adds, `1.0.1` fixes,
 > `2.0.0` breaks.
 
+## [0.9.16] - 2026-12-13
+
+### Added
+
+- **Distribution metadata & package manager manifests.** Renamed the Cargo package to `orbita-cli` (keeping library crate `orbita` and binary `ob`) with crates.io metadata and package `exclude` rules; extended `[package.metadata.binstall]` in `Cargo.toml` for `x86_64-unknown-linux-musl` and `aarch64-pc-windows-msvc`, and added `.github/scripts/generate_manifests.py` to generate Homebrew (`orbita.rb`), Scoop (`orbita.json`), and Winget (`k-wrk.Orbita.yaml`) manifests from `SHA256SUMS`.
+
 ## [0.9.14] - 2026-12-13
 
 ### Added

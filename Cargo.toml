@@ -1,12 +1,33 @@
 [package]
-name = "orbita"
-version = "0.9.14"
+name = "orbita-cli"
+version = "0.9.16"
 edition = "2024"
 rust-version = "1.94.1"
 description = "Orbita (ob) — Fast, secure, all-in-one runtime, package manager, and compiler for Lua"
 license = "Apache-2.0"
 repository = "https://github.com/k-wrk/Orbita"
 homepage = "https://k-wrk.github.io/Orbita/"
+readme = "README.md"
+keywords = ["lua", "luau", "web", "runtime", "cli"]
+categories = ["command-line-utilities", "web-programming"]
+exclude = [
+    ".github/",
+    ".cache/",
+    "benches/",
+    "editors/",
+    "fuzz/",
+    "lua-test/",
+    "scripts/",
+    "site/",
+    "docs/blog/",
+    "docs/stylesheets/",
+    "QUEUE_DESIGN.md",
+    "REFACTOR_PLAN.md",
+    "ROADMAP.md",
+    "SECURITY_AUDIT.md",
+    "TASKS.md",
+    "zensical.toml",
+]
 
 # `cargo binstall` downloads the release archive instead of compiling. The archives keep the names the
 # installer script uses (`ob-<os>-<arch>`), so the URL is spelled out for each target.
@@ -14,6 +35,9 @@ homepage = "https://k-wrk.github.io/Orbita/"
 pkg-url = "{ repo }/releases/download/v{ version }/ob-linux-x64.tar.gz"
 bin-dir = "{ bin }{ binary-ext }"
 pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/v{ version }/ob-linux-x64-musl.tar.gz"
 
 [package.metadata.binstall.overrides.aarch64-unknown-linux-gnu]
 pkg-url = "{ repo }/releases/download/v{ version }/ob-linux-arm64.tar.gz"
@@ -26,6 +50,10 @@ pkg-url = "{ repo }/releases/download/v{ version }/ob-macos-x64.tar.gz"
 
 [package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
 pkg-url = "{ repo }/releases/download/v{ version }/ob-windows-x64.zip"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/ob-windows-arm64.zip"
 pkg-fmt = "zip"
 
 [lib]
