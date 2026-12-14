@@ -14,6 +14,7 @@ config.local.toml
 /ROADMAP.md
 /SECURITY.md
 /SECURITY_AUDIT.md
+/TASKS.md
 /ARCHITECTURE.md
 /benches/
 /editors/vscode-orbita/
