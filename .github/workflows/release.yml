@@ -45,10 +45,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install musl toolchain
-        if: contains(matrix.target, 'musl')
-        run: sudo apt-get update && sudo apt-get install -y musl-tools
-
       - name: Install Rust target
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -57,7 +53,20 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
+      # The musl binary is built inside Alpine, where musl is the native libc: the vendored C and C++
+      # code (aws-lc-sys, Luau) needs a musl-targeting g++ that Ubuntu's musl-tools does not provide.
+      - name: Build release binary (musl, in Alpine)
+        if: contains(matrix.target, 'musl')
+        run: |
+          docker run --rm \
+            -e CARGO_HOME=/tmp/cargo -e OWNER="$(id -u):$(id -g)" \
+            -v "$PWD":/work -w /work rust:alpine sh -c '
+              apk add --no-cache build-base cmake perl linux-headers >/dev/null &&
+              cargo build --release --target ${{ matrix.target }} &&
+              chown -R "$OWNER" /work/target'
+
       - name: Build release binary
+        if: ${{ !contains(matrix.target, 'musl') }}
         run: cargo build --release --target ${{ matrix.target }}
 
       - name: Package (Unix)
