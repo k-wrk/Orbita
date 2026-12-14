@@ -88,6 +88,7 @@ async fn sync_project(project_dir: &Path) -> Result<()> {
         if Lockfile::path_in(project_dir).exists() {
             lockfile.save(project_dir)?;
         }
+        crate::toolchain::record_in_lock(project_dir, false)?;
         let pruned = prune_materialized(project_dir, &active_aliases)?;
         if !pruned.is_empty() {
             println!("Pruned orphaned packages: {}", pruned.join(", "));
@@ -164,6 +165,7 @@ async fn sync_project(project_dir: &Path) -> Result<()> {
 
     lockfile.retain_names(&active_aliases);
     lockfile.save(project_dir)?;
+    crate::toolchain::record_in_lock(project_dir, false)?;
 
     let pruned = prune_materialized(project_dir, &active_aliases)?;
     for removed in pruned {

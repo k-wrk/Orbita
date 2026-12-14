@@ -180,6 +180,21 @@ jobs:
 
   # The declared minimum Rust version must keep compiling. A dependency bump that needs a newer
   # compiler fails here instead of for the users who install from source.
+  install-script-windows:
+    # The one-line PowerShell installer, run against the latest real release.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run docs/install.ps1
+        shell: pwsh
+        env:
+          ORBITA_INSTALL_DIR: ${{ runner.temp }}\orbita-bin
+        run: |
+          ./docs/install.ps1
+          $v = & "$env:ORBITA_INSTALL_DIR\ob.exe" --version
+          Write-Host $v
+          if ($v -notmatch '^ob \d+\.\d+\.\d+') { throw "unexpected version output: $v" }
+
   msrv:
     runs-on: ubuntu-latest
     steps:

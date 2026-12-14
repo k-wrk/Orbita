@@ -30,6 +30,11 @@ pub enum LockfileError {
         source: toml::ser::Error,
     },
 
+    #[error(
+        "invalid Orbita version in ob.lock: '{version}' ([orbita] version must look like 0.9.9)"
+    )]
+    InvalidOrbitaVersion { version: String },
+
     #[error("invalid SHA-256 hash in ob.lock for package '{name}': '{sha256}'")]
     InvalidSha256 { name: String, sha256: String },
 
@@ -56,8 +61,17 @@ pub enum LockfileError {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Lockfile {
+    /// The Orbita version the project was last locked with (`ob self lock`, recorded by `ob sync`
+    /// when absent). No hash: a release archive differs per platform, so it could not be shared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orbita: Option<LockedOrbita>,
     #[serde(default)]
     pub package: Vec<LockedPackage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LockedOrbita {
+    pub version: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -149,6 +163,13 @@ impl Lockfile {
 
     /// Validates the format of the hashes recorded in `abi.lock`.
     pub fn validate(&self) -> Result<(), LockfileError> {
+        if let Some(o) = &self.orbita
+            && semver::Version::parse(&o.version).is_err()
+        {
+            return Err(LockfileError::InvalidOrbitaVersion {
+                version: o.version.clone(),
+            });
+        }
         for pkg in &self.package {
             if !is_valid_sha256(&pkg.sha256) {
                 return Err(LockfileError::InvalidSha256 {
@@ -180,6 +201,11 @@ impl Lockfile {
         })?;
 
         Ok(path)
+    }
+
+    /// The locked Orbita version, when `[orbita]` is present and parses.
+    pub fn orbita_version(&self) -> Option<semver::Version> {
+        semver::Version::parse(&self.orbita.as_ref()?.version).ok()
     }
 
     pub fn get(&self, name: &str) -> Option<&LockedPackage> {

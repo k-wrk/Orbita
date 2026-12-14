@@ -44,7 +44,7 @@ refusing to start. `ob install` and `ob self` never hand over: they are what rep
 ## Install a version
 
 ```bash
-ob install            # the lowest version the project's pin accepts
+ob install            # the version in ob.lock, else the lowest version the project's pin accepts
 ob install 0.9.8      # a specific version
 ob install 0.9.8 --yes
 ```
@@ -80,11 +80,58 @@ A script in `[scripts]` that calls `ob` runs the binary that started it, not whi
 in `PATH`. The path of that binary is in `OB_BIN` for the script. So `ob run dev`, which runs
 `ob run --watch src/main.tyl`, never starts a different version of itself.
 
+## Lock the version
+
+The pin says which versions are acceptable; `ob.lock` says which one the project was last built with.
+`ob sync` writes it the first time, and `ob self lock` records the running version whenever you decide to
+move:
+
+```toml
+[orbita]
+version = "0.9.9"
+```
+
+Commit `ob.lock`. A new machine runs `ob install` and gets exactly that version, and `ob doctor` warns
+when the running `ob` is not the locked one:
+
+```text
+[warn] orbita lock   ob.lock records Orbita 0.9.9 but this is 0.9.11; run `ob self lock` to record this one, or `ob install 0.9.9` to get the locked one
+```
+
+The lock holds no hash: a release archive differs on every platform, so a hash could not be shared by the
+team. The archive you download is checked against the release's `SHA256SUMS` when it is installed.
+`ob self list` shows the locked version next to the installed ones.
+
+## Remove versions you no longer use
+
+Installed versions pile up. `ob self prune` removes the ones nothing needs:
+
+```bash
+ob self prune --dry-run   # list what would go
+ob self prune             # asks first
+ob self prune --keep 2    # also keep the two newest
+```
+
+A version stays when it is the running one, the newest installed (or the `--keep` newest), the one a
+project locks in `ob.lock`, or the one a project's pin would pick. "A project" means every folder where a
+pinned `ob` command has run; folders that no longer exist are ignored. Orbita keeps that list in
+`~/.orbita/projects`, one path per line, and writes to it only when `~/.orbita` already exists.
+
 ## Update a project
 
-1. Install the new version: `ob install <version>`.
-2. Raise the pin in `ob.toml`.
-3. Read the notes for that version in the [upgrade guide](https://github.com/k-wrk/Orbita/blob/main/UPGRADE.md), then run `ob doctor`, `ob test`.
+```bash
+ob upgrade --check    # what the newest release would change, and what it BREAKS
+ob upgrade            # install it, move the pin in ob.toml and the lock in ob.lock
+ob upgrade --to 0.9.12
+```
+
+`ob upgrade` starts from the version in `ob.lock` (or the running one), finds the target in the GitHub
+releases, and prints every **BREAKING** entry of every release between the two, read from the release
+notes (they are the changelog sections). It asks before it installs. Afterwards it rewrites
+`[project] orbita` to `^<version>` and records the version in `ob.lock`. Then run `ob doctor` and
+`ob test`, and read the [upgrade guide](https://github.com/k-wrk/Orbita/blob/main/UPGRADE.md) for that version.
+
+By hand, the same steps are: `ob install <version>`, raise the pin in `ob.toml`, `ob self lock`.
 
 ## In CI and in a Dockerfile
 

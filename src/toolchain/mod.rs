@@ -14,6 +14,8 @@
 
 pub mod archive;
 pub mod install;
+pub mod prune;
+pub mod upgrade;
 
 use std::path::{Path, PathBuf};
 
@@ -140,6 +142,32 @@ pub fn plan(req: Option<&VersionReq>, running: &Version, installed: &[(Version, 
         .unwrap_or(Plan::Missing)
 }
 
+/// What `ob.lock` says about the Orbita version of the project at `dir`.
+pub fn locked_version(dir: &Path) -> Result<Option<Version>> {
+    Ok(crate::lockfile::Lockfile::load_or_default(dir)?.orbita_version())
+}
+
+/// Records the running version in `ob.lock` (`[orbita] version`). Without `overwrite` an existing
+/// entry is kept. Returns whether the file changed. A project with no pin is left alone.
+pub fn record_in_lock(dir: &Path, overwrite: bool) -> Result<bool> {
+    use crate::lockfile::{LockedOrbita, Lockfile};
+    if project_requirement(dir)?.is_none() {
+        return Ok(false);
+    }
+    let mut lock = Lockfile::load_or_default(dir)?;
+    let running = running_version().to_string();
+    if lock
+        .orbita
+        .as_ref()
+        .is_some_and(|o| !overwrite || o.version == running)
+    {
+        return Ok(false);
+    }
+    lock.orbita = Some(LockedOrbita { version: running });
+    lock.save(dir)?;
+    Ok(true)
+}
+
 /// The message for a pin nothing satisfies.
 pub fn missing_message(req: &VersionReq, running: &Version) -> String {
     let install = minimal_version(req)
@@ -157,6 +185,9 @@ pub fn missing_message(req: &VersionReq, running: &Version) -> String {
 /// `allow_missing`, a pin nothing satisfies is not an error (`ob doctor` reports it instead).
 pub fn dispatch_if_needed(dir: &Path, allow_missing: bool) -> Result<()> {
     let req = project_requirement(dir)?;
+    if req.is_some() {
+        prune::remember_project(dir);
+    }
     let running = running_version();
     match plan(req.as_ref(), &running, &installed()) {
         Plan::Run => Ok(()),

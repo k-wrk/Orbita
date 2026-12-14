@@ -419,6 +419,11 @@ ob run --watch
 ob search
 ob self
 ob self list
+ob self lock
+ob self prune
+ob self prune --dry-run
+ob self prune --keep
+ob self prune --yes
 ob sync
 ob tailwind
 ob tasks
@@ -438,6 +443,10 @@ ob test --no-migrate
 ob test --reset
 ob test --watch
 ob tree
+ob upgrade
+ob upgrade --check
+ob upgrade --to
+ob upgrade --yes
 ob worker
 ob worker --allow-all
 ob worker --allow-env

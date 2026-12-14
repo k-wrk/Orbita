@@ -49,6 +49,24 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
+/// The client for release downloads and listings: timeouts, and redirects only over HTTPS.
+pub(crate) fn http_client() -> Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .user_agent(concat!("ob-install/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(600))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 {
+                return attempt.error("too many redirects");
+            }
+            if attempt.url().scheme() != "https" {
+                return attempt.error("refusing non-HTTPS redirect");
+            }
+            attempt.follow()
+        }))
+        .build()?)
+}
+
 async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
     let resp = client
         .get(url)
@@ -61,10 +79,10 @@ async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
     Ok(resp.bytes().await?.to_vec())
 }
 
-fn confirm(question: &str) -> Result<bool> {
+pub(crate) fn confirm(question: &str) -> Result<bool> {
     if !std::io::stdin().is_terminal() {
         bail!(
-            "this needs a confirmation and there is no terminal: run `ob install --yes <version>`"
+            "this needs a confirmation and there is no terminal: run the command again with --yes"
         );
     }
     eprint!("{question} [y/N] ");
@@ -97,20 +115,7 @@ pub async fn install(version: &Version, yes: bool) -> Result<PathBuf> {
         bail!("cancelled; nothing was downloaded");
     }
 
-    let client = reqwest::Client::builder()
-        .user_agent(concat!("ob-install/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(600))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 10 {
-                return attempt.error("too many redirects");
-            }
-            if attempt.url().scheme() != "https" {
-                return attempt.error("refusing non-HTTPS redirect");
-            }
-            attempt.follow()
-        }))
-        .build()?;
+    let client = http_client()?;
     println!("Downloading {url}");
     let sums = fetch(&client, &sums_url).await?;
     let expected = expected_hash(&String::from_utf8_lossy(&sums), asset)

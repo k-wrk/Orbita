@@ -370,7 +370,7 @@ pub enum Commands {
 
     /// Install an Orbita version next to the others (the one the project pins, or the one given)
     Install {
-        /// Version to install, for example 0.9.8 (default: the lowest version [project] orbita accepts)
+        /// Version to install, for example 0.9.8 (default: the version in ob.lock, else the lowest [project] orbita accepts)
         version: Option<String>,
 
         /// Do not ask for confirmation before downloading
@@ -383,6 +383,21 @@ pub enum Commands {
     SelfCmd {
         #[command(subcommand)]
         command: SelfCommands,
+    },
+
+    /// Move this project to a newer Orbita and list the BREAKING changes on the way
+    Upgrade {
+        /// Upgrade to this version instead of the latest release
+        #[arg(long)]
+        to: Option<String>,
+
+        /// Only report; install nothing and change no file
+        #[arg(long)]
+        check: bool,
+
+        /// Do not ask for confirmation
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
 
     /// Manage the global package cache
@@ -565,6 +580,22 @@ pub enum DbCommands {
 pub enum SelfCommands {
     /// List the installed versions, the running one and the pin of this project
     List,
+    /// Record the running version in ob.lock as the one this project is built with
+    Lock,
+    /// Remove installed versions that no known project and no ob.lock needs
+    Prune {
+        /// Only list what would be removed
+        #[arg(long)]
+        dry_run: bool,
+
+        /// Keep this many of the newest installed versions (at least 1)
+        #[arg(long, default_value_t = 1)]
+        keep: usize,
+
+        /// Do not ask for confirmation
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

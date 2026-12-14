@@ -98,7 +98,10 @@ async fn run() -> Result<ExitCode> {
     // A project that pins an Orbita version runs on that version. `install` and `self` are what
     // fix a mismatch, so they never hand over; `doctor` reports a missing version instead of
     // refusing.
-    if !matches!(command, Commands::Install { .. } | Commands::SelfCmd { .. }) {
+    if !matches!(
+        command,
+        Commands::Install { .. } | Commands::SelfCmd { .. } | Commands::Upgrade { .. }
+    ) {
         orbita::toolchain::dispatch_if_needed(&cwd, matches!(command, Commands::Doctor { .. }))?;
     }
 
@@ -227,8 +230,15 @@ async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
             perms,
         } => build::cmd_build(&cwd, &entry, compile, target, output, &embed, perms)?,
         Commands::Install { version, yes } => toolchain::install(&cwd, version, yes).await?,
+        Commands::Upgrade { to, check, yes } => {
+            orbita::toolchain::upgrade::upgrade(&cwd, to, check, yes).await?
+        }
         Commands::SelfCmd { command } => match command {
             SelfCommands::List => toolchain::list(&cwd)?,
+            SelfCommands::Lock => toolchain::lock(&cwd)?,
+            SelfCommands::Prune { dry_run, keep, yes } => {
+                orbita::toolchain::prune::prune(dry_run, keep, yes)?
+            }
         },
         Commands::Cache { command } => match command {
             CacheCommands::Clean { dry_run } => cache::cmd_cache_clean(dry_run)?,

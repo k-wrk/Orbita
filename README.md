@@ -55,7 +55,7 @@ ob --version
 
 ### Windows
 
-Download `ob-windows-x64.zip` from the [latest release](https://github.com/k-wrk/Orbita/releases/latest),
+In PowerShell: `irm https://k-wrk.github.io/Orbita/install.ps1 | iex`. Or download `ob-windows-x64.zip` from the [latest release](https://github.com/k-wrk/Orbita/releases/latest),
 put `ob.exe` in a folder on your `PATH`, or use Cargo below, or WSL with the installer above. Details:
 [Installation](https://k-wrk.github.io/Orbita/getting-started/installation/).
 

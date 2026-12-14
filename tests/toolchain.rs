@@ -326,3 +326,236 @@ fn install_of_an_unknown_release_fails_cleanly() {
     assert!(!out.status.success());
     assert!(text(&out).contains("HTTP 404"), "{}", text(&out));
 }
+
+fn lock_text(w: &World) -> String {
+    std::fs::read_to_string(w.app().join("ob.lock")).unwrap_or_default()
+}
+
+#[test]
+fn self_lock_records_the_running_version_and_sync_records_it_when_absent() {
+    let w = World::new("lock");
+    w.pin(&format!("^{}", env!("CARGO_PKG_VERSION")));
+    // `ob sync` on a project with no dependencies writes the section the first time.
+    let out = w.ob(&["sync"]);
+    assert!(out.status.success(), "{}", text(&out));
+    let lock = lock_text(&w);
+    assert!(
+        lock.contains("[orbita]")
+            && lock.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))),
+        "{lock}"
+    );
+    // A recorded version is kept by `ob sync` and replaced only by `ob self lock`.
+    std::fs::write(w.app().join("ob.lock"), "[orbita]\nversion = \"0.0.1\"\n").unwrap();
+    assert!(w.ob(&["sync"]).status.success());
+    assert!(lock_text(&w).contains("0.0.1"), "{}", lock_text(&w));
+    let out = w.ob(&["self", "lock"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("now records"), "{}", text(&out));
+    assert!(lock_text(&w).contains(env!("CARGO_PKG_VERSION")));
+    // Again: nothing to change.
+    assert!(text(&w.ob(&["self", "lock"])).contains("already records"));
+}
+
+#[test]
+fn a_project_without_a_pin_is_not_locked() {
+    let w = World::new("lock-nopin");
+    std::fs::write(
+        w.app().join("ob.toml"),
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\n",
+    )
+    .unwrap();
+    let out = w.ob(&["self", "lock"]);
+    assert!(!out.status.success());
+    assert!(text(&out).contains("no [project] orbita"), "{}", text(&out));
+    assert!(w.ob(&["sync"]).status.success());
+    assert!(!w.app().join("ob.lock").exists());
+}
+
+#[test]
+fn doctor_warns_when_the_lock_records_another_version() {
+    let w = World::new("lock-doctor");
+    w.pin("^0.0.1");
+    // Running ob satisfies the pin only if the pin allows it: use the running version's caret.
+    w.pin(&format!("^{}", env!("CARGO_PKG_VERSION")));
+    std::fs::write(w.app().join("ob.lock"), "[orbita]\nversion = \"0.0.1\"\n").unwrap();
+    let out = text(&w.ob(&["doctor"]));
+    assert!(
+        out.contains("[warn] orbita lock") && out.contains("ob self lock"),
+        "{out}"
+    );
+    std::fs::write(
+        w.app().join("ob.lock"),
+        format!("[orbita]\nversion = \"{}\"\n", env!("CARGO_PKG_VERSION")),
+    )
+    .unwrap();
+    let out = text(&w.ob(&["doctor"]));
+    assert!(out.contains("[ok  ] orbita lock"), "{out}");
+}
+
+#[test]
+fn a_malformed_lock_version_is_an_error_that_shows_the_form() {
+    let w = World::new("lock-bad");
+    w.pin(&format!("^{}", env!("CARGO_PKG_VERSION")));
+    std::fs::write(w.app().join("ob.lock"), "[orbita]\nversion = \"latest\"\n").unwrap();
+    let out = text(&w.ob(&["self", "list"]));
+    // `self list` stays readable; `doctor` names the problem.
+    assert!(out.contains("Locked in ob.lock"), "{out}");
+    let out = text(&w.ob(&["doctor"]));
+    assert!(out.contains("invalid Orbita version"), "{out}");
+}
+
+#[test]
+fn install_without_a_version_installs_the_one_in_the_lock() {
+    let w = World::new("install-locked");
+    w.pin("^9.9.4");
+    std::fs::write(w.app().join("ob.lock"), "[orbita]\nversion = \"9.9.6\"\n").unwrap();
+    let url = release("9.9.6", None);
+    let out = w.ob_env(&["install", "--yes"], &[("ORBITA_RELEASE_URL", &url)]);
+    let t = text(&out);
+    assert!(out.status.success(), "{t}");
+    assert!(w.home.join("versions/9.9.6/ob").is_file(), "{t}");
+    assert!(!w.home.join("versions/9.9.4").exists(), "{t}");
+}
+
+/// Three installed versions and a project that pins them all and locks the oldest. The project
+/// becomes known to `ob self prune` the first time a command runs in it.
+fn prune_world(name: &str) -> World {
+    let w = World::new(name);
+    w.pin("^9.9.1");
+    for v in ["9.9.1", "9.9.2", "9.9.3"] {
+        w.fake_version(v, 0);
+    }
+    std::fs::write(w.app().join("ob.lock"), "[orbita]\nversion = \"9.9.1\"\n").unwrap();
+    // Any command in the pinned project registers it (here it is handed to the fake 9.9.3).
+    assert!(text(&w.ob(&["tasks"])).contains("fake 9.9.3"));
+    w
+}
+
+#[test]
+fn prune_keeps_what_projects_lock_pick_or_are_newest_and_lists_the_rest() {
+    let w = prune_world("prune-dry");
+    let out = w.ob(&["self", "prune", "--dry-run"]);
+    let t = text(&out);
+    assert!(out.status.success(), "{t}");
+    assert!(t.contains("9.9.2") && t.contains("would be removed"), "{t}");
+    assert!(!t.contains("9.9.1") || t.contains("9.9.2"), "{t}");
+    // Nothing was deleted.
+    assert!(w.home.join("versions/9.9.2/ob").is_file());
+}
+
+#[test]
+fn prune_removes_only_the_unneeded_versions_and_asks_for_yes_without_a_terminal() {
+    let w = prune_world("prune-yes");
+    let out = w.ob(&["self", "prune"]);
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("--yes"), "{}", text(&out));
+    assert!(w.home.join("versions/9.9.2/ob").is_file());
+
+    let out = w.ob(&["self", "prune", "--yes"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!w.home.join("versions/9.9.2").exists());
+    // The locked version and the newest stay.
+    assert!(w.home.join("versions/9.9.1/ob").is_file());
+    assert!(w.home.join("versions/9.9.3/ob").is_file());
+    assert!(text(&w.ob(&["self", "prune"])).contains("Nothing to remove"));
+}
+
+/// A fake GitHub: the list of releases and the archive of 9.9.6.
+fn fake_github() -> String {
+    let asset = orbita::toolchain::install::asset_name().unwrap();
+    let archive = release_archive("9.9.6");
+    let hash = orbita::toolchain::install::sha256_hex(&archive);
+    let releases = r####"[
+      {"tag_name":"v9.9.6","body":"### Added\n\n- shiny\n\n### Changed (BREAKING for old configs)\n\n- the key `a` is now `b`\n"},
+      {"tag_name":"v9.9.5","body":"### Fixed\n\n- a bug\n"},
+      {"tag_name":"v9.9.4","body":"### Changed (BREAKING)\n\n- already applied, must not be listed\n"}
+    ]"####;
+    serve(vec![
+        ("/releases".to_string(), releases.as_bytes().to_vec()),
+        (format!("/v9.9.6/{asset}"), archive),
+        (
+            "/v9.9.6/SHA256SUMS".to_string(),
+            format!("{hash}  {asset}\n").into_bytes(),
+        ),
+    ])
+}
+
+fn upgrade_world(name: &str) -> (World, String) {
+    let w = World::new(name);
+    w.pin("^9.9.4");
+    std::fs::write(w.app().join("ob.lock"), "[orbita]\nversion = \"9.9.4\"\n").unwrap();
+    let base = fake_github();
+    (w, base)
+}
+
+#[test]
+fn upgrade_check_lists_the_breaking_entries_and_changes_nothing() {
+    let (w, base) = upgrade_world("upgrade-check");
+    let api = format!("{base}/releases");
+    let out = w.ob_env(
+        &["upgrade", "--check"],
+        &[("ORBITA_RELEASES_API", &api), ("ORBITA_RELEASE_URL", &base)],
+    );
+    let t = text(&out);
+    assert!(out.status.success(), "{t}");
+    assert!(t.contains("9.9.4 -> 9.9.6"), "{t}");
+    assert!(
+        t.contains("BREAKING for old configs") && t.contains("`a` is now `b`"),
+        "{t}"
+    );
+    assert!(!t.contains("must not be listed"), "{t}");
+    assert!(!w.home.join("versions/9.9.6").exists());
+    assert!(
+        std::fs::read_to_string(w.app().join("ob.toml"))
+            .unwrap()
+            .contains("^9.9.4")
+    );
+}
+
+#[test]
+fn upgrade_installs_the_version_and_moves_the_pin_and_the_lock() {
+    let (w, base) = upgrade_world("upgrade-do");
+    let api = format!("{base}/releases");
+    let out = w.ob_env(
+        &["upgrade", "--yes"],
+        &[("ORBITA_RELEASES_API", &api), ("ORBITA_RELEASE_URL", &base)],
+    );
+    let t = text(&out);
+    assert!(out.status.success(), "{t}");
+    assert!(w.home.join("versions/9.9.6/ob").is_file(), "{t}");
+    let toml = std::fs::read_to_string(w.app().join("ob.toml")).unwrap();
+    assert!(toml.contains("orbita = \"^9.9.6\""), "{toml}");
+    assert!(lock_text(&w).contains("9.9.6"), "{}", lock_text(&w));
+    // Already there: nothing to do.
+    let again = w.ob_env(
+        &["upgrade", "--yes"],
+        &[("ORBITA_RELEASES_API", &api), ("ORBITA_RELEASE_URL", &base)],
+    );
+    assert!(
+        text(&again).contains("already the newest"),
+        "{}",
+        text(&again)
+    );
+}
+
+#[test]
+fn upgrade_without_a_terminal_asks_for_yes_and_a_dead_api_fails_cleanly() {
+    let (w, base) = upgrade_world("upgrade-noyes");
+    let api = format!("{base}/releases");
+    let out = w.ob_env(
+        &["upgrade"],
+        &[("ORBITA_RELEASES_API", &api), ("ORBITA_RELEASE_URL", &base)],
+    );
+    assert!(!out.status.success());
+    assert!(text(&out).contains("--yes"), "{}", text(&out));
+    assert!(!w.home.join("versions/9.9.6").exists());
+
+    let dead = format!("{base}/nothing-here");
+    let out = w.ob_env(&["upgrade", "--check"], &[("ORBITA_RELEASES_API", &dead)]);
+    assert!(!out.status.success());
+    assert!(
+        text(&out).contains("could not list the releases"),
+        "{}",
+        text(&out)
+    );
+}

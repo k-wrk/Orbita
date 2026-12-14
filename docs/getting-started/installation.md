@@ -24,7 +24,18 @@ ob --version
 
 ## Windows
 
-The one-line installer does not run on Windows. Pick one of these:
+The `curl … | sh` installer does not run on Windows. Pick one of these:
+
+**One line in PowerShell.** It downloads the latest release, checks it against its published SHA-256,
+installs `ob.exe` in `%USERPROFILE%\.orbita\bin` and adds that folder to your user `PATH`:
+
+```powershell
+irm https://k-wrk.github.io/Orbita/install.ps1 | iex
+```
+
+Set `ORBITA_VERSION` (a tag such as `v0.9.9`) or `ORBITA_INSTALL_DIR` first to choose another version or
+folder. Open a new terminal afterwards. On Windows on ARM it installs the x64 build, which runs through
+emulation.
 
 **Precompiled binary.** Download `ob-windows-x64.zip` from the
 [latest release](https://github.com/k-wrk/Orbita/releases/latest) and unzip it. Move `ob.exe` to a

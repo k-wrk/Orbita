@@ -182,7 +182,21 @@ fn check_orbita_version(dir: &Path) -> Vec<Check> {
             format!("no version pinned; add [project] orbita = \"^{running}\" to ob.toml"),
         )],
         Ok(Some(req)) if req.matches(&running) => {
-            vec![Check::ok("orbita", format!("ob {running} satisfies {req}"))]
+            let mut checks = vec![Check::ok("orbita", format!("ob {running} satisfies {req}"))];
+            match toolchain::locked_version(dir) {
+                Ok(Some(locked)) if locked != running => checks.push(Check::warn(
+                    "orbita lock",
+                    format!(
+                        "ob.lock records Orbita {locked} but this is {running}; run `ob self lock` to record this one, or `ob install {locked}` to get the locked one"
+                    ),
+                )),
+                Ok(Some(locked)) => {
+                    checks.push(Check::ok("orbita lock", format!("ob.lock records {locked}")));
+                }
+                Ok(None) => {}
+                Err(e) => checks.push(Check::fail("orbita lock", format!("{e}"))),
+            }
+            checks
         }
         Ok(Some(req)) => vec![Check::fail(
             "orbita",

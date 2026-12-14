@@ -12,6 +12,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > **From 1.0** — semantic versioning is guaranteed: `1.1.0` adds, `1.0.1` fixes,
 > `2.0.0` breaks.
 
+## [0.9.13] - 2026-12-13
+
+### Added
+
+- **`install.ps1`**: `irm https://k-wrk.github.io/Orbita/install.ps1 | iex` installs Orbita on Windows
+  (checksum verified, `ob.exe` in `%USERPROFILE%\.orbita\bin`, user `PATH` updated). CI runs it on
+  `windows-latest` against the latest release.
+- **`ob upgrade [--to V] [--check] [--yes]`** moves a project to a newer Orbita: it lists every BREAKING
+  entry between the locked (or running) version and the target, read from the GitHub release notes, then
+  installs the target, rewrites `[project] orbita` and records the version in `ob.lock`. `--check` only
+  reports. The release list comes from `ORBITA_RELEASES_API` when set (a mirror).
+- **`ob self prune [--dry-run] [--keep N] [--yes]`** removes installed Orbita versions that nothing needs:
+  it keeps the running one, the newest, the ones locked in `ob.lock` or picked by the pin of every project
+  where a pinned command has run (listed in `~/.orbita/projects`). It asks before deleting.
+- **The Orbita version in `ob.lock`.** `ob sync` records `[orbita] version` the first time, `ob self lock`
+  records the running version on purpose, `ob install` with no version installs the locked one (else the
+  lowest the pin accepts), `ob doctor` warns when the running `ob` is not the locked version, and
+  `ob self list` shows it. A project with no `[project] orbita` pin is not locked. The lock keeps no hash
+  (an archive differs per platform); the download is still checked against `SHA256SUMS`.
+
 ## [0.9.12] - 2026-12-13
 
 ### Added
