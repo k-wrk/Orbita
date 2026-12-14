@@ -22,8 +22,8 @@ case "$OS" in
 esac
 
 case "$ARCH" in
-  x86_64|amd64)  ARCH_TAG="x86_64" ;;
-  arm64|aarch64) ARCH_TAG="aarch64" ;;
+  x86_64|amd64)  ARCH_TAG="x64" ;;
+  arm64|aarch64) ARCH_TAG="arm64" ;;
   *)
     echo "Unsupported architecture: $ARCH." >&2
     exit 1
@@ -46,10 +46,10 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 # --- download -------------------------------------------------------------
 echo "Downloading Orbita (${ASSET}) from ${URL}..."
-curl -fsSL "$URL" -o "$TMP_DIR/$ASSET"
+curl -fsSL --proto '=https' --tlsv1.2 "$URL" -o "$TMP_DIR/$ASSET"
 
 echo "Downloading the checksum from ${SUMS_URL}..."
-curl -fsSL "$SUMS_URL" -o "$TMP_DIR/$ASSET.sha256"
+curl -fsSL --proto '=https' --tlsv1.2 "$SUMS_URL" -o "$TMP_DIR/$ASSET.sha256"
 
 # --- verify ---------------------------------------------------------------
 # The release publishes "<sha256>  <filename>". Accept either `sha256sum` or
@@ -58,7 +58,7 @@ verify_checksum() {
   file="$1"
   sums="$2"
 
-  expected="$(awk '{ for (i = 1; i <= NF; i++) if ($i !~ /^[0-9a-fA-F]{64}$/ || length($i) != 64) { print $i; exit } }' "$sums" | tr '[:upper:]' '[:lower:]')"
+  expected="$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9a-fA-F]{64}$/ && length($i) == 64) { print $i; exit } }' "$sums" | tr '[:upper:]' '[:lower:]')"
   if [ -z "$expected" ]; then
     echo "Could not read a SHA-256 checksum from ${sums}." >&2
     return 1

@@ -128,6 +128,7 @@ nav = [
     ]},
     { "Blog" = [
         { "All Posts" = "blog/index.md" },
+        { "Orbita v0.9.9 — Security & reliability hardening" = "blog/v0.9.9.md" },
         { "Orbita v0.9.8 — One version per project" = "blog/v0.9.8.md" },
         { "Orbita v0.9.7 — Resources" = "blog/v0.9.7.md" },
         { "Orbita v0.9.6 — Queues" = "blog/v0.9.6.md" },

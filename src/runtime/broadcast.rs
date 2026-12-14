@@ -261,12 +261,19 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                             (tokio::task::JoinHandle<()>, Option<String>),
                         > = HashMap::new();
 
+                        const MAX_SUBS_PER_SOCKET: usize = 100;
+
                         loop {
-                            let msg_val: Value = recv_fn.call_async(ws_ud.clone()).await?;
+                            let Ok(msg_val) = recv_fn.call_async::<Value>(ws_ud.clone()).await
+                            else {
+                                break;
+                            };
                             let Value::String(raw) = msg_val else {
                                 break; // connection closed
                             };
-                            let text = raw.to_str()?.to_string();
+                            let Ok(text) = raw.to_str() else {
+                                continue; // ignore non-UTF8 binary frames without leaking subs
+                            };
                             let Ok(cmd) = serde_json::from_str::<serde_json::Value>(&text) else {
                                 continue;
                             };
@@ -286,43 +293,64 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                                         continue;
                                     };
                                     let channel = channel.to_string();
+                                    if !subs.contains_key(&channel)
+                                        && subs.len() >= MAX_SUBS_PER_SOCKET
+                                    {
+                                        let err_msg = serde_json::json!({
+                                            "event": "error",
+                                            "channel": channel,
+                                            "message": "too many subscriptions",
+                                        })
+                                        .to_string();
+                                        let _ = send_fn
+                                            .call_async::<Value>((ws_ud.clone(), err_msg))
+                                            .await;
+                                        continue;
+                                    }
                                     let mut authorized = !channel.starts_with("private:")
                                         && !channel.starts_with("presence:");
                                     let mut presence_member: Option<(String, serde_json::Value)> =
                                         None;
 
                                     if !authorized {
-                                        let guard = auths.read().unwrap();
-                                        for (pat, key) in guard.iter() {
-                                            if let Some(capture) =
-                                                match_channel_pattern(pat, &channel)
-                                            {
-                                                let func: Function = lua.registry_value(key)?;
-                                                let res: Value =
-                                                    func.call((req.clone(), capture))?;
-                                                match res {
-                                                    Value::Boolean(false) | Value::Nil => {
-                                                        authorized = false;
-                                                    }
-                                                    Value::Boolean(true) => {
-                                                        authorized = true;
-                                                    }
-                                                    other => {
-                                                        authorized = true;
-                                                        let info = serde_json::to_value(&other)
-                                                            .unwrap_or(serde_json::Value::Null);
-                                                        let mid = info
-                                                            .get("id")
-                                                            .map(|v| {
-                                                                v.to_string()
-                                                                    .trim_matches('"')
-                                                                    .to_string()
-                                                            })
-                                                            .unwrap_or_else(|| "anon".into());
-                                                        presence_member = Some((mid, info));
-                                                    }
+                                        // Clone the matching authorizer function and release the
+                                        // RwLock BEFORE calling into Lua (prevents deadlock if the
+                                        // authorizer invokes `broadcast.authorize`).
+                                        let matched: Option<(Function, String)> = {
+                                            let guard = auths.read().unwrap();
+                                            guard.iter().find_map(|(pat, key)| {
+                                                let capture =
+                                                    match_channel_pattern(pat, &channel)?;
+                                                let func =
+                                                    lua.registry_value::<Function>(key).ok()?;
+                                                Some((func, capture))
+                                            })
+                                        };
+                                        if let Some((func, capture)) = matched
+                                            && let Ok(res) =
+                                                func.call::<Value>((req.clone(), capture))
+                                        {
+                                            match res {
+                                                Value::Boolean(false) | Value::Nil => {
+                                                    authorized = false;
                                                 }
-                                                break;
+                                                Value::Boolean(true) => {
+                                                    authorized = true;
+                                                }
+                                                other => {
+                                                    authorized = true;
+                                                    let info = serde_json::to_value(&other)
+                                                        .unwrap_or(serde_json::Value::Null);
+                                                    let mid = info
+                                                        .get("id")
+                                                        .map(|v| {
+                                                            v.to_string()
+                                                                .trim_matches('"')
+                                                                .to_string()
+                                                        })
+                                                        .unwrap_or_else(|| "anon".into());
+                                                    presence_member = Some((mid, info));
+                                                }
                                             }
                                         }
                                     }
@@ -359,13 +387,26 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
                                     let send_clone = send_fn.clone();
                                     let ws_clone = ws_ud.clone();
                                     let handle = tokio::spawn(async move {
-                                        while let Ok(envelope) = rx.recv().await {
-                                            if send_clone
-                                                .call_async::<Value>((ws_clone.clone(), envelope))
-                                                .await
-                                                .is_err()
-                                            {
-                                                break;
+                                        loop {
+                                            match rx.recv().await {
+                                                Ok(envelope) => {
+                                                    if send_clone
+                                                        .call_async::<Value>((
+                                                            ws_clone.clone(),
+                                                            envelope,
+                                                        ))
+                                                        .await
+                                                        .is_err()
+                                                    {
+                                                        break;
+                                                    }
+                                                }
+                                                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                                                    continue;
+                                                }
+                                                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                                                    break;
+                                                }
                                             }
                                         }
                                     });

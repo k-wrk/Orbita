@@ -52,14 +52,18 @@ pub struct SqsDriver {
 }
 
 fn is_local(endpoint: &str) -> bool {
-    let host = endpoint
-        .split("://")
-        .nth(1)
-        .unwrap_or(endpoint)
-        .split(['/', ':'])
-        .next()
-        .unwrap_or("");
-    host == "localhost" || host == "127.0.0.1" || host == "[::1]" || host.ends_with(".localhost")
+    let Ok(parsed) = reqwest::Url::parse(endpoint) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    host == "localhost" || host == "127.0.0.1" || host == "::1" || host.ends_with(".localhost")
 }
 
 impl SqsDriver {
@@ -71,7 +75,7 @@ impl SqsDriver {
         } else {
             cfg.region.clone()
         };
-        if cfg.endpoint.starts_with("http://") && !is_local(&cfg.endpoint) {
+        if cfg.endpoint.to_ascii_lowercase().starts_with("http://") && !is_local(&cfg.endpoint) {
             return Err(rt(
                 "endpoint",
                 "a plain http:// endpoint is only allowed on localhost: the signature would travel in clear text",

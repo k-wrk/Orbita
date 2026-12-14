@@ -34,11 +34,12 @@ fn rule(f: &Field, creating: bool) -> String {
     parts.join("|")
 }
 
-/// The fields a client may send: all of them except the scope, which comes from the session.
+/// The fields a client may send: excludes the scope (comes from the session),
+/// hidden fields (never client-writable by default), and readonly fields.
 fn input_fields(r: &Resource) -> Vec<&Field> {
     r.fields
         .iter()
-        .filter(|f| r.scope.as_deref() != Some(f.name.as_str()))
+        .filter(|f| r.scope.as_deref() != Some(f.name.as_str()) && !f.hidden && !f.readonly)
         .collect()
 }
 
@@ -98,7 +99,12 @@ fn index_query(r: &Resource, mongo: bool) -> String {
                 .map(|f| lua_str(&f.name))
                 .collect()
         } else {
-            r.admin.search.iter().map(|n| lua_str(n)).collect()
+            r.admin
+                .search
+                .iter()
+                .filter(|n| r.field(n).is_none_or(|f| !f.hidden))
+                .map(|n| lua_str(n))
+                .collect()
         };
         if !search.is_empty() {
             o.push_str(&format!(
@@ -257,7 +263,11 @@ pub fn render_routes(r: &Resource) -> String {
         // client clears an optional text field.
         let clears: String = input_fields(r)
             .into_iter()
-            .filter(|f| !f.required && matches!(f.kind, Kind::String | Kind::Datetime))
+            .filter(|f| {
+                !f.required
+                    && f.one_of.is_empty()
+                    && matches!(f.kind, Kind::String | Kind::Datetime)
+            })
             .map(|f| {
                 format!(
                     "        if body.{n} == \"\" then\n            changes.{n} = \"\"\n        end\n",
@@ -268,7 +278,7 @@ pub fn render_routes(r: &Resource) -> String {
         let body_line = if clears.is_empty() {
             ""
         } else {
-            "        local body = ctx:json_body() or {}\n"
+            "        local raw_body = ctx:json_body()\n        local body = type(raw_body) == \"table\" and raw_body or {}\n"
         };
         let sets: String = input_fields(r)
             .into_iter()

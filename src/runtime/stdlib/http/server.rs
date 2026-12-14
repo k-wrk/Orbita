@@ -117,6 +117,19 @@ pub(super) async fn handle_hyper_request(
     resp
 }
 
+fn is_production_env() -> bool {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    crate::config::AppConfig::load(&cwd).is_prod()
+}
+
+fn server_error_response(is_prod: bool, detail: &str) -> Response<Full<Bytes>> {
+    if is_prod {
+        plain_error_response(500, "Internal Server Error")
+    } else {
+        plain_error_response(500, detail)
+    }
+}
+
 pub(super) async fn handle_hyper_request_inner(
     lua: Lua,
     req: Request<Incoming>,
@@ -126,6 +139,7 @@ pub(super) async fn handle_hyper_request_inner(
     compress: bool,
     compress_min_bytes: usize,
 ) -> Response<Full<Bytes>> {
+    let is_prod = is_production_env();
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
     let query_str = req.uri().query().unwrap_or("").to_string();
@@ -133,7 +147,7 @@ pub(super) async fn handle_hyper_request_inner(
     let mut accepts_gzip = false;
     let headers_tbl = match lua.create_table_with_capacity(0, req.headers().len()) {
         Ok(t) => t,
-        Err(e) => return plain_error_response(500, &e.to_string()),
+        Err(e) => return server_error_response(is_prod, &e.to_string()),
     };
 
     for (k, v) in req.headers() {
@@ -150,6 +164,19 @@ pub(super) async fn handle_hyper_request_inner(
         };
         if compress && key == "accept-encoding" && val.contains("gzip") {
             accepts_gzip = true;
+        }
+        // In HTTP/2, browsers frequently split `Cookie` across multiple header
+        // frames (RFC 9113 §8.2.3). Preserve all values instead of overwriting.
+        if key == "cookie" {
+            if let Ok(Some(prev)) = headers_tbl.raw_get::<Option<String>>(key) {
+                let _ = headers_tbl.raw_set(key, format!("{prev}; {val}"));
+                continue;
+            }
+        } else if key == "x-forwarded-for"
+            && let Ok(Some(prev)) = headers_tbl.raw_get::<Option<String>>(key)
+        {
+            let _ = headers_tbl.raw_set(key, format!("{prev}, {val}"));
+            continue;
         }
         let _ = headers_tbl.raw_set(key, val);
     }
@@ -178,18 +205,18 @@ pub(super) async fn handle_hyper_request_inner(
     let body_lua = if body_bytes.is_empty() {
         match lua.create_string("") {
             Ok(s) => s,
-            Err(e) => return plain_error_response(500, &e.to_string()),
+            Err(e) => return server_error_response(is_prod, &e.to_string()),
         }
     } else {
         match lua.create_string(&body_bytes) {
             Ok(s) => s,
-            Err(e) => return plain_error_response(500, &e.to_string()),
+            Err(e) => return server_error_response(is_prod, &e.to_string()),
         }
     };
 
     let query_tbl = match lua.create_table() {
         Ok(t) => t,
-        Err(e) => return plain_error_response(500, &e.to_string()),
+        Err(e) => return server_error_response(is_prod, &e.to_string()),
     };
     if !query_str.is_empty() {
         for pair in query_str.split('&') {
@@ -203,7 +230,7 @@ pub(super) async fn handle_hyper_request_inner(
 
     let req_tbl = match lua.create_table_with_capacity(0, 8) {
         Ok(t) => t,
-        Err(e) => return plain_error_response(500, &e.to_string()),
+        Err(e) => return server_error_response(is_prod, &e.to_string()),
     };
     let _ = req_tbl.raw_set("method", method);
     let _ = req_tbl.raw_set("path", path);
@@ -230,14 +257,17 @@ pub(super) async fn handle_hyper_request_inner(
         Ok(v) => v,
         Err(e) => {
             eprintln!("HTTP handler error: {e}");
-            return plain_error_response(500, &format!("Internal Server Error: {e}"));
+            return server_error_response(is_prod, &format!("Internal Server Error: {e}"));
         }
     };
 
     let (status, content_type, extra_headers, mut resp_body) = match extract_http_response(res_val)
     {
         Ok(tuple) => tuple,
-        Err(e) => return plain_error_response(500, &format!("Response error: {e}")),
+        Err(e) => {
+            eprintln!("HTTP response error: {e}");
+            return server_error_response(is_prod, &format!("Response error: {e}"));
+        }
     };
 
     let mut gzipped = false;
@@ -322,7 +352,10 @@ fn request_error_response(
 
 pub(super) fn prepend_doctype_if_html(html: String) -> String {
     let trimmed = html.trim_start();
-    if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("<html") {
+    if trimmed
+        .get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("<html"))
+    {
         format!("<!DOCTYPE html>{html}")
     } else {
         html
@@ -612,6 +645,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                         .http1()
                         .timer(hyper_util::rt::TokioTimer::new())
                         .header_read_timeout(Duration::from_secs(15));
+                    builder.http2().max_concurrent_streams(100);
                     let conn = builder
                         .serve_connection_with_upgrades(io, service)
                         .into_owned();
@@ -619,8 +653,15 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
 
                     // Each connection occupies a task. Without a semaphore, an
                     // attacker opens connections until the resources of the
-                    // process run out. The limit is applied *before* the spawn.
-                    let conn_permit = conn_semaphore.clone().acquire_owned().await.ok();
+                    // process run out. The limit is applied *before* the spawn,
+                    // while still listening for shutdown signals.
+                    let conn_permit = tokio::select! {
+                        permit = conn_semaphore.clone().acquire_owned() => permit.ok(),
+                        _ = &mut stop => {
+                            println!("\nOrbita HTTP server shutting down gracefully...");
+                            break;
+                        }
+                    };
                     let handle = tokio::spawn(async move {
                         let _permit = conn_permit;
                         if let Err(e) = watched.await {

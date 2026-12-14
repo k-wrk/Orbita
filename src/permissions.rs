@@ -47,7 +47,7 @@ impl PermissionState {
                     .map(ToString::to_string)
                     .collect();
                 if items.is_empty() {
-                    Self::AllowAll
+                    Self::Denied
                 } else {
                     Self::AllowList(items)
                 }
@@ -140,16 +140,22 @@ impl Permissions {
                 target: host_or_url.to_string(),
             }),
             PermissionState::AllowList(allowed) => {
-                let extracted = extract_host(host_or_url);
+                let extracted_lower = extract_host(host_or_url).to_ascii_lowercase();
+                let (h_host, h_port) = split_host_port(&extracted_lower);
                 let ok = allowed.iter().any(|entry| {
                     // The entry may be a bare host (`api.example.com`), a
                     // host:port (`127.0.0.1:5432`) or a full URL
                     // (`postgres://user@host:5432/db`). All three are reduced
                     // to the same authority so the comparison is meaningful
                     // for every backend.
-                    let e = extract_host(entry.trim()).to_ascii_lowercase();
-                    let h = extracted.to_ascii_lowercase();
-                    h == e || h.starts_with(&format!("{e}:")) || h.ends_with(&format!(".{e}"))
+                    let e_auth = extract_host(entry.trim()).to_ascii_lowercase();
+                    let (e_host, e_port) = split_host_port(&e_auth);
+                    if let Some(ep) = e_port {
+                        // When a port is pinned, require exact host + port match.
+                        h_host == e_host && h_port == Some(ep)
+                    } else {
+                        h_host == e_host || h_host.ends_with(&format!(".{e_host}"))
+                    }
                 });
                 if ok {
                     Ok(())
@@ -267,17 +273,35 @@ fn extract_host(input: &str) -> &str {
         Some(idx) => &input[idx + 3..],
         None => input,
     };
-    // Drop any userinfo (`user:password@`), so credentials never take part in
-    // the comparison and are not echoed into the allowlist.
-    let without_userinfo = match without_scheme.rfind('@') {
-        Some(idx) => &without_scheme[idx + 1..],
-        None => without_scheme,
-    };
-    // Keep the authority (host[:port]) but drop path, query and fragment.
-    without_userinfo
+    // Keep only the authority (`[userinfo@]host[:port]`) BEFORE stripping
+    // userinfo, so an `@` in the path, query or fragment cannot spoof the host.
+    let authority = without_scheme
         .split(['/', '?', '#'])
         .next()
-        .unwrap_or(without_userinfo)
+        .unwrap_or(without_scheme);
+    // Drop any userinfo (`user:password@`), so credentials never take part in
+    // the comparison and are not echoed into the allowlist.
+    match authority.rfind('@') {
+        Some(idx) => &authority[idx + 1..],
+        None => authority,
+    }
+}
+
+fn split_host_port(authority: &str) -> (&str, Option<&str>) {
+    if let Some(rest) = authority.strip_prefix('[')
+        && let Some(end) = rest.find(']')
+    {
+        let host = &rest[..end];
+        let port = rest[end + 1..].strip_prefix(':').filter(|p| !p.is_empty());
+        return (host, port);
+    }
+    if let Some((host, port)) = authority.rsplit_once(':')
+        && !host.contains(':')
+        && !port.is_empty()
+    {
+        return (host, Some(port));
+    }
+    (authority, None)
 }
 
 #[cfg(test)]
@@ -392,5 +416,17 @@ mod tests {
         assert!(p.check_net("https://evil.com").is_err());
         assert!(p.check_env("PORT").is_ok());
         assert!(p.check_env("SECRET").is_err());
+
+        // Regression: `@` in path/query/fragment must not spoof the host.
+        assert!(p.check_net("https://evil.com/@api.github.com").is_err());
+        assert!(p.check_net("https://evil.com/?x=@api.github.com").is_err());
+        assert!(p.check_net("https://evil.com/#@api.github.com").is_err());
+
+        // Regression: pinned host:port must not match subdomains.
+        assert!(p.check_net("http://sub.127.0.0.1:8080/").is_err());
+
+        // Regression: an empty allow-net value fails closed (Denied), not AllowAll.
+        let empty = Permissions::from_flags(false, None, None, Some(Some(String::new())), None, None);
+        assert!(empty.check_net("https://api.github.com").is_err());
     }
 }

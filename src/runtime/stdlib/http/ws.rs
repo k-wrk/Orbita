@@ -1,16 +1,19 @@
 use super::*;
 
+use futures_util::stream::{SplitSink, SplitStream};
+
 pub(super) type WsStream =
     hyper_tungstenite::WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::Upgraded>>;
 
 struct WsSocket {
-    stream: Arc<tokio::sync::Mutex<WsStream>>,
+    tx: Arc<tokio::sync::Mutex<SplitSink<WsStream, hyper_tungstenite::tungstenite::Message>>>,
+    rx: Arc<tokio::sync::Mutex<SplitStream<WsStream>>>,
 }
 
 impl UserData for WsSocket {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
         methods.add_async_method("send", |_, this, msg: String| async move {
-            let mut guard = this.stream.lock().await;
+            let mut guard = this.tx.lock().await;
             guard
                 .send(hyper_tungstenite::tungstenite::Message::Text(msg))
                 .await
@@ -19,7 +22,7 @@ impl UserData for WsSocket {
         });
 
         methods.add_async_method("recv", |lua, this, ()| async move {
-            let mut guard = this.stream.lock().await;
+            let mut guard = this.rx.lock().await;
             while let Some(item) = guard.next().await {
                 match item {
                     Ok(hyper_tungstenite::tungstenite::Message::Text(txt)) => {
@@ -39,8 +42,8 @@ impl UserData for WsSocket {
         });
 
         methods.add_async_method("close", |_, this, ()| async move {
-            let mut guard = this.stream.lock().await;
-            let _ = guard.close(None).await;
+            let mut guard = this.tx.lock().await;
+            let _ = guard.close().await;
             Ok(())
         });
     }
@@ -84,8 +87,10 @@ pub(super) fn handle_ws_upgrade(
                         let _ = req_tbl.raw_set("headers", h);
                         let _ = req_tbl.raw_set("cookies", c);
                     }
+                    let (tx, rx) = ws_stream.split();
                     let socket = WsSocket {
-                        stream: Arc::new(tokio::sync::Mutex::new(ws_stream)),
+                        tx: Arc::new(tokio::sync::Mutex::new(tx)),
+                        rx: Arc::new(tokio::sync::Mutex::new(rx)),
                     };
                     if let Ok(ud) = lua.create_userdata(socket)
                         && let Err(e) = ws_fn.call_async::<Value>((ud, req_tbl)).await

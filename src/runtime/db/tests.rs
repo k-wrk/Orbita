@@ -67,6 +67,20 @@ fn rewrites_pg_placeholders_and_generates_multi_dialect_ddl() {
         id_col.to_ddl_for("id", DbDialect::Mysql),
         "id BIGINT PRIMARY KEY AUTO_INCREMENT"
     );
+
+    // MySQL DDL string defaults must escape backslashes (NO_BACKSLASH_ESCAPES=OFF).
+    let mut txt_col = ColumnSpec::new("TEXT");
+    txt_col.default_sql = Some("'a\\b'".to_string());
+    assert!(
+        txt_col
+            .to_ddl_for("note", DbDialect::Mysql)
+            .contains("DEFAULT 'a\\\\b'")
+    );
+    assert!(
+        txt_col
+            .to_ddl_for("note", DbDialect::Postgres)
+            .contains("DEFAULT 'a\\b'")
+    );
 }
 
 #[tokio::test]

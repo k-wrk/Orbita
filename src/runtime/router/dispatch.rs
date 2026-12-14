@@ -13,7 +13,7 @@ impl OrbRouter {
 
         // 0. Built-in Orbita client runtime & Live Reload endpoints
         if method == "GET" {
-            if decoded_path == "/__orbita/live" {
+            if decoded_path == "/__orbita/live" && !self.is_prod() {
                 let boot_id = crate::watch::watch_boot_id().to_string();
                 let resp = build_text_response(lua, &boot_id, 200, "text/plain; charset=utf-8")?;
                 if let Value::Table(ref t) = resp
@@ -23,7 +23,7 @@ impl OrbRouter {
                 }
                 return Ok(resp);
             }
-            if decoded_path == "/__orbita/client.js" {
+            if decoded_path == "/__orbita/client.js" && !self.is_prod() {
                 let script = build_orbita_client_js();
                 return build_text_response(
                     lua,
@@ -103,7 +103,7 @@ impl OrbRouter {
 
         // 0. Built-in Orbita client runtime & Live Reload endpoints
         if method == "GET" {
-            if decoded_path == "/__orbita/live" {
+            if decoded_path == "/__orbita/live" && !self.is_prod() {
                 let boot_id = crate::watch::watch_boot_id().to_string();
                 let resp = build_text_response(lua, &boot_id, 200, "text/plain; charset=utf-8")?;
                 if let Value::Table(ref t) = resp
@@ -113,7 +113,7 @@ impl OrbRouter {
                 }
                 return Ok(resp);
             }
-            if decoded_path == "/__orbita/client.js" {
+            if decoded_path == "/__orbita/client.js" && !self.is_prod() {
                 let script = build_orbita_client_js();
                 return build_text_response(
                     lua,

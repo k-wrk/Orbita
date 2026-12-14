@@ -11,7 +11,7 @@ return {
         local data, errs = ctx:validate({
             name = "required|min:2|max:80",
             email = "required|email",
-            password = "required|min:6",
+            password = "required|min:6|max:128",
         })
         if errs then
             ctx:flash("error", "Please fill in all fields (password min 6 chars).")

@@ -14,6 +14,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-13
+
+*Milestone 0.9.9, "Security & reliability hardening".*
+
+### Security
+
+- **Network sandbox (`permissions.check_net`).** Host extraction now splits the URL authority before stripping `userinfo@` (closing the `https://evil.com/@allowed.com` bypass), pins `host:port` entries without matching subdomains, fails closed on an empty `--allow-net=""` flag, and is enforced by the `redis`, `rabbitmq`, and `sqs` queue drivers.
+- **MongoDB (`ob:mongo`).** `coll:find_by()` now runs `validate_filter()`; filter validation recurses into `$and`/`$or`/`$nor` subfilters and field predicates; `validate_field` rejects leading `$`; `limit(0)` returns an empty list instead of disabling the cap.
+- **HTTP server & middlewares.** Transport-layer 500 errors in `http.serve` mask internal details in production; `/__orbita/live` and `/__orbita/client.js` are disabled in production; HTTP/2 enforces `max_concurrent_streams(100)`; `http.fetch` resolves DNS and enforces `http`/`https` on redirect targets; `router.cors({ origins = {} })` fails closed and appends to `Vary`; `ctx:redirect()` requires a host delimiter for same-origin URLs; `ctx:set_cookie()` / `ctx:clear_cookie()` sanitize `path` and `same_site`; `router.rate_limit({ trust_proxy = true })` reads the rightmost `X-Forwarded-For` entry; static file serving canonicalizes against the mounted directory rather than the project root.
+- **Resources & Admin.** Generated resource routes exclude `hidden` and `readonly` fields from `POST`/`PUT` input and reject `hidden` fields in `admin.search`; `Resource::check` rejects Lua keywords and newlines in `path`. `ob:admin` hides sensitive columns (`password_hash`, `secret`, `api_key`, …) by default, supports `opts.hidden` / `opts.readonly`, and removes inline `onsubmit` handlers for strict CSP.
+- **Mail, Database, Storage & Auth scaffold.** `ob:mail` confines email templates to the project directory and applies 30s timeouts to SMTP and Resend; PostgreSQL `SslMode::from_url` no longer scans credentials when a URL has no query string; MySQL DDL string defaults escape backslashes; `s3` and `sqs` plaintext `http://` checks are case-insensitive and `sqs` parses localhost endpoints with `Url::parse`; `ob g auth` strips `password_hash` from `ctx.user`, caps password length at 128 chars, and triggers `crypto.needs_rehash`.
+- **TLS for Redis & MySQL.** Enabled `rustls` TLS support for `redis` (`rediss://`) and `mysql`.
+- **Toolchain & Installers.** `ob install` enforces HTTPS-only redirects, exact version token matching, and bounded zip decompression (defeating zip bombs); `install.sh` and `site/install.sh` fix architecture tags (`x64`/`arm64`), SHA-256 verification, and enforce `--proto '=https' --tlsv1.2`.
+
+### Fixed
+
+- **MongoDB `update_one` / `delete_one`** now execute `update_one` / `delete_one` instead of `update_many` / `delete_many`.
+- **Broadcast WebSocket deadlock.** Split `WsSocket` into independent read/write halves so concurrent `broadcast` sends are no longer blocked by `recv()`, release the authorizer lock before calling Lua, handle `RecvError::Lagged`, and cap subscriptions per socket.
+- **Tailwind standalone cache.** Fixed temporary file collision (`tailwindcss.tmp`) that overwrote the downloaded binary with its SHA-256 text on all platforms, and made cache-hit verification fail closed if `.sha256` is missing.
+- **CSRF middleware panic.** Eliminated UTF-8 byte-slice panics on non-ASCII `Authorization` headers and skipped body parsing when `X-CSRF-Token` is already present.
+- **HTTP/2 `Cookie` header.** Multiple `cookie` header frames are now joined with `"; "` instead of overwriting earlier cookies.
+- **Package fetcher symlinks.** Preserved validated relative symlink targets instead of writing absolute staging paths.
+- **Nested `ob` dispatch.** `OB_DISPATCHED` now only aborts when dispatching to the same version, allowing scripts to invoke `ob` in sub-projects pinned to another version.
+- **Queue & Postgres edge cases.** RabbitMQ `flush()` now purges all failed queues and `redact()` is case-insensitive; batch counters handle jobs with empty IDs; `pg_numeric` guards against negative `ndigits` and handles `Infinity`/`-Infinity`.
+
 ## [0.9.8] - 2026-12-13
 
 *Milestone 0.9.8, "One version per project".*

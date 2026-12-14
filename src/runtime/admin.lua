@@ -22,9 +22,29 @@ local function layout(title, body, base)
     })
 end
 
+local SENSITIVE_COLS = {
+    password = true,
+    password_hash = true,
+    hashed_password = true,
+    secret = true,
+    api_key = true,
+    api_token = true,
+    access_token = true,
+    refresh_token = true,
+}
+
+local function is_hidden(col_name, hidden_set)
+    if hidden_set and hidden_set[col_name] ~= nil then
+        return hidden_set[col_name]
+    end
+    return SENSITIVE_COLS[col_name:lower()] == true
+end
+
 -- What a form needs to know about a column; nil when the column is not editable.
-local function field_for(col)
+local function field_for(col, hidden_set, readonly_set)
     if col.auto_increment or col.primary_key then return nil end
+    if is_hidden(col.name, hidden_set) then return nil end
+    if readonly_set and readonly_set[col.name] then return nil end
     local default = col.default and col.default:upper() or ""
     -- a timestamp the database fills in (`default_now()` is `datetime('now')` on SQLite)
     if default:find("CURRENT_TIMESTAMP", 1, true) or default:find("NOW", 1, true) then return nil end
@@ -40,10 +60,10 @@ local function field_for(col)
     return { name = col.name, kind = kind, required = col.not_null and col.default == nil }
 end
 
-local function fields_of(model)
+local function fields_of(model, hidden_set, readonly_set)
     local out = {}
     for _, col in ipairs(model:columns()) do
-        local f = field_for(col)
+        local f = field_for(col, hidden_set, readonly_set)
         if f then out[#out + 1] = f end
     end
     return out
@@ -60,22 +80,29 @@ local function input_html(f, value)
     return "<input type=\"" .. type_attr .. "\"" .. step .. " name=\"" .. esc(f.name) .. "\" value=\"" .. esc(v) .. "\"" .. req .. ">"
 end
 
--- The form body as the row to store: empty strings become nil (so defaults apply), numbers
--- are converted, and only the columns the form owns are read (nothing else can be mass-assigned).
-local function row_from_form(form, fields)
+-- The form body as the row to store: empty strings become nil (or "" on update for optional text),
+-- numbers are validated (finite; integers must be whole), and only owned columns are read.
+local function row_from_form(form, fields, is_update)
     local row = {}
     for _, f in ipairs(fields) do
         local raw = form[f.name]
         if raw ~= nil and raw ~= "" then
             if f.kind == "integer" or f.kind == "number" then
                 local n = tonumber(raw)
-                if n == nil then return nil, f.name .. " must be a number" end
+                if n == nil or n ~= n or n == math.huge or n == -math.huge then
+                    return nil, f.name .. " must be a number"
+                end
+                if f.kind == "integer" and math.floor(n) ~= n then
+                    return nil, f.name .. " must be an integer"
+                end
                 row[f.name] = n
             else
                 row[f.name] = raw
             end
         elseif f.required then
             return nil, f.name .. " is required"
+        elseif is_update and raw == "" and (f.kind == "text" or f.kind == "textarea") then
+            row[f.name] = ""
         end
     end
     return row
@@ -110,10 +137,19 @@ function M.mount(app, models, opts)
     local function csrf_field(ctx)
         return "<input type=\"hidden\" name=\"_csrf\" value=\"" .. esc(ctx.csrf_token or "") .. "\">"
     end
+    local hidden_by_table, readonly_by_table = {}, {}
+    local function to_set(list)
+        local s = {}
+        for _, col in ipairs(list or {}) do s[col] = true end
+        return s
+    end
+    for tbl, cols in pairs(opts.hidden or {}) do hidden_by_table[tbl] = to_set(cols) end
+    for tbl, cols in pairs(opts.readonly or {}) do readonly_by_table[tbl] = to_set(cols) end
+
     local function form_page(ctx, model, name, row, err, action, heading)
         local parts = { err and ("<p class=\"danger\">" .. esc(err) .. "</p>") or "",
             "<form method=\"post\" action=\"", esc(action), "\">", csrf_field(ctx) }
-        for _, f in ipairs(fields_of(model)) do
+        for _, f in ipairs(fields_of(model, hidden_by_table[name], readonly_by_table[name])) do
             parts[#parts + 1] = "<label>" .. esc(f.name) .. (f.required and " *" or "") .. "</label>"
             parts[#parts + 1] = input_html(f, row and row[f.name])
         end
@@ -136,10 +172,17 @@ function M.mount(app, models, opts)
         if not model then return resp end
         local name = model:table_name()
         local pk = model:primary_key()
-        local page = math.max(1, tonumber(ctx.query.page) or 1)
+        local raw_page = tonumber(ctx.query.page) or 1
+        if raw_page ~= raw_page or raw_page == math.huge or raw_page == -math.huge then raw_page = 1 end
+        local page = math.max(1, math.floor(raw_page))
         local total = model:count()
         local items = model:select():order_by(pk, "desc"):limit(PAGE_SIZE):offset((page - 1) * PAGE_SIZE):all()
-        local cols = model:columns()
+        local cols = {}
+        for _, c in ipairs(model:columns()) do
+            if not is_hidden(c.name, hidden_by_table[name]) then
+                cols[#cols + 1] = c
+            end
+        end
         local out = { "<p><a href=\"", esc(base .. "/" .. name .. "/new"), "\">New ", esc(name), "</a> <span class=\"muted\">",
             tostring(total), " rows</span></p><table><tr>" }
         for _, c in ipairs(cols) do out[#out + 1] = "<th>" .. esc(c.name) .. "</th>" end
@@ -173,7 +216,7 @@ function M.mount(app, models, opts)
         local model, resp = model_or_404(ctx)
         if not model then return resp end
         local name = model:table_name()
-        local row, err = row_from_form(ctx:form(), fields_of(model))
+        local row, err = row_from_form(ctx:form(), fields_of(model, hidden_by_table[name], readonly_by_table[name]), false)
         if not row then return form_page(ctx, model, name, ctx:form(), err, base .. "/" .. name, "New " .. name) end
         model:create(row)
         return ctx:redirect(base .. "/" .. name)
@@ -187,8 +230,8 @@ function M.mount(app, models, opts)
         if not row then return ctx:problem(404, "No " .. name .. " with id " .. ctx.params.id) end
         local action = base .. "/" .. name .. "/" .. ctx.params.id
         local body = form_page(ctx, model, name, row, nil, action, "Edit " .. name .. " " .. ctx.params.id)
-        -- the delete button is a form of its own, so it never shares the edit form's fields
-        local del = "<form method=\"post\" action=\"" .. esc(action .. "/delete") .. "\" onsubmit=\"return confirm('Delete?')\">" ..
+        -- the delete button is a form of its own, so it never shares the edit form's fields (no inline JS for strict CSP)
+        local del = "<form method=\"post\" action=\"" .. esc(action .. "/delete") .. "\">" ..
             csrf_field(ctx) .. "<button class=\"danger\" type=\"submit\">Delete</button></form>"
         body.body = body.body:gsub("</body>", function() return del .. "</body>" end)
         return body
@@ -199,7 +242,7 @@ function M.mount(app, models, opts)
         if not model then return resp end
         local name = model:table_name()
         if not model:find(ctx.params.id) then return ctx:problem(404, "No " .. name .. " with id " .. ctx.params.id) end
-        local row, err = row_from_form(ctx:form(), fields_of(model))
+        local row, err = row_from_form(ctx:form(), fields_of(model, hidden_by_table[name], readonly_by_table[name]), true)
         if not row then
             return form_page(ctx, model, name, ctx:form(), err, base .. "/" .. name .. "/" .. ctx.params.id, "Edit " .. name)
         end

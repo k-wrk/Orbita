@@ -117,7 +117,7 @@ fn add_raw_methods<M: UserDataMethods<MongoCollection>>(methods: &mut M) {
                 .call(
                     &this.db,
                     &this.name,
-                    Action::UpdateMany {
+                    Action::UpdateOne {
                         filter: f,
                         update: u,
                     },
@@ -130,10 +130,9 @@ fn add_raw_methods<M: UserDataMethods<MongoCollection>>(methods: &mut M) {
     // coll:delete_one(filter) -> deleted_count
     methods.add_method("delete_one", |lua, this, filter: Table| {
         let f = this.filter(lua, Some(&filter))?;
-        validate_filter(&f, this.pool.allow_server_side_js).map_err(mlua::Error::RuntimeError)?;
         let res = this
             .pool
-            .call(&this.db, &this.name, Action::DeleteMany { filter: f })
+            .call(&this.db, &this.name, Action::DeleteOne { filter: f })
             .map_err(mlua::Error::RuntimeError)?;
         Ok(bson_as_u64(&res))
     });
@@ -291,7 +290,7 @@ fn add_crud_methods<M: UserDataMethods<MongoCollection>>(methods: &mut M) {
 
     // coll:find_by(filters) -> row | nil
     methods.add_method("find_by", |lua, this, filters: Table| {
-        let f = lua_filter_to_bson(lua, &filters)?;
+        let f = this.filter(lua, Some(&filters))?;
         let res = this
             .pool
             .call(&this.db, &this.name, Action::FindOne { filter: f })

@@ -373,18 +373,21 @@ fn extract_tarball_strip_root(tarball_path: &Path, dest_dir: &Path) -> io::Resul
                     }
                 };
 
-                if let Some(safe_target) = safe_target {
+                if safe_target.is_some() {
                     if let Some(parent) = out_path.parent() {
                         fs::create_dir_all(parent)?;
                     }
                     let _ = fs::remove_file(&out_path);
+                    // Preserve the validated relative target so the symlink stays
+                    // valid after staging is moved into the cache and hashes stay
+                    // deterministic across machines/runs.
                     #[cfg(unix)]
                     {
-                        let _ = std::os::unix::fs::symlink(&safe_target, &out_path);
+                        let _ = std::os::unix::fs::symlink(target.as_ref(), &out_path);
                     }
                     #[cfg(windows)]
                     {
-                        let _ = std::os::windows::fs::symlink_file(&safe_target, &out_path);
+                        let _ = std::os::windows::fs::symlink_file(target.as_ref(), &out_path);
                     }
                 } else {
                     eprintln!(

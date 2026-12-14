@@ -99,6 +99,19 @@ pub(super) const ALLOWED_PIPELINE_STAGES: &[&str] = &[
 ///
 /// The walk is recursive so an operator nested in `$and`, `$expr`, `$lookup`
 /// or an aggregation stage is caught too.
+fn reject_server_side_js_bson(value: &Bson, allow_server_side_js: bool) -> Result<(), String> {
+    match value {
+        Bson::Document(inner) => reject_server_side_js(inner, allow_server_side_js),
+        Bson::Array(items) => {
+            for item in items {
+                reject_server_side_js_bson(item, allow_server_side_js)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 pub(super) fn reject_server_side_js(
     doc: &Document,
     allow_server_side_js: bool,
@@ -113,34 +126,60 @@ pub(super) fn reject_server_side_js(
                  Use mongo.connect(uri, {{ allow_server_side_js = true }}) if this is intentional."
             ));
         }
-        match value {
-            Bson::Document(inner) => reject_server_side_js(inner, allow_server_side_js)?,
-            Bson::Array(items) => {
-                for item in items {
-                    if let Bson::Document(inner) = item {
-                        reject_server_side_js(inner, allow_server_side_js)?;
-                    }
-                }
-            }
-            _ => {}
-        }
+        reject_server_side_js_bson(value, allow_server_side_js)?;
     }
     Ok(())
 }
 
-/// Validates a filter document: top-level operators are allowlisted and
+/// Validates a filter document: top-level and logical-subfilter (`$and`/`$or`/`$nor`)
+/// operators are allowlisted, field predicate operators are allowlisted, and
 /// server-side JavaScript is rejected at any depth.
 pub(super) fn validate_filter(doc: &Document, allow_server_side_js: bool) -> Result<(), String> {
-    for key in doc.keys() {
-        if key.starts_with('$') && !ALLOWED_FILTER_OPERATORS.contains(&key.as_str()) {
-            return Err(format!(
-                "ob:mongo: operator '{key}' is not allowed in a filter. \
-                 Allowed: {}.",
-                ALLOWED_FILTER_OPERATORS.join(", ")
-            ));
+    fn check_filter_doc(doc: &Document) -> Result<(), String> {
+        for (key, val) in doc {
+            if key.starts_with('$') {
+                if !ALLOWED_FILTER_OPERATORS.contains(&key.as_str()) {
+                    return Err(format!(
+                        "ob:mongo: operator '{key}' is not allowed in a filter. \
+                         Allowed: {}.",
+                        ALLOWED_FILTER_OPERATORS.join(", ")
+                    ));
+                }
+                if LOGICAL_OPERATORS.contains(&key.as_str())
+                    && let Bson::Array(items) = val
+                {
+                    for item in items {
+                        if let Bson::Document(sub) = item {
+                            check_filter_doc(sub)?;
+                        }
+                    }
+                }
+            } else if let Bson::Document(pred) = val {
+                check_field_pred(pred)?;
+            }
         }
+        Ok(())
     }
-    reject_server_side_js(doc, allow_server_side_js)
+    fn check_field_pred(doc: &Document) -> Result<(), String> {
+        for (key, val) in doc {
+            if key.starts_with('$')
+                && !BSON_OPERATORS.contains(&key.as_str())
+                && key != "$options"
+            {
+                return Err(format!(
+                    "ob:mongo: operator '{key}' is not allowed in a field predicate."
+                ));
+            }
+            if key == "$elemMatch"
+                && let Bson::Document(sub) = val
+            {
+                check_filter_doc(sub)?;
+            }
+        }
+        Ok(())
+    }
+    reject_server_side_js(doc, allow_server_side_js)?;
+    check_filter_doc(doc)
 }
 
 /// Validates an update document: only known update operators at the top level.
@@ -179,7 +218,7 @@ pub(super) fn validate_pipeline(
 
 /// Validates a field name used in a sort or projection.
 pub(super) fn validate_field(name: &str) -> LuaResult<()> {
-    if name.is_empty() || name.contains('\0') {
+    if name.is_empty() || name.contains('\0') || name.starts_with('$') {
         return Err(mlua::Error::RuntimeError(format!(
             "ob:mongo invalid field name '{name}'"
         )));

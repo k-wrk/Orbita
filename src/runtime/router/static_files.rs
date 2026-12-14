@@ -122,7 +122,8 @@ impl OrbRouter {
                 continue;
             };
 
-            if rel.is_empty() || rel.contains("..") {
+            let rel = rel.trim_start_matches('/');
+            if rel.is_empty() || rel.contains("..") || rel.contains('\\') {
                 continue;
             }
 
@@ -130,7 +131,11 @@ impl OrbRouter {
                 .trim_start_matches("./")
                 .trim_end_matches('/')
                 .replace('\\', "/");
-            let asset_rel = format!("{norm_dir}/{rel}");
+            let asset_rel = if norm_dir.is_empty() || norm_dir == "." {
+                rel.to_string()
+            } else {
+                format!("{norm_dir}/{rel}")
+            };
 
             // 1. Embedded bundle first (binary-safe)
             if let Some(ref embedded) = ctx.embedded_files {
@@ -153,9 +158,15 @@ impl OrbRouter {
             }
 
             // 2. Filesystem fallback (binary-safe)
-            let full_path = ctx.project_dir.join(&asset_rel);
-            // L-09/static: a symlink inside the static dir must not escape the project.
-            let inside_root = match (full_path.canonicalize(), ctx.project_dir.canonicalize()) {
+            let mount_root = if norm_dir.is_empty() || norm_dir == "." {
+                ctx.project_dir.clone()
+            } else {
+                ctx.project_dir.join(&norm_dir)
+            };
+            let full_path = mount_root.join(rel);
+            // L-09/static: a symlink inside the mounted static dir must not escape
+            // the mounted root (e.g. pointing to ../.env or ../storage/.app_secret).
+            let inside_root = match (full_path.canonicalize(), mount_root.canonicalize()) {
                 (Ok(f), Ok(r)) => f.starts_with(r),
                 _ => false,
             };

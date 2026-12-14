@@ -271,7 +271,7 @@ impl RabbitDriver {
 fn redact(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
-    while let Some(i) = rest.find("amqp") {
+    while let Some(i) = rest.to_ascii_lowercase().find("amqp") {
         out.push_str(&rest[..i]);
         let tail = &rest[i..];
         let end = tail.find(char::is_whitespace).unwrap_or(tail.len());
@@ -507,16 +507,19 @@ impl Driver for RabbitDriver {
     }
 
     fn flush(&self, _lua: &Lua) -> LuaResult<usize> {
-        let failed = self.failed_queue("default")?;
-        let ch = self.channel.clone();
-        let n = self
-            .bridge
-            .call(async move {
-                ch.queue_purge(failed.as_str().into(), QueuePurgeOptions::default())
-                    .await
-            })
-            .map_err(|e| rt("queue.purge", e))?;
-        Ok(n as usize)
+        let mut total = 0usize;
+        for failed in self.failed_queues()? {
+            let ch = self.channel.clone();
+            let n = self
+                .bridge
+                .call(async move {
+                    ch.queue_purge(failed.as_str().into(), QueuePurgeOptions::default())
+                        .await
+                })
+                .map_err(|e| rt("queue.purge", e))?;
+            total += n as usize;
+        }
+        Ok(total)
     }
 
     #[cfg(test)]

@@ -46,15 +46,18 @@ pub(super) fn s3_host_and_url(
         let ep_trim = ep.trim_end_matches('/');
         // A custom endpoint over plain HTTP would put the SigV4 signature —
         // derived from the secret key — on the wire in cleartext.
-        if ep_trim.starts_with("http://") {
+        let ep_lower = ep_trim.to_ascii_lowercase();
+        if ep_lower.starts_with("http://") {
             return Err(mlua::Error::RuntimeError(format!(
                 "ob:storage: a custom S3 endpoint must use https:// (got '{ep_trim}')"
             )));
         }
         let scheme = "https";
-        let host_only = ep_trim
-            .trim_start_matches("https://")
-            .trim_start_matches("http://");
+        let host_only = if ep_lower.starts_with("https://") {
+            &ep_trim[8..]
+        } else {
+            ep_trim
+        };
         if force_path_style {
             let uri = format!("/{bucket}/{clean_key}");
             let full = format!("{scheme}://{host_only}{uri}");

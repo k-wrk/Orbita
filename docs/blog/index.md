@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.9: Security & reliability hardening](v0.9.9.md)** *(2026-12-13)*
+  Security and stability fixes across HTTP/2, WebSockets/broadcast, MongoDB, queues, resources, mail, permissions, TLS for Redis & MySQL, toolchain, and installers.
 - **[Orbita v0.9.8: One version per project](v0.9.8.md)** *(2026-12-13)*
   `[project] orbita` pins the version, `ob` runs the project on it, `ob install` fetches it with a checksum; plus the fixes found building a whole app.
 - **[Orbita v0.9.7: Resources](v0.9.7.md)** *(2026-12-12)*

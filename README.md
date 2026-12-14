@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://k-wrk.github.io/Orbita/"><img src="https://img.shields.io/badge/docs-k--wrk.github.io%2FOrbita-1d4ed8?style=flat-square" alt="Documentation" /></a>
-    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.8"><img src="https://img.shields.io/badge/version-v0.9.8-f59e0b?style=flat-square" alt="Version v0.7.0" /></a>
+    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.9"><img src="https://img.shields.io/badge/version-v0.9.9-f59e0b?style=flat-square" alt="Version v0.9.9" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/ci.yml?label=ci&style=flat-square" alt="CI Workflow" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/docs.yml?label=docs&style=flat-square" alt="Docs Workflow" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache-2.0 License" /></a>
@@ -201,6 +201,7 @@ Orbita is heading to **v1.0.0**. Every release is summarised in
 | **0.9.7** | Resources — `resources/<name>.toml` generates model, CRUD routes, validation, migration and test for SQL or MongoDB; `ob resource diff` and `apply` follow your edits |
 | **0.9.6** | Queues — `ob worker`, retries and backoff, unique jobs, chains, batches, middleware, schedules; database, Redis, SQS and RabbitMQ drivers, or your own in Lua |
 | **0.9.8** | One version per project — `[project] orbita` in `ob.toml`, `ob` hands the command to the installed version that satisfies it, `ob install` and `ob self list`; the fixes of the first real app built end to end (resources with relations, async middlewares, `[cache]` applied) |
+| **0.9.9** | Security & reliability hardening — Mongo `update_one`/`delete_one` and filter recursion, non-blocking broadcast WebSockets, HTTP/2 cookie preservation, `check_net` authority parsing & queue enforcement, Redis/MySQL TLS via `rustls`, resource/admin hardening, Tailwind & installer fixes |
 | **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |
 
 Until 1.0, a minor version may change public APIs; a patch release never does. Breaking

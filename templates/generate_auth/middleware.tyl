@@ -31,7 +31,11 @@ function M.attach_user()
         local sid = raw and auth.verify_value(raw)
         local sess = sid and cache.get("session:" .. sid)
         if sess and sess.user_id then
-            ctx.user = Users:find(sess.user_id)
+            local user = Users:find(sess.user_id)
+            if user then
+                user.password_hash = nil
+            end
+            ctx.user = user
         end
         return next()
     end

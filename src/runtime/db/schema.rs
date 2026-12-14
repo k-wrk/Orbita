@@ -83,9 +83,16 @@ impl ColumnSpec {
             // `default_now()` on a datetime column (stored as TEXT). MySQL accepts an expression
             // default on TEXT only in parentheses, and `UTC_TIMESTAMP()` matches SQLite's UTC
             // `datetime('now')`.
+            // Under MySQL's default `NO_BACKSLASH_ESCAPES=OFF`, a string literal containing `\`
+            // must also double backslashes so `DEFAULT 'x\'` cannot break out of the literal.
+            let owned_mysql: String;
             let norm_def = match (dialect, def.as_str()) {
                 (DbDialect::Postgres, "(datetime('now'))") => "CURRENT_TIMESTAMP",
                 (DbDialect::Mysql, "(datetime('now'))") => "(UTC_TIMESTAMP())",
+                (DbDialect::Mysql, s) if s.starts_with('\'') && s.ends_with('\'') => {
+                    owned_mysql = s.replace('\\', "\\\\");
+                    owned_mysql.as_str()
+                }
                 _ => def.as_str(),
             };
             parts.push(format!("DEFAULT {norm_def}"));
@@ -156,7 +163,14 @@ impl UserData for ColumnBuilder {
             // vector.
             let sql = match val {
                 Value::Integer(n) => n.to_string(),
-                Value::Number(f) => f.to_string(),
+                Value::Number(f) => {
+                    if !f.is_finite() {
+                        return Err(mlua::Error::RuntimeError(
+                            "ob:db default() does not accept NaN or Infinity".into(),
+                        ));
+                    }
+                    f.to_string()
+                }
                 Value::Boolean(b) => if b { "1" } else { "0" }.to_string(),
                 Value::String(s) => {
                     let escaped = s.to_str()?.replace('\'', "''");

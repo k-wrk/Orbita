@@ -241,15 +241,30 @@ impl Resource {
             return Err(err(format!("table '{t}': use letters, digits and '_'")));
         }
         if let Some(p) = &self.path
-            && (p.contains("..") || p.contains(' ') || p.trim_matches('/').is_empty())
+            && (p.contains("..")
+                || p.contains(' ')
+                || p.contains('\n')
+                || p.contains('\r')
+                || p.trim_matches('/').is_empty())
         {
             return Err(err(format!("path '{p}' is not a valid URL path")));
         }
+        const LUA_KEYWORDS: &[&str] = &[
+            "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto",
+            "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until",
+            "while",
+        ];
         let mut names = std::collections::HashSet::new();
         for f in &self.fields {
             if !is_ident(&f.name) || f.name.starts_with(|c: char| c.is_ascii_digit()) {
                 return Err(err(format!(
                     "field '{}': start with a letter or '_', then letters, digits or '_'",
+                    f.name
+                )));
+            }
+            if LUA_KEYWORDS.contains(&f.name.as_str()) {
+                return Err(err(format!(
+                    "field '{}' is a Lua keyword and cannot be used as a field name",
                     f.name
                 )));
             }
@@ -342,6 +357,13 @@ impl Resource {
         };
         known("list", &self.admin.list)?;
         known("search", &self.admin.search)?;
+        for n in &self.admin.search {
+            if self.field(n).is_some_and(|f| f.hidden) {
+                return Err(err(format!(
+                    "admin.search: '{n}' is hidden and cannot be searchable"
+                )));
+            }
+        }
         known("filters", &self.admin.filters)?;
         if let Some(o) = &self.admin.order {
             known("order", &[o.trim_start_matches('-').to_string()])?;

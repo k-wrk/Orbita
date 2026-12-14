@@ -76,6 +76,7 @@ fn add_flash_and_cookie_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
                     .as_ref()
                     .and_then(|o| o.get::<String>("path").ok())
                     .unwrap_or_else(|| "/".to_string());
+                let path = sanitize_cookie_part(&path, "path")?;
                 parts.push(format!("Path={path}"));
 
                 let http_only = opts
@@ -90,6 +91,7 @@ fn add_flash_and_cookie_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
                     .as_ref()
                     .and_then(|o| o.get::<String>("same_site").ok())
                     .unwrap_or_else(|| "Lax".to_string());
+                let same_site = sanitize_cookie_part(&same_site, "same_site")?;
                 parts.push(format!("SameSite={same_site}"));
 
                 if let Some(ref o) = opts
@@ -121,8 +123,14 @@ fn add_flash_and_cookie_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
     methods.raw_set(
         "clear_cookie",
         lua.create_function(|_, (this, name, path): (Table, String, Option<String>)| {
-            let p = path.unwrap_or_else(|| "/".to_string());
-            let cookie = format!("{name}=; Path={p}; Max-Age=0; HttpOnly; SameSite=Lax");
+            let name = sanitize_cookie_part(&name, "name")?;
+            let p = sanitize_cookie_part(&path.unwrap_or_else(|| "/".to_string()), "path")?;
+            let secure = if default_secure_cookie(&this) {
+                "; Secure"
+            } else {
+                ""
+            };
+            let cookie = format!("{name}=; Path={p}; Max-Age=0; HttpOnly; SameSite=Lax{secure}");
             if let Ok(arr) = this.raw_get::<Table>("__set_cookies") {
                 let next_idx = arr.raw_len() + 1;
                 arr.raw_set(next_idx, cookie)?;

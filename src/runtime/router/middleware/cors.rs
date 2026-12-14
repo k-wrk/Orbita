@@ -46,7 +46,7 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                 }
             };
             let mut origin = "*".to_string();
-            let mut allowed_origins: Vec<String> = Vec::new();
+            let mut allowed_origins: Option<Vec<String>> = None;
             let mut methods = "GET, POST, PUT, PATCH, DELETE, OPTIONS".to_string();
             let mut allow_headers = "Content-Type, Authorization, X-CSRF-Token".to_string();
             if let Some(o) = opts.as_ref() {
@@ -54,7 +54,7 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                     origin = v.join(", ");
                 }
                 if let Some(v) = list_or_string(o, "origins")? {
-                    allowed_origins = v;
+                    allowed_origins = Some(v);
                 }
                 if let Some(v) = list_or_string(o, "methods")? {
                     methods = v.join(", ");
@@ -71,10 +71,11 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                 .as_ref()
                 .and_then(|o| o.get::<String>("path_prefix").ok());
 
-            if credentials
-                && (origin == "*" && allowed_origins.is_empty()
-                    || allowed_origins.iter().any(|o| o == "*"))
-            {
+            let wildcard_origin = match &allowed_origins {
+                None => origin == "*",
+                Some(list) => list.iter().any(|o| o == "*"),
+            };
+            if credentials && wildcard_origin {
                 return Err(mlua::Error::RuntimeError(
                     "router.cors: credentials=true cannot be combined with origin='*'".into(),
                 ));
@@ -98,24 +99,42 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                     }
 
                     // With an `origins` allowlist the request Origin is echoed only when listed.
-                    let allow_origin: Option<String> = if allowed_origins.is_empty() {
-                        Some(origin.clone())
-                    } else {
-                        let req_origin = ctx
-                            .get::<Table>("headers")
-                            .ok()
-                            .and_then(|h| h.get::<String>("origin").ok())
-                            .unwrap_or_default();
-                        allowed_origins
-                            .iter()
-                            .find(|o| **o == req_origin || o.as_str() == "*")
-                            .map(|o| {
-                                if o == "*" {
-                                    "*".to_string()
-                                } else {
-                                    req_origin.clone()
+                    // An explicitly empty `origins = {}` fails closed (allows no origin).
+                    let allow_origin: Option<String> = match &allowed_origins {
+                        None => Some(origin.clone()),
+                        Some(list) => {
+                            let req_origin = ctx
+                                .get::<Table>("headers")
+                                .ok()
+                                .and_then(|h| h.get::<String>("origin").ok())
+                                .unwrap_or_default();
+                            list.iter()
+                                .find(|o| **o == req_origin || o.as_str() == "*")
+                                .map(|o| {
+                                    if o == "*" {
+                                        "*".to_string()
+                                    } else {
+                                        req_origin.clone()
+                                    }
+                                })
+                        }
+                    };
+
+                    let append_vary_origin = |hdrs: &Table| -> LuaResult<()> {
+                        match hdrs.get::<Option<String>>("Vary").ok().flatten() {
+                            Some(existing) if !existing.is_empty() => {
+                                if !existing
+                                    .split(',')
+                                    .any(|p| p.trim().eq_ignore_ascii_case("origin"))
+                                {
+                                    hdrs.set("Vary", format!("{existing}, Origin"))?;
                                 }
-                            })
+                            }
+                            _ => {
+                                hdrs.set("Vary", "Origin")?;
+                            }
+                        }
+                        Ok(())
                     };
 
                     if method == "OPTIONS" {
@@ -127,13 +146,10 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                             }
                             hdrs.set("Access-Control-Allow-Methods", methods.as_str())?;
                             hdrs.set("Access-Control-Allow-Headers", allow_headers.as_str())?;
-                            if credentials {
+                            if credentials && allow_origin.is_some() {
                                 hdrs.set("Access-Control-Allow-Credentials", "true")?;
                             }
-                            // The response varies by origin: without this, a
-                            // shared cache could serve one origin's response to
-                            // another.
-                            hdrs.set("Vary", "Origin")?;
+                            append_vary_origin(&hdrs)?;
                         }
                         return Ok(resp);
                     }
@@ -144,10 +160,10 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                         if let Some(ref ao) = allow_origin {
                             hdrs.set("Access-Control-Allow-Origin", ao.as_str())?;
                         }
-                        if credentials {
+                        if credentials && allow_origin.is_some() {
                             hdrs.set("Access-Control-Allow-Credentials", "true")?;
                         }
-                        hdrs.set("Vary", "Origin")?;
+                        append_vary_origin(&hdrs)?;
                     }
                     Ok(res)
                 }

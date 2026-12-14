@@ -84,7 +84,7 @@ impl QueueRuntime {
         let store = self.batch_store()?;
         // At-least-once delivery: a job that ran twice is counted once.
         let who = job.id.as_ref().map(|i| i.text()).unwrap_or_default();
-        if !store.acquire(lua, &key(&cfg.id, &format!("counted:{who}")), TTL)? {
+        if !who.is_empty() && !store.acquire(lua, &key(&cfg.id, &format!("counted:{who}")), TTL)? {
             return Ok(());
         }
         if let Result::Failed(error) = &result {

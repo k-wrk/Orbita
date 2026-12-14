@@ -67,7 +67,9 @@ fn expected_checksum(sumfile: &str, asset: &str) -> Option<String> {
 /// against the checksum recorded next to it.
 pub async fn run_tailwind(args: &[String]) -> Result<i32> {
     let bin_path = tailwind_cache_path()?;
-    let sum_path = bin_path.with_extension("sha256");
+    let mut sum_name = bin_path.file_name().unwrap_or_default().to_os_string();
+    sum_name.push(".sha256");
+    let sum_path = bin_path.with_file_name(sum_name);
 
     if !bin_path.is_file() {
         let asset = tailwind_asset_name()?;
@@ -79,7 +81,24 @@ pub async fn run_tailwind(args: &[String]) -> Result<i32> {
             std::fs::create_dir_all(parent)?;
         }
 
-        let resp = reqwest::get(&url)
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .timeout(std::time::Duration::from_secs(300))
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 10 {
+                    return attempt.error("too many redirects");
+                }
+                if attempt.url().scheme() != "https" {
+                    return attempt.error("refusing non-HTTPS redirect");
+                }
+                attempt.follow()
+            }))
+            .build()
+            .context("failed to build HTTP client for Tailwind CSS download")?;
+
+        let resp = client
+            .get(&url)
+            .send()
             .await
             .with_context(|| format!("failed to download Tailwind CSS from '{url}'"))?;
         if !resp.status().is_success() {
@@ -92,7 +111,9 @@ pub async fn run_tailwind(args: &[String]) -> Result<i32> {
 
         // Fetch the published checksums and verify before touching the file
         // system: a binary that is never written cannot be executed.
-        let sums_resp = reqwest::get(&sums_url)
+        let sums_resp = client
+            .get(&sums_url)
+            .send()
             .await
             .with_context(|| format!("failed to download '{sums_url}'"))?;
         if !sums_resp.status().is_success() {
@@ -115,9 +136,17 @@ pub async fn run_tailwind(args: &[String]) -> Result<i32> {
         }
         println!("[tailwind] Verified SHA-256 {actual}");
 
-        let tmp_path = bin_path.with_extension("tmp");
+        let pid = std::process::id();
+        let mut bin_tmp_name = bin_path.file_name().unwrap_or_default().to_os_string();
+        bin_tmp_name.push(format!(".{pid}.tmp"));
+        let tmp_path = bin_path.with_file_name(bin_tmp_name);
+
+        let mut sum_tmp_name = sum_path.file_name().unwrap_or_default().to_os_string();
+        sum_tmp_name.push(format!(".{pid}.tmp"));
+        let sum_tmp_path = sum_path.with_file_name(sum_tmp_name);
+
         std::fs::write(&tmp_path, &bytes)?;
-        std::fs::write(sum_path.with_extension("tmp"), format!("{actual}\n"))?;
+        std::fs::write(&sum_tmp_path, format!("{actual}\n"))?;
 
         #[cfg(unix)]
         {
@@ -128,22 +157,32 @@ pub async fn run_tailwind(args: &[String]) -> Result<i32> {
         }
 
         std::fs::rename(&tmp_path, &bin_path)?;
-        std::fs::rename(sum_path.with_extension("tmp"), &sum_path)?;
+        std::fs::rename(&sum_tmp_path, &sum_path)?;
         println!("[tailwind] Cached at {}", bin_path.display());
     } else {
         // Re-verify the cached binary against the checksum recorded when it was
-        // downloaded, so a tampered cache is not executed.
-        if let Ok(recorded) = std::fs::read_to_string(&sum_path) {
-            let expected = recorded.trim().to_ascii_lowercase();
-            if !expected.is_empty() {
-                let actual = sha256_file(&bin_path)?;
-                if actual != expected {
-                    bail!(
-                        "the cached Tailwind CSS binary does not match its recorded checksum (expected {expected}, got {actual}) — delete '{}' to download it again",
-                        bin_path.display()
-                    );
-                }
-            }
+        // downloaded, so a tampered or unverified cache is never executed.
+        let recorded = std::fs::read_to_string(&sum_path).with_context(|| {
+            format!(
+                "missing checksum file '{}' for cached Tailwind CSS binary — delete '{}' to download it again",
+                sum_path.display(),
+                bin_path.display()
+            )
+        })?;
+        let expected = recorded.trim().to_ascii_lowercase();
+        if expected.len() != 64 || !expected.chars().all(|c| c.is_ascii_hexdigit()) {
+            bail!(
+                "invalid checksum in '{}' — delete '{}' to download Tailwind CSS again",
+                sum_path.display(),
+                bin_path.display()
+            );
+        }
+        let actual = sha256_file(&bin_path)?;
+        if actual != expected {
+            bail!(
+                "the cached Tailwind CSS binary does not match its recorded checksum (expected {expected}, got {actual}) — delete '{}' to download it again",
+                bin_path.display()
+            );
         }
     }
 

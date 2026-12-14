@@ -79,7 +79,9 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                             .get::<String>("authorization")
                             .map(|a| {
                                 let a = a.trim();
-                                a.len() > 7 && a[..7].eq_ignore_ascii_case("bearer ")
+                                a.len() > 7
+                                    && a.get(..7)
+                                        .is_some_and(|p| p.eq_ignore_ascii_case("bearer "))
                             })
                             .unwrap_or(false);
 
@@ -87,30 +89,37 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                             // The token may arrive in the `X-CSRF-Token` header or
                             // in the `_csrf` field of a urlencoded or multipart form.
                             let hdr_tok = headers.get::<String>("x-csrf-token").ok();
-                            let content_type =
-                                headers.get::<String>("content-type").unwrap_or_default();
-                            let form_tok =
-                                match crate::runtime::router::forms::extract_multipart_boundary(
-                                    &content_type,
-                                ) {
-                                    // An upload form carries the token as one more part of the body.
-                                    Some(boundary) => {
-                                        let bytes: Vec<u8> = ctx
-                                            .get::<mlua::String>("body")
-                                            .map(|b| b.as_bytes().to_vec())
-                                            .unwrap_or_default();
-                                        crate::runtime::router::forms::parse_multipart(
-                                            &bytes, &boundary,
-                                        )
-                                        .0
-                                        .remove("_csrf")
-                                    }
-                                    None => {
-                                        let body = ctx.get::<String>("body").unwrap_or_default();
-                                        parse_form_to_table(lua, &body)?.get::<String>("_csrf").ok()
-                                    }
-                                };
-                            let provided = hdr_tok.or(form_tok).unwrap_or_default();
+                            let provided = if let Some(tok) = hdr_tok {
+                                tok
+                            } else {
+                                let content_type =
+                                    headers.get::<String>("content-type").unwrap_or_default();
+                                let form_tok =
+                                    match crate::runtime::router::forms::extract_multipart_boundary(
+                                        &content_type,
+                                    ) {
+                                        // An upload form carries the token as one more part of the body.
+                                        Some(boundary) => {
+                                            let bytes: Vec<u8> = ctx
+                                                .get::<mlua::String>("body")
+                                                .map(|b| b.as_bytes().to_vec())
+                                                .unwrap_or_default();
+                                            crate::runtime::router::forms::parse_multipart(
+                                                &bytes, &boundary,
+                                            )
+                                            .0
+                                            .remove("_csrf")
+                                        }
+                                        None => {
+                                            let body =
+                                                ctx.get::<String>("body").unwrap_or_default();
+                                            parse_form_to_table(lua, &body)?
+                                                .get::<String>("_csrf")
+                                                .ok()
+                                        }
+                                    };
+                                form_tok.unwrap_or_default()
+                            };
 
                             // Constant-time comparison: the token is a secret, and
                             // the documentation promises this property.

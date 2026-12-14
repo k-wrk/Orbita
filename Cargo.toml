@@ -1,6 +1,6 @@
 [package]
 name = "orbita"
-version = "0.9.8"
+version = "0.9.9"
 edition = "2024"
 rust-version = "1.94.1"
 description = "Orbita (ob) — Fast, secure, all-in-one runtime, package manager, and compiler for Lua"
@@ -58,9 +58,9 @@ mlua = { version = "0.10", features = ["luau-jit", "async", "serialize", "send"]
 # `bson-2` selects the bson 2.x line; `compat-3-0-0` is required by the crate's
 # forward-compat guard.
 mongodb = { version = "3", default-features = false, features = ["compat-3-0-0", "dns-resolver", "rustls-tls", "bson-2"] }
-mysql = { version = "25", default-features = false, features = ["minimal-rust"] }
+mysql = { version = "25", default-features = false, features = ["minimal-rust", "rustls-tls"] }
 postgres = "0.19"
-redis = "0.27"
+redis = { version = "0.27", features = ["tls-rustls", "tls-rustls-webpki-roots"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots", "stream"] }
 # rustls stack for the PostgreSQL TLS connector. These crates are already in
 # the dependency graph through `reqwest`; they are listed here directly because

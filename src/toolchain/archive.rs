@@ -19,6 +19,9 @@ pub fn extract_tar_gz(bytes: &[u8], name: &str) -> Result<Vec<u8>> {
         .context("the archive is not a valid .tar.gz")?
     {
         let entry = entry?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
         let path = entry.path()?.into_owned();
         if path.file_name().is_some_and(|n| n == name) {
             let mut out = Vec::new();
@@ -62,32 +65,53 @@ pub fn extract_zip(bytes: &[u8], name: &str) -> Result<Vec<u8>> {
         let extra_len = u16_at(bytes, at + 30)?;
         let comment_len = u16_at(bytes, at + 32)?;
         let local = u32_at(bytes, at + 42)?;
+        let name_start = at.checked_add(46).context("the zip file is truncated")?;
+        let name_end = name_start
+            .checked_add(name_len)
+            .context("the zip file is truncated")?;
         let entry_name = bytes
-            .get(at + 46..at + 46 + name_len)
+            .get(name_start..name_end)
             .context("the zip file is truncated")?;
         let entry_name = String::from_utf8_lossy(entry_name).replace('\\', "/");
         if entry_name.rsplit('/').next() == Some(name) {
-            if bytes.get(local..local + 4) != Some(&[0x50, 0x4b, 0x03, 0x04]) {
+            if bytes.get(local..local.saturating_add(4)) != Some(&[0x50, 0x4b, 0x03, 0x04]) {
                 bail!("the zip local header is corrupt");
             }
-            let start = local + 30 + u16_at(bytes, local + 26)? + u16_at(bytes, local + 28)?;
-            let data = bytes
-                .get(start..start + compressed)
+            let local_name_len = u16_at(bytes, local.checked_add(26).context("truncated")?)?;
+            let local_extra_len = u16_at(bytes, local.checked_add(28).context("truncated")?)?;
+            let start = local
+                .checked_add(30)
+                .and_then(|v| v.checked_add(local_name_len))
+                .and_then(|v| v.checked_add(local_extra_len))
                 .context("the zip file is truncated")?;
-            if size as u64 > MAX_BINARY {
+            let end = start
+                .checked_add(compressed)
+                .context("the zip file is truncated")?;
+            let data = bytes.get(start..end).context("the zip file is truncated")?;
+            if size as u64 > MAX_BINARY || data.len() as u64 > MAX_BINARY {
                 bail!("'{name}' in the archive is larger than {MAX_BINARY} bytes");
             }
             return match method {
                 0 => Ok(data.to_vec()),
                 8 => {
-                    let mut out = Vec::with_capacity(size);
-                    DeflateDecoder::new(data).read_to_end(&mut out)?;
+                    // Cap pre-allocation and bound actual decompressed bytes to
+                    // defeat zip bombs with forged header sizes.
+                    let mut out = Vec::with_capacity(size.min(64 * 1024 * 1024));
+                    DeflateDecoder::new(data)
+                        .take(MAX_BINARY + 1)
+                        .read_to_end(&mut out)?;
+                    if out.len() as u64 > MAX_BINARY {
+                        bail!("'{name}' in the archive is larger than {MAX_BINARY} bytes");
+                    }
                     Ok(out)
                 }
                 m => bail!("unsupported zip compression method {m}"),
             };
         }
-        at += 46 + name_len + extra_len + comment_len;
+        at = name_end
+            .checked_add(extra_len)
+            .and_then(|v| v.checked_add(comment_len))
+            .context("the zip file is truncated")?;
     }
     bail!("the archive has no '{name}'")
 }

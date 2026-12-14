@@ -314,3 +314,75 @@ mod deprecation_regressions {
         assert!(route_load_fn(&none).is_err());
     }
 }
+
+#[tokio::test]
+async fn v099_security_regressions() {
+    let dir = std::env::temp_dir().join(format!("orbita-v099-sec-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let pub_dir = dir.join("public");
+    std::fs::create_dir_all(&pub_dir).unwrap();
+    std::fs::write(dir.join(".env"), "APP_SECRET=topsecret").unwrap();
+    #[cfg(unix)]
+    let _ = std::os::unix::fs::symlink(dir.join(".env"), pub_dir.join("leak.txt"));
+
+    let rt = OrbRuntime::new(dir.clone(), Permissions::default(), None, Vec::new()).unwrap();
+    rt.eval_source(
+        r#"
+        local router = require("ob:router")
+
+        -- 1. Empty CORS origins fails closed (must not emit '*').
+        local cors_app = router.new()
+            :use(router.cors({ origins = {} }))
+            :get("/x", function(ctx) return ctx:text("ok") end)
+        local cr = cors_app:handle({
+            method = "GET",
+            path = "/x",
+            headers = { origin = "https://evil.com" },
+        })
+        assert(cr.headers["Access-Control-Allow-Origin"] == nil, "empty origins fell back to *")
+
+        -- 2. Open redirect same_origin requires a host delimiter.
+        local redir_app = router.new():get("/r", function(ctx)
+            local ok = pcall(function() return ctx:redirect("https://example.com.evil.com/p") end)
+            return ctx:text(ok and "allowed" or "blocked")
+        end)
+        local rr = redir_app:handle({
+            method = "GET",
+            path = "/r",
+            headers = { host = "example.com" },
+        })
+        assert(rr.body == "blocked", "subdomain prefix bypassed redirect same_origin")
+
+        -- 3. Non-ASCII Authorization header must not panic in CSRF middleware.
+        local csrf_app = router.new()
+            :use(router.csrf())
+            :post("/p", function(ctx) return ctx:text("ok") end)
+        local cresp = csrf_app:handle({
+            method = "POST",
+            path = "/p",
+            headers = { authorization = "\xEF\xBF\xBD\xEF\xBF\xBD\xEF\xBF\xBD" },
+        })
+        assert(cresp.status == 403, "expected 403 for invalid CSRF with non-ASCII auth")
+
+        -- 4. Static symlink pointing outside the mounted dir (to ../.env) is refused.
+        local static_app = router.new():static("/public", "public")
+        local sr = static_app:handle({ method = "GET", path = "/public/leak.txt" })
+        assert(sr.status == 404, "symlink inside public/ escaped to ../.env")
+    "#,
+        "@v099_regressions",
+    )
+    .await
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn v099_pg_tls_from_url_regression() {
+    use crate::runtime::db::pg_tls::SslMode;
+
+    // Password containing `&sslmode=disable` without `?` must not downgrade TLS.
+    assert_eq!(
+        SslMode::from_url("postgres://u:pass&sslmode=disable@db.example.com/app"),
+        SslMode::Prefer
+    );
+}

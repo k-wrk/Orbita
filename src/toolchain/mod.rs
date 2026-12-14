@@ -169,7 +169,7 @@ pub fn dispatch_if_needed(dir: &Path, allow_missing: bool) -> Result<()> {
             )
         ),
         Plan::Dispatch(version, bin) => {
-            if std::env::var_os(GUARD_ENV).is_some() {
+            if std::env::var(GUARD_ENV).ok().as_deref() == Some(&version.to_string()) {
                 bail!(
                     "ob {version} was started to satisfy the pin of this project, but it hands the command over again (check {})",
                     bin.display()

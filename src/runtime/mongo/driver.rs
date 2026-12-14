@@ -25,9 +25,16 @@ pub(super) enum Action {
     FindOne {
         filter: Document,
     },
+    UpdateOne {
+        filter: Document,
+        update: Document,
+    },
     UpdateMany {
         filter: Document,
         update: Document,
+    },
+    DeleteOne {
+        filter: Document,
     },
     DeleteMany {
         filter: Document,
@@ -164,6 +171,10 @@ pub(super) async fn driver_loop(uri: String, rx: Receiver<Cmd>) {
                     action = action.skip(sk);
                 }
                 if let Some(l) = limit {
+                    if l == 0 {
+                        let _ = reply.send(Ok(Bson::Array(Vec::new())));
+                        continue;
+                    }
                     action = action.limit(l as i64);
                 }
                 match action.await {
@@ -182,10 +193,20 @@ pub(super) async fn driver_loop(uri: String, rx: Receiver<Cmd>) {
                     None => Bson::Null,
                 })
                 .map_err(|e| e.to_string()),
+            Action::UpdateOne { filter, update } => coll
+                .update_one(filter, update)
+                .await
+                .map(|res| Bson::Int64(res.modified_count as i64))
+                .map_err(|e| e.to_string()),
             Action::UpdateMany { filter, update } => coll
                 .update_many(filter, update)
                 .await
                 .map(|res| Bson::Int64(res.modified_count as i64))
+                .map_err(|e| e.to_string()),
+            Action::DeleteOne { filter } => coll
+                .delete_one(filter)
+                .await
+                .map(|res| Bson::Int64(res.deleted_count as i64))
                 .map_err(|e| e.to_string()),
             Action::DeleteMany { filter } => coll
                 .delete_many(filter)

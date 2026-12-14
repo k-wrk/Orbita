@@ -73,10 +73,13 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                         .filter(|s| !s.is_empty())
                         .unwrap_or_else(|| "unknown".to_string());
                     let ip = if trust_proxy {
+                        // Reverse proxies append the connecting client IP to the
+                        // right of `X-Forwarded-For`; reading the rightmost entry
+                        // prevents clients from spoofing arbitrary IPs on the left.
                         let headers = ctx.get::<Table>("headers").ok();
                         headers
                             .and_then(|h| h.get::<String>("x-forwarded-for").ok())
-                            .and_then(|s| s.split(',').next().map(|p| p.trim().to_string()))
+                            .and_then(|s| s.rsplit(',').next().map(|p| p.trim().to_string()))
                             .filter(|s| !s.is_empty())
                             .unwrap_or(peer)
                     } else {

@@ -34,6 +34,22 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 0.9.9
+
+### 🟡 Queue drivers enforce `--allow-net`
+
+The `redis`, `rabbitmq`, and `sqs` queue drivers now check `permissions.check_net` before connecting,
+matching `ob:db`, `ob:mongo`, and `http.fetch`. If you run a worker or app with a restricted
+`--allow-net=<hosts>` allowlist, include the broker host.
+
+### 🟢 `ob:admin` hides sensitive columns by default
+
+Columns named `password`, `password_hash`, `secret`, `api_key`, `api_token`, `access_token`, or
+`refresh_token` are no longer shown or editable in `ob:admin` by default. You can also pass
+`hidden = { table = { "col" } }` and `readonly = { table = { "col" } }` to `admin.mount`.
+
+---
+
 ## 0.9.8
 
 ### 🟡 `[cache]` in `config.toml` is applied

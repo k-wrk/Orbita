@@ -102,7 +102,10 @@ pub(super) async fn check_fetch_destination(url: &str) -> Result<(), mlua::Error
         )));
     };
 
-    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.');
     let lowered = host.to_ascii_lowercase();
 
     if SSRF_BLOCKED_HOSTS.contains(&lowered.as_str()) {
@@ -151,20 +154,43 @@ pub(super) async fn check_fetch_destination(url: &str) -> Result<(), mlua::Error
 /// to `http://169.254.169.254/` and reach the metadata service.
 pub(super) fn fetch_redirect_policy() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
-        let url = attempt.url();
-        let host = url.host_str().unwrap_or("").to_ascii_lowercase();
-        let host = host.trim_start_matches('[').trim_end_matches(']');
-
-        let blocked_host = SSRF_BLOCKED_HOSTS.contains(&host)
-            || host
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| is_blocked_fetch_ip(&ip));
-
-        if blocked_host {
-            attempt.error("http.fetch: the redirect target is not allowed")
-        } else {
-            attempt.follow()
+        if attempt.previous().len() >= 10 {
+            return attempt.error("http.fetch: too many redirects");
         }
+        let url = attempt.url();
+        if !matches!(url.scheme(), "http" | "https") {
+            return attempt.error("http.fetch: redirect scheme is not allowed");
+        }
+        let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+        let host = host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .trim_end_matches('.');
+
+        if host.is_empty() || SSRF_BLOCKED_HOSTS.contains(&host) {
+            return attempt.error("http.fetch: the redirect target is not allowed");
+        }
+        if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+            if is_blocked_fetch_ip(&ip) {
+                return attempt.error("http.fetch: the redirect target is not allowed");
+            }
+            return attempt.follow();
+        }
+        let port = url.port_or_known_default().unwrap_or(443);
+        let Ok(addrs) = std::net::ToSocketAddrs::to_socket_addrs(&(host, port)) else {
+            return attempt.error("http.fetch: could not resolve redirect target");
+        };
+        let mut checked = 0usize;
+        for addr in addrs {
+            checked += 1;
+            if is_blocked_fetch_ip(&addr.ip()) {
+                return attempt.error("http.fetch: the redirect target resolves to a blocked address");
+            }
+        }
+        if checked == 0 {
+            return attempt.error("http.fetch: redirect target did not resolve");
+        }
+        attempt.follow()
     })
 }
 

@@ -101,6 +101,15 @@ pub async fn install(version: &Version, yes: bool) -> Result<PathBuf> {
         .user_agent(concat!("ob-install/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(20))
         .timeout(Duration::from_secs(600))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 {
+                return attempt.error("too many redirects");
+            }
+            if attempt.url().scheme() != "https" {
+                return attempt.error("refusing non-HTTPS redirect");
+            }
+            attempt.follow()
+        }))
         .build()?;
     println!("Downloading {url}");
     let sums = fetch(&client, &sums_url).await?;
@@ -135,16 +144,25 @@ pub async fn install(version: &Version, yes: bool) -> Result<PathBuf> {
     let reported = std::process::Command::new(&staged)
         .arg("--version")
         .output();
+    let v_str = version.to_string();
+    let v_prefixed = format!("v{v_str}");
     let ok = reported
         .as_ref()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains(&version.to_string()))
+        .map(|o| {
+            o.status.success()
+                && String::from_utf8_lossy(&o.stdout)
+                    .split_whitespace()
+                    .any(|tok| tok == v_str || tok == v_prefixed)
+        })
         .unwrap_or(false);
     if !ok {
         let _ = std::fs::remove_dir_all(&staging);
         bail!("the downloaded binary does not report version {version}; nothing was installed");
     }
-    std::fs::rename(&staging, &target)
-        .with_context(|| format!("could not install into {}", target.display()))?;
+    if let Err(e) = std::fs::rename(&staging, &target) {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(e).with_context(|| format!("could not install into {}", target.display()));
+    }
     println!("Installed Orbita {version} in {}", target.display());
     Ok(bin)
 }

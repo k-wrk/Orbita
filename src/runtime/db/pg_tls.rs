@@ -52,9 +52,15 @@ impl SslMode {
         // Both shapes are supported: the URL form
         // (`postgres://host/db?sslmode=require`) and the libpq keyword/value
         // form (`host=localhost sslmode=require`).
-        let query = match target.split_once('?') {
-            Some((_, q)) => q,
-            None => target,
+        // For URLs without a query string, do NOT scan userinfo/host — a
+        // password containing `&sslmode=disable` must never downgrade TLS.
+        let query = if target.contains("://") {
+            match target.split_once('?') {
+                Some((_, q)) => q,
+                None => return Self::Prefer,
+            }
+        } else {
+            target
         };
 
         for part in query.split(['&', ' ']) {

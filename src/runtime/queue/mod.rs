@@ -79,23 +79,45 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
     let cfg = crate::config::AppConfig::load(&ctx.project_dir).queue;
     let driver: Arc<dyn Driver> = match cfg.driver.as_str() {
         "sync" => Arc::new(SyncDriver),
-        "rabbitmq" => Arc::new(rabbitmq::RabbitDriver::open(
-            &cfg.amqp_url,
-            &if cfg.prefix.is_empty() {
-                String::new()
+        "rabbitmq" => {
+            ctx.permissions
+                .check_net(&cfg.amqp_url)
+                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+            Arc::new(rabbitmq::RabbitDriver::open(
+                &cfg.amqp_url,
+                &if cfg.prefix.is_empty() {
+                    String::new()
+                } else {
+                    format!("{}.", cfg.prefix)
+                },
+            )?)
+        }
+        "sqs" => {
+            let sqs_target = if cfg.sqs_endpoint.is_empty() {
+                let region = if cfg.sqs_region.is_empty() {
+                    std::env::var("AWS_REGION")
+                        .or_else(|_| std::env::var("AWS_DEFAULT_REGION"))
+                        .unwrap_or_else(|_| "us-east-1".into())
+                } else {
+                    cfg.sqs_region.clone()
+                };
+                format!("https://sqs.{region}.amazonaws.com")
             } else {
-                format!("{}.", cfg.prefix)
-            },
-        )?),
-        "sqs" => Arc::new(sqs::SqsDriver::open(sqs::SqsConfig {
-            region: cfg.sqs_region.clone(),
-            endpoint: cfg.sqs_endpoint.clone(),
-            prefix: if cfg.prefix.is_empty() {
-                "orbita-".into()
-            } else {
-                cfg.prefix.clone()
-            },
-        })?),
+                cfg.sqs_endpoint.clone()
+            };
+            ctx.permissions
+                .check_net(&sqs_target)
+                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+            Arc::new(sqs::SqsDriver::open(sqs::SqsConfig {
+                region: cfg.sqs_region.clone(),
+                endpoint: cfg.sqs_endpoint.clone(),
+                prefix: if cfg.prefix.is_empty() {
+                    "orbita-".into()
+                } else {
+                    cfg.prefix.clone()
+                },
+            })?)
+        }
         "redis" => {
             let all = crate::config::AppConfig::load(&ctx.project_dir);
             let url = [
@@ -107,6 +129,9 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
             .find(|u| !u.is_empty())
             .unwrap_or_default()
             .to_string();
+            ctx.permissions
+                .check_net(&url)
+                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
             let secs = |raw: &str, default: u64| {
                 crate::runtime::context::parse_duration_secs(raw).unwrap_or(default)
             };

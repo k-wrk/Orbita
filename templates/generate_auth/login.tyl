@@ -13,7 +13,7 @@ return {
     action = function(ctx)
         local data, errs = ctx:validate({
             email = "required|email",
-            password = "required|min:6",
+            password = "required|min:6|max:128",
         })
         if errs then
             ctx:flash("error", "Invalid credentials.")
@@ -24,6 +24,10 @@ return {
         if not user or not crypto.verify_password(data.password, user.password_hash) then
             ctx:flash("error", "Invalid email or password.")
             return ctx:redirect("/auth/login", 303)
+        end
+
+        if crypto.needs_rehash and crypto.needs_rehash(user.password_hash) then
+            Users:update(user.id, { password_hash = crypto.hash_password(data.password) })
         end
 
         session.login(ctx, user.id)

@@ -83,12 +83,22 @@ fn be_i16(b: &[u8], at: usize) -> Result<i16, Box<dyn Error + Sync + Send>> {
 }
 
 fn pg_numeric(b: &[u8]) -> Result<String, Box<dyn Error + Sync + Send>> {
-    let ndigits = be_i16(b, 0)? as usize;
+    let ndigits_raw = be_i16(b, 0)?;
+    if ndigits_raw < 0 {
+        return Err("negative numeric ndigits".into());
+    }
+    let ndigits = ndigits_raw as usize;
     let weight = be_i16(b, 2)? as i32;
     let sign = be_i16(b, 4)? as u16;
     let dscale = be_i16(b, 6)?.max(0) as usize;
-    if sign == 0xC000 {
-        return Ok("NaN".into());
+    match sign {
+        0xC000 => return Ok("NaN".into()),
+        0xD000 => return Ok("Infinity".into()),
+        0xF000 => return Ok("-Infinity".into()),
+        _ => {}
+    }
+    if 8 + ndigits.saturating_mul(2) > b.len() {
+        return Err("truncated numeric payload".into());
     }
     let mut groups = Vec::with_capacity(ndigits);
     for i in 0..ndigits {

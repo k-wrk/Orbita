@@ -265,9 +265,16 @@ pub(super) fn validate_redirect_target(
         if let Some(host) = request_host {
             let lower = loc.to_ascii_lowercase();
             let site = host.to_ascii_lowercase();
-            let same_origin = (lower.starts_with("http://")
-                && lower.starts_with(&format!("http://{site}")))
-                || (lower.starts_with("https://") && lower.starts_with(&format!("https://{site}")));
+            let matches_origin = |prefix: &str| -> bool {
+                lower.strip_prefix(prefix).is_some_and(|rest| {
+                    rest.is_empty()
+                        || rest.starts_with('/')
+                        || rest.starts_with('?')
+                        || rest.starts_with('#')
+                })
+            };
+            let same_origin = matches_origin(&format!("http://{site}"))
+                || matches_origin(&format!("https://{site}"));
             if same_origin {
                 return Ok(loc.to_string());
             }

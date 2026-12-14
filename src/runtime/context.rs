@@ -185,15 +185,18 @@ pub fn parse_duration_secs(raw: &str) -> Result<u64, String> {
     if let Ok(n) = s.parse::<u64>() {
         return Ok(n);
     }
-    let (num_part, unit) = s.split_at(s.len() - 1);
+    let Some(last) = s.chars().last() else {
+        return Err("empty duration".into());
+    };
+    let num_part = &s[..s.len() - last.len_utf8()];
     let n: u64 = num_part
         .parse()
         .map_err(|_| format!("invalid duration '{raw}'"))?;
-    match unit {
-        "s" => Ok(n),
-        "m" => Ok(n.saturating_mul(60)),
-        "h" => Ok(n.saturating_mul(3600)),
-        "d" => Ok(n.saturating_mul(86400)),
+    match last {
+        's' => Ok(n),
+        'm' => Ok(n.saturating_mul(60)),
+        'h' => Ok(n.saturating_mul(3600)),
+        'd' => Ok(n.saturating_mul(86400)),
         _ => Err(format!("unknown duration unit in '{raw}' (use s/m/h/d)")),
     }
 }

@@ -131,14 +131,24 @@ fn render_email_template(
     template_path: &str,
     data: Option<Table>,
 ) -> LuaResult<String> {
-    let p = {
-        let raw = PathBuf::from(template_path);
-        if raw.is_absolute() {
-            raw
-        } else {
-            ctx.project_dir.join(raw)
-        }
-    };
+    let raw = PathBuf::from(template_path);
+    if raw.is_absolute()
+        || raw
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(mlua::Error::RuntimeError(format!(
+            "ob:mail template '{template_path}': path must be relative to the project directory"
+        )));
+    }
+    let p = ctx.project_dir.join(&raw);
+    if let (Ok(canon_p), Ok(canon_root)) = (p.canonicalize(), ctx.project_dir.canonicalize())
+        && !canon_p.starts_with(&canon_root)
+    {
+        return Err(mlua::Error::RuntimeError(format!(
+            "ob:mail template '{template_path}': path escapes the project directory"
+        )));
+    }
     ctx.permissions
         .check_read(&p)
         .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
@@ -286,7 +296,9 @@ async fn send_via_smtp(
         transport_builder = transport_builder.credentials(Credentials::new(u.clone(), p.clone()));
     }
 
-    let mailer = transport_builder.build();
+    let mailer = transport_builder
+        .timeout(Some(std::time::Duration::from_secs(30)))
+        .build();
     mailer
         .send(message)
         .await
@@ -342,7 +354,11 @@ async fn send_via_resend(
 
 pub fn build_mail_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     let cfg = Arc::new(RwLock::new(load_default_mail_config(&ctx)));
-    let http = reqwest::Client::new();
+    let http = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new());
     let t = lua.create_table()?;
 
     // mail.configure(tbl)
