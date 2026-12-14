@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+#[cfg(feature = "mysql")]
 use mysql::prelude::Queryable;
 use rusqlite::Connection;
 
@@ -107,7 +108,9 @@ pub fn generate_migration_with_sql(
 
 enum MigrationDb {
     Sqlite(Connection),
+    #[cfg(feature = "postgres")]
     Postgres(postgres::Client),
+    #[cfg(feature = "mysql")]
     Mysql(mysql::PooledConn),
 }
 
@@ -118,6 +121,7 @@ impl MigrationDb {
         use crate::migration_lock as lock;
         let timeout = lock::timeout();
         match self {
+            #[cfg(feature = "postgres")]
             Self::Postgres(client) => {
                 lock::wait_for(timeout, || {
                     let row = client
@@ -126,6 +130,7 @@ impl MigrationDb {
                 })?;
                 Ok(None)
             }
+            #[cfg(feature = "mysql")]
             Self::Mysql(conn) => {
                 lock::wait_for(timeout, || {
                     let got: Option<Option<i64>> =
@@ -153,12 +158,14 @@ impl MigrationDb {
     /// close. Best effort: the server releases it with the session anyway.
     fn release_lock(&mut self) {
         match self {
+            #[cfg(feature = "postgres")]
             Self::Postgres(client) => {
                 let _ = client.execute(
                     "SELECT pg_advisory_unlock($1)",
                     &[&crate::migration_lock::PG_LOCK_KEY],
                 );
             }
+            #[cfg(feature = "mysql")]
             Self::Mysql(conn) => {
                 let _ = conn.exec_drop(
                     "SELECT RELEASE_LOCK(?)",
@@ -173,16 +180,30 @@ impl MigrationDb {
         let cfg = AppConfig::load(project_dir);
         let target = cfg.database.path;
         match DbDialect::from_target(&target) {
+            #[cfg(feature = "postgres")]
             DbDialect::Postgres => {
                 let client = postgres::Client::connect(&target, postgres::NoTls)
                     .with_context(|| format!("failed to connect to postgres '{target}'"))?;
                 Ok(Self::Postgres(client))
             }
+            #[cfg(not(feature = "postgres"))]
+            DbDialect::Postgres => {
+                anyhow::bail!(
+                    "PostgreSQL migrations are not enabled in this build (rebuild with --features postgres)"
+                )
+            }
+            #[cfg(feature = "mysql")]
             DbDialect::Mysql => {
                 let pool = mysql::Pool::new(target.as_str())
                     .with_context(|| format!("failed to connect to mysql '{target}'"))?;
                 let conn = pool.get_conn().context("failed to acquire mysql conn")?;
                 Ok(Self::Mysql(conn))
+            }
+            #[cfg(not(feature = "mysql"))]
+            DbDialect::Mysql => {
+                anyhow::bail!(
+                    "MySQL migrations are not enabled in this build (rebuild with --features mysql)"
+                )
             }
             DbDialect::Sqlite => {
                 if target == ":memory:" {
@@ -228,6 +249,7 @@ impl MigrationDb {
                     out.insert(table, cols);
                 }
             }
+            #[cfg(feature = "postgres")]
             Self::Postgres(client) => {
                 for row in client.query(
                     "SELECT table_name::text, column_name::text FROM information_schema.columns \
@@ -239,6 +261,7 @@ impl MigrationDb {
                         .push(row.get::<_, String>(1));
                 }
             }
+            #[cfg(feature = "mysql")]
             Self::Mysql(conn) => {
                 let rows: Vec<(String, String)> = conn.query(
                     "SELECT CAST(table_name AS CHAR), CAST(column_name AS CHAR) \
@@ -266,6 +289,7 @@ impl MigrationDb {
                     ))?;
                 }
             }
+            #[cfg(feature = "postgres")]
             Self::Postgres(client) => {
                 for t in tables {
                     client.batch_execute(&format!(
@@ -274,6 +298,7 @@ impl MigrationDb {
                     ))?;
                 }
             }
+            #[cfg(feature = "mysql")]
             Self::Mysql(conn) => {
                 conn.query_drop("SET FOREIGN_KEY_CHECKS = 0")?;
                 for t in tables {
@@ -295,6 +320,7 @@ impl MigrationDb {
                     );",
                 )?;
             }
+            #[cfg(feature = "postgres")]
             Self::Postgres(client) => {
                 client.batch_execute(
                     "CREATE TABLE IF NOT EXISTS _orbita_migrations (
@@ -303,6 +329,7 @@ impl MigrationDb {
                     );",
                 )?;
             }
+            #[cfg(feature = "mysql")]
             Self::Mysql(conn) => {
                 conn.query_drop(
                     "CREATE TABLE IF NOT EXISTS _orbita_migrations (
@@ -326,6 +353,7 @@ impl MigrationDb {
                     list.push(r?);
                 }
             }
+            #[cfg(feature = "postgres")]
             Self::Postgres(client) => {
                 for row in
                     client.query("SELECT name FROM _orbita_migrations ORDER BY name ASC", &[])?
@@ -333,6 +361,7 @@ impl MigrationDb {
                     list.push(row.get::<_, String>(0));
                 }
             }
+            #[cfg(feature = "mysql")]
             Self::Mysql(conn) => {
                 let rows: Vec<String> =
                     conn.query("SELECT name FROM _orbita_migrations ORDER BY name ASC")?;
@@ -361,6 +390,7 @@ impl MigrationDb {
                     }
                 }
             }
+            #[cfg(feature = "postgres")]
             Self::Postgres(client) => {
                 client.batch_execute("BEGIN;")?;
                 match client.batch_execute(up_sql) {
@@ -381,6 +411,7 @@ impl MigrationDb {
                     }
                 }
             }
+            #[cfg(feature = "mysql")]
             Self::Mysql(conn) => {
                 conn.query_drop("START TRANSACTION;")?;
                 match conn.query_drop(up_sql) {
@@ -420,6 +451,7 @@ impl MigrationDb {
                     }
                 }
             }
+            #[cfg(feature = "postgres")]
             Self::Postgres(client) => {
                 client.batch_execute("BEGIN;")?;
                 match client.batch_execute(down_sql) {
@@ -438,6 +470,7 @@ impl MigrationDb {
                     }
                 }
             }
+            #[cfg(feature = "mysql")]
             Self::Mysql(conn) => {
                 conn.query_drop("START TRANSACTION;")?;
                 match conn.query_drop(down_sql) {

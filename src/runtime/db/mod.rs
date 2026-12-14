@@ -6,6 +6,7 @@ use mlua::{
     AnyUserData, Function, Lua, MultiValue, Result as LuaResult, Table, UserData, UserDataMethods,
     Value,
 };
+#[cfg(feature = "mysql")]
 use mysql::prelude::Queryable;
 use rusqlite::{Connection, types::Value as SqlValue};
 
@@ -17,11 +18,15 @@ mod conn;
 mod convert;
 mod delete;
 mod dialect;
+#[cfg(feature = "postgres")]
 mod pg;
+#[cfg(feature = "postgres")]
 mod pg_coerce;
+#[cfg(feature = "postgres")]
 pub mod pg_tls;
 mod query;
 mod schema;
+#[cfg(any(feature = "postgres", feature = "mysql"))]
 mod sql_text;
 mod table;
 #[cfg(test)]
@@ -36,7 +41,8 @@ pub(crate) use convert::lua_table_to_sql_params;
 use convert::*;
 use delete::*;
 pub use dialect::*;
-pub use pg::*;
+#[cfg(feature = "postgres")]
+pub(crate) use pg::*;
 use query::*;
 use schema::*;
 pub use schema::{ModelColumn, create_table_sql};

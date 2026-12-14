@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > **From 1.0** — semantic versioning is guaranteed: `1.1.0` adds, `1.0.1` fixes,
 > `2.0.0` breaks.
 
+## [0.9.14] - 2026-12-13
+
+### Added
+
+- **Shared Redis rate limiting (`router.rate_limit`).** Supports `store = "redis"`, `redis_url`, `prefix`, and explicit failure mode `on_error = "allow" | "deny"` using an atomic Redis `INCR` + `EXPIRE` script.
+- **Native TLS and ACME HTTP-01 helper.** `[server]` accepts `tls_cert`, `tls_key`, `acme_domain`, `acme_email`, and `acme_cache_dir`; `http.serve({ tls = { cert, key } }, handler)` serves HTTPS with HTTP/1.1 & HTTP/2 ALPN; `ob doctor` validates PEM certificate and key files.
+- **Windows ARM64 & Linux x64 musl release targets.** Added `aarch64-pc-windows-msvc` (`ob-windows-arm64.zip`) and `x86_64-unknown-linux-musl` (`ob-linux-x64-musl.tar.gz`) to `.github/workflows/release.yml`, `ob install`, `install.sh`, and `docs/install.sh`.
+- **Optional Cargo features per backend.** Added `postgres`, `mysql`, `mongo`, `redis`, `sqs`, and `rabbitmq` Cargo features (all enabled by default) so source builds can omit unused drivers with `--no-default-features --features ...`; disabled backends report clear runtime errors naming the required feature.
+
 ## [0.9.13] - 2026-12-13
 
 ### Added

@@ -11,8 +11,8 @@ worker.
 
 | Concern | What Orbita does | What it does not do | Use instead |
 | :--- | :--- | :--- | :--- |
-| **TLS** | Serves plain HTTP. Cookies are `Secure` in production. | No HTTPS listener, no certificates. | A reverse proxy or the platform ([Nginx](../fullstack/deploy-nginx.md), [Cloud](../fullstack/deploy-cloud.md)). |
-| **Rate limiting** (`router.rate_limit`) | A sliding window per client address, held in the instance's memory. | The count is not shared: with 4 instances the effective limit is up to 4 times higher, and a restart clears it. | Limit at the proxy for a hard cluster-wide limit; keep the Orbita limit as a second layer. |
+| **TLS** | Optional native HTTPS via `[server] tls_cert` / `tls_key` (PEM, HTTP/1.1 & HTTP/2 ALPN) or `http.serve({ tls = { cert, key } })`, plus ACME HTTP-01 challenge serving (`acme_domain`, `acme_cache_dir`). | No built-in ACME account/order daemon (use certbot/caddy/platform for automated renewal, or point `acme_cache_dir` at the challenge dir). | Configure PEM certs directly, or terminate TLS at a reverse proxy ([Nginx](../fullstack/deploy-nginx.md), [Cloud](../fullstack/deploy-cloud.md)). |
+| **Rate limiting** (`router.rate_limit`) | Sliding window in memory by default, or cluster-wide shared via `store = "redis"` (`on_error = "allow" | "deny"`). | In-memory store is per instance and cleared on restart. | Pass `store = "redis"` for a shared limit across instances. |
 | **In-memory cache** (`CACHE_DRIVER=memory`) | Fast, per instance. | An entry cached on one instance is invisible to the others, and invalidation does not cross instances. | `CACHE_DRIVER=redis` for a shared cache, or short TTLs. |
 | **Realtime channels** (`ob:broadcast`, WebSockets, SSE) | Delivers to the clients connected to this instance. | A message published on instance A does not reach clients on instance B. | One instance for realtime, or a shared broker you publish to from every instance. |
 | **Metrics** (`/metrics`) | Counters for this instance. | No aggregation. | Scrape every instance and sum in Prometheus. |
@@ -87,3 +87,44 @@ To keep one id from the proxy to the app, have the proxy set `X-Request-Id` (Ngi
 - [ ] `CACHE_DRIVER=redis` if cached data must be consistent.
 - [ ] Cron registered once.
 - [ ] Health checks on `/_orbita/health` and `/_orbita/ready` ([Production Operations](production-operations.md)).
+
+## Custom builds and Cargo features
+
+Release binaries ship with every backend enabled. When building from source for a smaller binary or
+fewer transitive crates, disable default features and enable only the backends you need:
+
+```bash
+cargo build --release --no-default-features --features postgres,redis
+```
+
+Available Cargo features (all enabled in `default`):
+
+| Feature | Enables |
+| :--- | :--- |
+| `postgres` | PostgreSQL driver in `ob:db` and `ob db migrate` |
+| `mysql` | MySQL driver in `ob:db` and `ob db migrate` |
+| `mongo` | `ob:mongo` document store module |
+| `redis` | Redis driver for `ob:cache`, `ob:queue`, and `router.rate_limit` |
+| `sqs` | Amazon SQS driver for `ob:queue` |
+| `rabbitmq` | RabbitMQ driver for `ob:queue` |
+
+SQLite (`rusqlite`) is always compiled in and cannot be disabled. Calling a disabled backend returns
+a runtime error naming the missing `--features` flag.
+
+## Architecture decisions
+
+### Single-crate layout (no Cargo workspace split)
+
+Orbita stays a single Cargo crate with modular `src/` submodules and a per-file size budget rather
+than splitting into a multi-crate workspace. `ob` is distributed as a standalone binary, not as a
+collection of independently published Rust libraries. Backend feature flags already cut unused
+dependency subtrees for custom builds without the versioning and trait-boundary overhead of a
+workspace split.
+
+### Execution model (Luau JIT, no AOT TypeLua compiler)
+
+Orbita executes TypeLua by stripping type annotations and running on the embedded Luau VM with JIT
+compilation (`mlua` `luau-jit`). An ahead-of-time (AOT) compiler to native code or bytecode is
+deliberately out of scope: typical web applications spend their time in I/O (database, cache, HTTP,
+queues) where Luau's JIT already compiles hot paths natively, while an AOT backend would duplicate
+the runtime FFI and debugging surface for minimal end-to-end gain.

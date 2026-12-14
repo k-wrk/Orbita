@@ -306,8 +306,13 @@ queue.redis_url
 queue.sqs_endpoint
 queue.sqs_region
 queue.store
+server.acme_cache_dir
+server.acme_domain
+server.acme_email
 server.host
 server.port
+server.tls_cert
+server.tls_key
 storage.bucket
 storage.driver
 storage.region

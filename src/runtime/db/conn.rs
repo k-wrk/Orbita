@@ -10,9 +10,9 @@ pub(super) enum DbBackend {
         readers: Arc<Vec<Mutex<Connection>>>,
         reader_idx: Arc<AtomicUsize>,
     },
-    Postgres {
-        driver: Arc<PgDriver>,
-    },
+    #[cfg(feature = "postgres")]
+    Postgres { driver: Arc<PgDriver> },
+    #[cfg(feature = "mysql")]
     Mysql {
         pool: Arc<Mutex<Option<mysql::Pool>>>,
         tx_conn: Arc<Mutex<Option<mysql::PooledConn>>>,
@@ -75,6 +75,7 @@ pub(super) fn open_orb_db(
     }
 
     match DbDialect::from_target(target) {
+        #[cfg(feature = "postgres")]
         DbDialect::Postgres => {
             perms
                 .check_net(target)
@@ -89,6 +90,12 @@ pub(super) fn open_orb_db(
                 in_tx: Arc::new(AtomicBool::new(false)),
             })
         }
+        #[cfg(not(feature = "postgres"))]
+        DbDialect::Postgres => Err(mlua::Error::RuntimeError(
+            "ob:db PostgreSQL backend is not enabled in this build (rebuild with --features postgres)"
+                .into(),
+        )),
+        #[cfg(feature = "mysql")]
         DbDialect::Mysql => {
             perms
                 .check_net(target)
@@ -104,6 +111,11 @@ pub(super) fn open_orb_db(
                 in_tx: Arc::new(AtomicBool::new(false)),
             })
         }
+        #[cfg(not(feature = "mysql"))]
+        DbDialect::Mysql => Err(mlua::Error::RuntimeError(
+            "ob:db MySQL backend is not enabled in this build (rebuild with --features mysql)"
+                .into(),
+        )),
         DbDialect::Sqlite => {
             let conn = if target == ":memory:" {
                 Connection::open_in_memory()
@@ -128,6 +140,7 @@ pub(super) fn open_orb_db(
     }
 }
 
+#[cfg(feature = "mysql")]
 pub(super) fn sql_value_to_mysql(v: &SqlValue) -> mysql::Value {
     match v {
         SqlValue::Null => mysql::Value::NULL,
@@ -138,6 +151,7 @@ pub(super) fn sql_value_to_mysql(v: &SqlValue) -> mysql::Value {
     }
 }
 
+#[cfg(feature = "mysql")]
 pub(super) fn mysql_val_to_lua(
     lua: &Lua,
     val: mysql::Value,
@@ -200,6 +214,7 @@ impl OrbDb {
                 c.query_row("SELECT 1", [], |_| Ok(()))
                     .map_err(|e| e.to_string())
             }
+            #[cfg(any(feature = "postgres", feature = "mysql"))]
             _ => self
                 .exec_sql("SELECT 1", &[])
                 .map(|_| ())
@@ -222,6 +237,7 @@ impl OrbDb {
                 stmt.execute(rusqlite::params_from_iter(params.iter()))
                     .map_err(|e| mlua::Error::RuntimeError(format!("ob:db exec: {e} (SQL: {sql})")))
             }
+            #[cfg(feature = "postgres")]
             DbBackend::Postgres { driver } => {
                 let pg_sql = rewrite_pg_placeholders(sql);
                 let in_tx = self.in_tx.load(Ordering::Relaxed);
@@ -247,6 +263,7 @@ impl OrbDb {
                     })?;
                 Ok(n as usize)
             }
+            #[cfg(feature = "mysql")]
             DbBackend::Mysql { pool, tx_conn } => {
                 let my_params: Vec<mysql::Value> = params.iter().map(sql_value_to_mysql).collect();
                 if self.in_tx.load(Ordering::Relaxed) {
@@ -281,6 +298,7 @@ impl OrbDb {
         }
     }
 
+    #[cfg_attr(not(feature = "postgres"), allow(unused_variables))]
     pub(super) fn exec_insert_id(
         &self,
         sql: &str,
@@ -304,6 +322,7 @@ impl OrbDb {
                     })?;
                 Ok(c.last_insert_rowid())
             }
+            #[cfg(feature = "postgres")]
             DbBackend::Postgres { driver } => {
                 let pg_sql = format!("{} RETURNING {pk_col}", rewrite_pg_placeholders(sql));
                 let in_tx = self.in_tx.load(Ordering::Relaxed);
@@ -338,6 +357,7 @@ impl OrbDb {
                     Ok(0)
                 }
             }
+            #[cfg(feature = "mysql")]
             DbBackend::Mysql { pool, tx_conn } => {
                 let my_params: Vec<mysql::Value> = params.iter().map(sql_value_to_mysql).collect();
                 if self.in_tx.load(Ordering::Relaxed) {
@@ -395,6 +415,7 @@ impl OrbDb {
                 })?;
                 crate::runtime::sqlite_core::run_cached_query(lua, c, sql, params, "ob:db")
             }
+            #[cfg(feature = "postgres")]
             DbBackend::Postgres { driver } => {
                 let pg_sql = rewrite_pg_placeholders(sql);
                 let in_tx = self.in_tx.load(Ordering::Relaxed);
@@ -430,6 +451,7 @@ impl OrbDb {
                 }
                 Ok(result)
             }
+            #[cfg(feature = "mysql")]
             DbBackend::Mysql { pool, tx_conn } => {
                 let my_params: Vec<mysql::Value> = params.iter().map(sql_value_to_mysql).collect();
                 let mut rows_out: Vec<mysql::Row> = if self.in_tx.load(Ordering::Relaxed) {
@@ -484,6 +506,7 @@ impl OrbDb {
     }
 
     pub(super) fn begin_tx(&self) -> LuaResult<()> {
+        #[cfg(feature = "mysql")]
         if let DbBackend::Mysql { pool, tx_conn } = self.backend.as_ref() {
             let pool_guard = pool
                 .lock()
@@ -504,6 +527,7 @@ impl OrbDb {
     }
 
     pub(super) fn commit_tx(&self) -> LuaResult<()> {
+        #[cfg(feature = "mysql")]
         if let DbBackend::Mysql { tx_conn, .. } = self.backend.as_ref() {
             if let Some(mut c) = tx_conn.lock().unwrap().take() {
                 c.query_drop("COMMIT")
@@ -516,6 +540,7 @@ impl OrbDb {
     }
 
     pub(super) fn rollback_tx(&self) -> LuaResult<()> {
+        #[cfg(feature = "mysql")]
         if let DbBackend::Mysql { tx_conn, .. } = self.backend.as_ref() {
             if let Some(mut c) = tx_conn.lock().unwrap().take() {
                 let _ = c.query_drop("ROLLBACK");
@@ -531,9 +556,11 @@ impl OrbDb {
             DbBackend::Sqlite { conn, .. } => {
                 *conn.lock().unwrap() = None;
             }
+            #[cfg(feature = "postgres")]
             DbBackend::Postgres { .. } => {
                 // The driver thread is stopped when the backend is dropped.
             }
+            #[cfg(feature = "mysql")]
             DbBackend::Mysql { pool, tx_conn } => {
                 *tx_conn.lock().unwrap() = None;
                 *pool.lock().unwrap() = None;

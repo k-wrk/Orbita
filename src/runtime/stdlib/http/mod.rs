@@ -3,6 +3,7 @@ use super::*;
 mod client;
 mod server;
 mod sse;
+pub(crate) mod tls;
 mod ws;
 
 use server::*;

@@ -47,6 +47,7 @@ fn apply_configured_driver(project_dir: &Path) -> LuaResult<()> {
             };
             ExternalCacheDriver::Sqlite(Mutex::new(open_sqlite_cache(&path)?))
         }
+        #[cfg(feature = "redis")]
         "redis" | "valkey" => {
             let client = redis::Client::open(cfg.url.as_str()).map_err(|e| {
                 mlua::Error::RuntimeError(format!("ob:cache redis('{}'): {e}", cfg.url))
@@ -55,6 +56,13 @@ fn apply_configured_driver(project_dir: &Path) -> LuaResult<()> {
                 .get_connection()
                 .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache redis connect: {e}")))?;
             ExternalCacheDriver::Redis(Mutex::new(conn))
+        }
+        #[cfg(not(feature = "redis"))]
+        "redis" | "valkey" => {
+            return Err(mlua::Error::RuntimeError(
+                "ob:cache driver 'redis' requires the 'redis' feature (rebuild with --features redis)"
+                    .into(),
+            ));
         }
         other => {
             return Err(mlua::Error::RuntimeError(format!(
@@ -94,6 +102,7 @@ fn add_driver_functions(lua: &Lua, t: &Table) -> LuaResult<()> {
                     let conn = open_sqlite_cache(&path)?;
                     ExternalCacheDriver::Sqlite(Mutex::new(conn))
                 }
+                #[cfg(feature = "redis")]
                 "redis" | "valkey" => {
                     let url = opts
                         .as_ref()
@@ -107,6 +116,13 @@ fn add_driver_functions(lua: &Lua, t: &Table) -> LuaResult<()> {
                         mlua::Error::RuntimeError(format!("ob:cache redis connect: {e}"))
                     })?;
                     ExternalCacheDriver::Redis(Mutex::new(conn))
+                }
+                #[cfg(not(feature = "redis"))]
+                "redis" | "valkey" => {
+                    return Err(mlua::Error::RuntimeError(
+                        "ob:cache driver 'redis' requires the 'redis' feature (rebuild with --features redis)"
+                            .into(),
+                    ));
                 }
                 other => {
                     return Err(mlua::Error::RuntimeError(format!(
@@ -260,6 +276,7 @@ pub fn health_check() -> Result<&'static str, String> {
                 .map_err(|e| format!("cache sqlite: {e}"))?;
             Ok("sqlite")
         }
+        #[cfg(feature = "redis")]
         ExternalCacheDriver::Redis(conn) => {
             let mut c = conn.lock().map_err(|_| "cache lock poisoned".to_string())?;
             redis::cmd("PING")

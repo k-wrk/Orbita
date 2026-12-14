@@ -49,13 +49,70 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                 .as_ref()
                 .and_then(|o| o.get::<bool>("trust_proxy").ok())
                 .unwrap_or(false);
+            let store = opts
+                .as_ref()
+                .and_then(|o| o.get::<String>("store").ok())
+                .unwrap_or_else(|| "memory".to_string())
+                .to_ascii_lowercase();
+            if store != "memory" && store != "redis" {
+                return Err(mlua::Error::RuntimeError(format!(
+                    "router.rate_limit: unknown store '{store}' (expected 'memory' or 'redis')"
+                )));
+            }
+            let on_error = opts
+                .as_ref()
+                .and_then(|o| o.get::<String>("on_error").ok())
+                .unwrap_or_else(|| "allow".to_string())
+                .to_ascii_lowercase();
+            if on_error != "allow" && on_error != "deny" {
+                return Err(mlua::Error::RuntimeError(format!(
+                    "router.rate_limit: unknown on_error '{on_error}' (expected 'allow' or 'deny')"
+                )));
+            }
+            let redis_url = opts
+                .as_ref()
+                .and_then(|o| o.get::<String>("redis_url").ok())
+                .filter(|s| !s.is_empty())
+                .or_else(|| std::env::var("REDIS_URL").ok().filter(|s| !s.is_empty()))
+                .unwrap_or_else(|| {
+                    let cwd = std::env::current_dir().unwrap_or_default();
+                    crate::config::AppConfig::load(&cwd).cache.url
+                });
+            let prefix = opts
+                .as_ref()
+                .and_then(|o| o.get::<String>("prefix").ok())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "orbita:rl:".to_string());
 
+            #[cfg(not(feature = "redis"))]
+            if store == "redis" {
+                return Err(mlua::Error::RuntimeError(
+                    "router.rate_limit: store='redis' requires the 'redis' feature (rebuild with --features redis)"
+                        .into(),
+                ));
+            }
             let buckets: Arc<Mutex<HashMap<String, Vec<std::time::Instant>>>> =
                 Arc::new(Mutex::new(HashMap::new()));
+            #[cfg(feature = "redis")]
+            let redis_client: Option<Arc<redis::Client>> = if store == "redis" {
+                redis::Client::open(redis_url.as_str()).ok().map(Arc::new)
+            } else {
+                None
+            };
+            #[cfg(not(feature = "redis"))]
+            let _ = (&redis_url, &on_error, &prefix);
 
             lua.create_async_function(move |lua_owned, (ctx, next): (Table, Function)| {
                 let path_prefix = path_prefix.clone();
                 let buckets = buckets.clone();
+                #[cfg(feature = "redis")]
+                let store = store.clone();
+                #[cfg(feature = "redis")]
+                let on_error = on_error.clone();
+                #[cfg(feature = "redis")]
+                let prefix = prefix.clone();
+                #[cfg(feature = "redis")]
+                let redis_client = redis_client.clone();
                 async move {
                     let lua = &lua_owned;
                     if let Some(ref prefix) = path_prefix {
@@ -86,26 +143,62 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                         peer
                     };
 
-                    let now = std::time::Instant::now();
-                    let window = std::time::Duration::from_secs(window_secs);
-                    // The lock is released before the handler runs (and before any await).
                     let allowed = {
-                        let mut map = buckets.lock().unwrap();
-
-                        // Drop buckets that are past the window. Without this every
-                        // distinct identity would stay in the map forever, and a
-                        // forged `X-Forwarded-For` would grow it without limit.
-                        map.retain(|_, hits| {
-                            hits.retain(|t| now.duration_since(*t) < window);
-                            !hits.is_empty()
-                        });
-
-                        let hits = map.entry(ip).or_default();
-                        if hits.len() >= max_req {
-                            false
+                        #[cfg(feature = "redis")]
+                        let redis_res: Option<bool> = if store == "redis" {
+                            let key = format!("{prefix}{ip}");
+                            let fail_allow = on_error == "allow";
+                            Some(match redis_client {
+                                Some(client) => {
+                                    let res =
+                                        tokio::task::spawn_blocking(move || -> Result<bool, String> {
+                                            let mut conn = client
+                                                .get_connection_with_timeout(
+                                                    std::time::Duration::from_secs(2),
+                                                )
+                                                .map_err(|e| e.to_string())?;
+                                            let count: i64 = redis::Script::new(
+                                                "local c = redis.call('INCR', KEYS[1]); \
+                                                 if c == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end; \
+                                                 return c",
+                                            )
+                                            .key(&key)
+                                            .arg(window_secs as i64)
+                                            .invoke(&mut conn)
+                                            .map_err(|e| e.to_string())?;
+                                            Ok((count as usize) <= max_req)
+                                        })
+                                        .await;
+                                    match res {
+                                        Ok(Ok(ok)) => ok,
+                                        _ => fail_allow,
+                                    }
+                                }
+                                None => fail_allow,
+                            })
                         } else {
-                            hits.push(now);
-                            true
+                            None
+                        };
+                        #[cfg(not(feature = "redis"))]
+                        let redis_res: Option<bool> = None;
+
+                        if let Some(ok) = redis_res {
+                            ok
+                        } else {
+                            let now = std::time::Instant::now();
+                            let window = std::time::Duration::from_secs(window_secs);
+                            let mut map = buckets.lock().unwrap();
+                            map.retain(|_, hits| {
+                                hits.retain(|t| now.duration_since(*t) < window);
+                                !hits.is_empty()
+                            });
+                            let hits = map.entry(ip).or_default();
+                            if hits.len() >= max_req {
+                                false
+                            } else {
+                                hits.push(now);
+                                true
+                            }
                         }
                     };
 
@@ -142,4 +235,52 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
         })?,
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use crate::permissions::Permissions;
+    use crate::runtime::OrbRuntime;
+
+    #[tokio::test]
+    async fn redis_rate_limit_honours_on_error_allow_and_deny() {
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
+        rt.eval_source(
+            r#"
+            local router = require("ob:router")
+            local allow_app = router.new()
+                :use(router.rate_limit({
+                    max = 1,
+                    window = 60,
+                    store = "redis",
+                    redis_url = "redis://127.0.0.1:1/",
+                    on_error = "allow",
+                }))
+                :get("/x", function(ctx) return ctx:text("ok") end)
+            assert(allow_app:handler()({ method = "GET", path = "/x", headers = {}, query = {} }).status == 200)
+
+            local deny_app = router.new()
+                :use(router.rate_limit({
+                    max = 1,
+                    window = 60,
+                    store = "redis",
+                    redis_url = "redis://127.0.0.1:1/",
+                    on_error = "deny",
+                }))
+                :get("/x", function(ctx) return ctx:text("ok") end)
+            assert(deny_app:handler()({ method = "GET", path = "/x", headers = {}, query = {} }).status == 429)
+
+            local ok = pcall(router.rate_limit, { store = "invalid" })
+            assert(not ok, "invalid store should error")
+            local ok2 = pcall(router.rate_limit, { store = "redis", on_error = "bogus" })
+            assert(not ok2, "invalid on_error should error")
+        "#,
+            "@rl_redis_failmode",
+        )
+        .await
+        .unwrap();
+    }
 }

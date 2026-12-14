@@ -489,6 +489,12 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     .and_then(|v| v.parse::<usize>().ok())
                     .unwrap_or(1)
                     .max(1);
+                let (tls_acceptor, acme_dir) =
+                    crate::runtime::stdlib::http::tls::resolve_server_tls_and_acme(
+                        &opts,
+                        &app_cfg.server,
+                        &project_dir,
+                    )?;
                 let (host, port, max_requests, max_body_size, compress, compress_min_bytes, workers, ws_handler) =
                     match opts {
                         Value::Integer(p) => (
@@ -577,10 +583,11 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     .local_addr()
                     .map(|a| a.to_string())
                     .unwrap_or_else(|_| bind_addr.clone());
+                let scheme = if tls_acceptor.is_some() { "https" } else { "http" };
                 if let Ok(wid) = std::env::var("ORBITA_WORKER_ID") {
-                    println!("Orbita worker #{wid} listening on http://{local_addr}");
+                    println!("Orbita worker #{wid} listening on {scheme}://{local_addr}");
                 } else {
-                    println!("Orbita HTTP server listening on http://{local_addr}");
+                    println!("Orbita HTTP server listening on {scheme}://{local_addr}");
                 }
 
                 let graceful = GracefulShutdown::new();
@@ -611,12 +618,12 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                         }
                     };
 
-                    let io = TokioIo::new(stream);
                     let lua_conn = lua.clone();
                     let handler_conn = handler.clone();
                     let ws_conn = ws_handler.clone();
                     let served_conn = served.clone();
                     let remote_ip = peer_addr.ip().to_string();
+                    let acme_conn = acme_dir.clone();
 
                     let service = service_fn(move |req: Request<Incoming>| {
                         let lua_req = lua_conn.clone();
@@ -624,8 +631,21 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                         let ws_req = ws_conn.clone();
                         let served_req = served_conn.clone();
                         let ip = remote_ip.clone();
+                        let acme_req = acme_conn.clone();
                         async move {
                             served_req.fetch_add(1, Ordering::Relaxed);
+                            if let Some(ref dir) = acme_req
+                                && let Some(tok) =
+                                    crate::runtime::stdlib::http::tls::resolve_acme_challenge(
+                                        dir,
+                                        req.uri().path(),
+                                    )
+                            {
+                                return Ok::<_, std::convert::Infallible>(plain_error_response(
+                                    200,
+                                    &tok,
+                                ));
+                            }
                             if let Some(ws_fn) = ws_req
                                 && hyper_tungstenite::is_upgrade_request(&req) {
                                     return Ok::<_, std::convert::Infallible>(
@@ -647,21 +667,6 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                         }
                     });
 
-                    let mut builder = AutoServerBuilder::new(TokioExecutor::new());
-                    builder
-                        .http1()
-                        .timer(hyper_util::rt::TokioTimer::new())
-                        .header_read_timeout(Duration::from_secs(15));
-                    builder.http2().max_concurrent_streams(100);
-                    let conn = builder
-                        .serve_connection_with_upgrades(io, service)
-                        .into_owned();
-                    let watched = graceful.watch(conn);
-
-                    // Each connection occupies a task. Without a semaphore, an
-                    // attacker opens connections until the resources of the
-                    // process run out. The limit is applied *before* the spawn,
-                    // while still listening for shutdown signals.
                     let conn_permit = tokio::select! {
                         permit = conn_semaphore.clone().acquire_owned() => permit.ok(),
                         _ = &mut stop => {
@@ -669,15 +674,38 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                             break;
                         }
                     };
-                    let handle = tokio::spawn(async move {
-                        let _permit = conn_permit;
-                        if let Err(e) = watched.await {
-                            let msg = e.to_string();
-                            if !msg.contains("connection closed before message completed") {
-                                eprintln!("HTTP connection error: {msg}");
+                    let handle = if let Some(ref acceptor) = tls_acceptor {
+                        let acceptor = acceptor.clone();
+                        tokio::spawn(async move {
+                            let _permit = conn_permit;
+                            crate::runtime::stdlib::http::tls::serve_tls_connection(
+                                acceptor, stream, service,
+                            )
+                            .await;
+                        })
+                    } else {
+                        let mut builder = AutoServerBuilder::new(TokioExecutor::new());
+                        builder
+                            .http1()
+                            .timer(hyper_util::rt::TokioTimer::new())
+                            .header_read_timeout(Duration::from_secs(15));
+                        builder.http2().max_concurrent_streams(100);
+                        let watched = graceful.watch(
+                            builder
+                                .serve_connection_with_upgrades(TokioIo::new(stream), service)
+                                .into_owned(),
+                        );
+                        tokio::spawn(async move {
+                            let _permit = conn_permit;
+                            if let Err(e) = watched.await
+                                && !e
+                                    .to_string()
+                                    .contains("connection closed before message completed")
+                            {
+                                eprintln!("HTTP connection error: {e}");
                             }
-                        }
-                    });
+                        })
+                    };
 
                     if let Some(limit) = max_requests {
                         let _ = handle.await;
@@ -770,11 +798,6 @@ mod tests {
                 .any(|(k, v)| k.eq_ignore_ascii_case("x-a") && v == "1")
         );
     }
-}
-
-#[cfg(test)]
-mod request_error_tests {
-    use super::*;
 
     #[test]
     fn request_errors_are_problem_json_for_api_clients_and_plain_text_otherwise() {

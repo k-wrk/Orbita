@@ -36,7 +36,7 @@ mod embed;
 mod env;
 mod fs;
 mod html;
-mod http;
+pub(crate) mod http;
 mod json;
 mod path;
 mod process;
@@ -80,7 +80,14 @@ pub fn load_builtin_module(
         "ob:router" => crate::runtime::router::build_router_module(lua, ctx.clone())?,
         "ob:sqlite" => build_sqlite_module(lua, ctx.clone())?,
         "ob:db" => crate::runtime::db::build_db_module(lua, ctx.clone())?,
+        #[cfg(feature = "mongo")]
         "ob:mongo" => crate::runtime::mongo::build_mongo_module(lua, ctx.clone())?,
+        #[cfg(not(feature = "mongo"))]
+        "ob:mongo" => {
+            return Err(mlua::Error::RuntimeError(
+                "ob:mongo requires the 'mongo' feature (rebuild with --features mongo)".into(),
+            ));
+        }
         "ob:embed" => build_embed_module(lua, ctx.clone())?,
         "ob:html" => build_html_module(lua, ctx.clone())?,
         "ob:crypto" => build_crypto_module(lua)?,

@@ -137,6 +137,7 @@ pub(super) static ACTIVE_DRIVER: OnceLock<RwLock<ExternalCacheDriver>> = OnceLoc
 pub(super) enum ExternalCacheDriver {
     Memory,
     Sqlite(Mutex<rusqlite::Connection>),
+    #[cfg(feature = "redis")]
     Redis(Mutex<redis::Connection>),
 }
 
@@ -145,6 +146,7 @@ impl ExternalCacheDriver {
         match self {
             Self::Memory => "memory",
             Self::Sqlite(_) => "sqlite",
+            #[cfg(feature = "redis")]
             Self::Redis(_) => "redis",
         }
     }
@@ -230,6 +232,7 @@ pub(super) fn cache_get_value(key: &str) -> LuaResult<Option<serde_json::Value>>
                 ))),
             }
         }
+        #[cfg(feature = "redis")]
         ExternalCacheDriver::Redis(conn_mx) => {
             use redis::Commands;
             let mut conn = conn_mx.lock().unwrap();
@@ -284,6 +287,7 @@ pub(super) fn cache_set_value(
             .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache sqlite set: {e}")))?;
             Ok(())
         }
+        #[cfg(feature = "redis")]
         ExternalCacheDriver::Redis(conn_mx) => {
             use redis::Commands;
             let mut conn = conn_mx.lock().unwrap();
@@ -327,6 +331,7 @@ pub(super) fn cache_delete_key(key: &str) -> LuaResult<bool> {
                 .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache sqlite del: {e}")))?;
             Ok(n > 0)
         }
+        #[cfg(feature = "redis")]
         ExternalCacheDriver::Redis(conn_mx) => {
             use redis::Commands;
             let mut conn = conn_mx.lock().unwrap();
@@ -362,6 +367,7 @@ pub(super) fn cache_delete_prefix_keys(prefix: &str) -> LuaResult<usize> {
                 })?;
             Ok(n)
         }
+        #[cfg(feature = "redis")]
         ExternalCacheDriver::Redis(conn_mx) => {
             use redis::Commands;
             let mut conn = conn_mx.lock().unwrap();
@@ -398,6 +404,7 @@ pub(super) fn cache_clear_all() -> LuaResult<()> {
                 .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache sqlite clear: {e}")))?;
             Ok(())
         }
+        #[cfg(feature = "redis")]
         ExternalCacheDriver::Redis(conn_mx) => {
             let mut conn = conn_mx.lock().unwrap();
             let _: () = redis::cmd("FLUSHDB")

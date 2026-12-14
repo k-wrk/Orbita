@@ -73,6 +73,7 @@ pub fn run_checks(project_dir: &Path) -> Vec<Check> {
     }
     out.extend(check_lockfile(project_dir));
     out.extend(check_permissions(project_dir));
+    out.extend(check_tls(project_dir, &cfg));
     out.push(check_port(&cfg));
     out.extend(check_gitignore(project_dir));
     out
@@ -98,6 +99,37 @@ fn check_permissions(project_dir: &Path) -> Vec<Check> {
         "permissions",
         format!("network hosts derived from config: {summary}"),
     )]
+}
+
+fn check_tls(project_dir: &Path, cfg: &AppConfig) -> Vec<Check> {
+    let cert_s = cfg.server.tls_cert.trim();
+    let key_s = cfg.server.tls_key.trim();
+    if cert_s.is_empty() && key_s.is_empty() {
+        return Vec::new();
+    }
+    if cert_s.is_empty() || key_s.is_empty() {
+        return vec![Check::fail(
+            "tls",
+            "both [server].tls_cert and [server].tls_key must be set together",
+        )];
+    }
+    let resolve = |s: &str| {
+        let p = PathBuf::from(s);
+        if p.is_absolute() {
+            p
+        } else {
+            project_dir.join(p)
+        }
+    };
+    let cert_p = resolve(cert_s);
+    let key_p = resolve(key_s);
+    match crate::runtime::stdlib::http::tls::validate_tls_files(&cert_p, &key_p) {
+        Ok(n) => vec![Check::ok(
+            "tls",
+            format!("loaded {n} PEM certificate(s) from {cert_s}"),
+        )],
+        Err(e) => vec![Check::fail("tls", format!("{e:#}"))],
+    }
 }
 
 /// The exit status `ob doctor` should use for these results.

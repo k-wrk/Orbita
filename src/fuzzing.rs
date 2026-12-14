@@ -17,7 +17,9 @@ pub fn multipart(data: &[u8]) {
     crate::runtime::router::fuzz_multipart(&ct, body);
 }
 
+#[cfg_attr(not(feature = "mongo"), allow(unused_variables))]
 pub fn mongo_filter(data: &[u8]) {
+    #[cfg(feature = "mongo")]
     crate::runtime::mongo::fuzz_filter(data);
 }
 

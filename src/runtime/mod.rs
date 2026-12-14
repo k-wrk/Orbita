@@ -12,6 +12,7 @@ pub mod health;
 pub mod i18n;
 pub mod jobs;
 pub mod mail;
+#[cfg(feature = "mongo")]
 pub mod mongo;
 pub mod observability;
 pub mod problem;

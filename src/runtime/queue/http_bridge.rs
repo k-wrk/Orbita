@@ -38,6 +38,7 @@ impl Bridge {
     }
 
     /// The runtime, for building clients that spawn their own tasks on it.
+    #[cfg(feature = "sqs")]
     pub fn handle(&self) -> tokio::runtime::Handle {
         self.rt().handle().clone()
     }

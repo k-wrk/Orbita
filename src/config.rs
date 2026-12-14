@@ -115,6 +115,16 @@ pub struct ServerConfig {
     pub host: String,
     #[serde(default = "default_port")]
     pub port: u16,
+    #[serde(default)]
+    pub tls_cert: String,
+    #[serde(default)]
+    pub tls_key: String,
+    #[serde(default)]
+    pub acme_domain: String,
+    #[serde(default)]
+    pub acme_email: String,
+    #[serde(default)]
+    pub acme_cache_dir: String,
 }
 
 impl Default for ServerConfig {
@@ -122,6 +132,11 @@ impl Default for ServerConfig {
         Self {
             host: default_host(),
             port: default_port(),
+            tls_cert: String::new(),
+            tls_key: String::new(),
+            acme_domain: String::new(),
+            acme_email: String::new(),
+            acme_cache_dir: String::new(),
         }
     }
 }

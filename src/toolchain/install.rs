@@ -16,12 +16,16 @@ pub const RELEASE_URL_ENV: &str = "ORBITA_RELEASE_URL";
 
 /// The archive of this platform in a release.
 pub fn asset_name() -> Result<&'static str> {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "musl"))]
+    return Ok("ob-linux-x64-musl.tar.gz");
+    #[allow(unreachable_code)]
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => Ok("ob-linux-x64.tar.gz"),
         ("linux", "aarch64") => Ok("ob-linux-arm64.tar.gz"),
         ("macos", "aarch64") => Ok("ob-macos-arm64.tar.gz"),
         ("macos", "x86_64") => Ok("ob-macos-x64.tar.gz"),
         ("windows", "x86_64") => Ok("ob-windows-x64.zip"),
+        ("windows", "aarch64") => Ok("ob-windows-arm64.zip"),
         (os, arch) => bail!("there is no Orbita release for {os}/{arch}"),
     }
 }

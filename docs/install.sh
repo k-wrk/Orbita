@@ -27,6 +27,11 @@ case "$ARCH" in
 esac
 
 ARCHIVE="ob-${OS_NAME}-${ARCH_NAME}.tar.gz"
+if [ "$OS_NAME" = "linux" ] && [ "$ARCH_NAME" = "x64" ]; then
+  if ldd --version 2>&1 | grep -qi musl; then
+    ARCHIVE="ob-linux-x64-musl.tar.gz"
+  fi
+fi
 VERSION="${ORBITA_VERSION:-latest}"
 
 if [ "$VERSION" = "latest" ]; then

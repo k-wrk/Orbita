@@ -13,16 +13,22 @@ mod check;
 mod database;
 mod driver;
 mod flow;
+#[cfg(any(feature = "sqs", feature = "rabbitmq"))]
 mod http_bridge;
 mod job;
 mod lua_driver;
 mod metrics;
+#[cfg(feature = "rabbitmq")]
 mod rabbitmq;
+#[cfg(feature = "redis")]
 mod redis_driver;
+#[cfg(feature = "redis")]
 mod redis_scripts;
+#[cfg(feature = "redis")]
 mod redis_store;
+#[cfg(feature = "sqs")]
 mod sqs;
-#[cfg(test)]
+#[cfg(all(test, feature = "sqs"))]
 mod sqs_mock;
 mod testing;
 pub mod worker;
@@ -79,6 +85,7 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
     let cfg = crate::config::AppConfig::load(&ctx.project_dir).queue;
     let driver: Arc<dyn Driver> = match cfg.driver.as_str() {
         "sync" => Arc::new(SyncDriver),
+        #[cfg(feature = "rabbitmq")]
         "rabbitmq" => {
             ctx.permissions
                 .check_net(&cfg.amqp_url)
@@ -92,6 +99,13 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
                 },
             )?)
         }
+        #[cfg(not(feature = "rabbitmq"))]
+        "rabbitmq" => {
+            return Err(rt_err(
+                "queue driver 'rabbitmq' requires the 'rabbitmq' feature (rebuild with --features rabbitmq)",
+            ));
+        }
+        #[cfg(feature = "sqs")]
         "sqs" => {
             let sqs_target = if cfg.sqs_endpoint.is_empty() {
                 let region = if cfg.sqs_region.is_empty() {
@@ -118,6 +132,13 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
                 },
             })?)
         }
+        #[cfg(not(feature = "sqs"))]
+        "sqs" => {
+            return Err(rt_err(
+                "queue driver 'sqs' requires the 'sqs' feature (rebuild with --features sqs)",
+            ));
+        }
+        #[cfg(feature = "redis")]
         "redis" => {
             let all = crate::config::AppConfig::load(&ctx.project_dir);
             let url = [
@@ -141,6 +162,12 @@ fn runtime(lua: &Lua, ctx: &RuntimeContext) -> LuaResult<Arc<QueueRuntime>> {
                 secs(&cfg.keep_done, 86_400),
                 secs(&cfg.keep_failed, 1_209_600),
             )?)
+        }
+        #[cfg(not(feature = "redis"))]
+        "redis" => {
+            return Err(rt_err(
+                "queue driver 'redis' requires the 'redis' feature (rebuild with --features redis)",
+            ));
         }
         "database" => {
             let access = if cfg.connection.is_empty() {
@@ -226,6 +253,7 @@ fn configured_store(
             let access = crate::runtime::db::default_access(lua, ctx)?;
             database::DatabaseDriver::open(access)?.store()
         }
+        #[cfg(feature = "redis")]
         "redis" => {
             let all = crate::config::AppConfig::load(&ctx.project_dir);
             let url = [
@@ -237,6 +265,12 @@ fn configured_store(
             .find(|u| !u.is_empty())
             .unwrap_or_default();
             Some(redis_store::RedisStore::open(url, &cfg.prefix)? as Arc<dyn driver::Store>)
+        }
+        #[cfg(not(feature = "redis"))]
+        "redis" => {
+            return Err(rt_err(
+                "[queue] store 'redis' requires the 'redis' feature (rebuild with --features redis)",
+            ));
         }
         other => {
             return Err(rt_err(format!(

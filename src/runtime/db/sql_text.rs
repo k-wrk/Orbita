@@ -5,10 +5,13 @@
 //! this module turns into the text a person would type (`2026-12-12 15:16:27`, `19.90`), and PostgreSQL
 //! accepts text for them on the way in (see [`TextParam`]).
 
+#[cfg(feature = "postgres")]
 use postgres::types::{FromSql, IsNull, ToSql, Type, to_sql_checked};
+#[cfg(feature = "postgres")]
 use std::error::Error;
 
 /// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm), and back.
+#[cfg(feature = "postgres")]
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);
@@ -43,13 +46,16 @@ pub(super) fn format_datetime(y: i64, m: u32, d: u32, h: u32, mi: u32, s: u32, u
 }
 
 /// 2000-01-01, the epoch of PostgreSQL's binary dates, is this many days after 1970-01-01.
+#[cfg(feature = "postgres")]
 const PG_EPOCH_DAYS: i64 = 10_957;
 
+#[cfg(feature = "postgres")]
 fn pg_date(days: i64) -> String {
     let (y, m, d) = civil_from_days(days + PG_EPOCH_DAYS);
     format_date(y, m, d)
 }
 
+#[cfg(feature = "postgres")]
 fn pg_timestamp(micros: i64) -> String {
     let days = micros.div_euclid(86_400_000_000);
     let rest = micros.rem_euclid(86_400_000_000);
@@ -66,6 +72,7 @@ fn pg_timestamp(micros: i64) -> String {
     )
 }
 
+#[cfg(feature = "postgres")]
 fn pg_time(micros: i64) -> String {
     let secs = micros / 1_000_000;
     format_time(
@@ -76,12 +83,14 @@ fn pg_time(micros: i64) -> String {
     )
 }
 
+#[cfg(feature = "postgres")]
 fn be_i16(b: &[u8], at: usize) -> Result<i16, Box<dyn Error + Sync + Send>> {
     b.get(at..at + 2)
         .map(|x| i16::from_be_bytes([x[0], x[1]]))
         .ok_or_else(|| "short numeric value".into())
 }
 
+#[cfg(feature = "postgres")]
 fn pg_numeric(b: &[u8]) -> Result<String, Box<dyn Error + Sync + Send>> {
     let ndigits_raw = be_i16(b, 0)?;
     if ndigits_raw < 0 {
@@ -143,8 +152,10 @@ fn pg_numeric(b: &[u8]) -> Result<String, Box<dyn Error + Sync + Send>> {
 }
 
 /// A PostgreSQL value of a type with no Lua counterpart, read as text.
+#[cfg(feature = "postgres")]
 pub(super) struct TextColumn(pub String);
 
+#[cfg(feature = "postgres")]
 impl TextColumn {
     pub(super) fn handles(ty: &Type) -> bool {
         matches!(
@@ -161,6 +172,7 @@ impl TextColumn {
     }
 }
 
+#[cfg(feature = "postgres")]
 impl<'a> FromSql<'a> for TextColumn {
     fn from_sql(ty: &Type, raw: &'a [u8]) -> Result<Self, Box<dyn Error + Sync + Send>> {
         let i64_at = |raw: &[u8]| -> Result<i64, Box<dyn Error + Sync + Send>> {
@@ -205,9 +217,11 @@ impl<'a> FromSql<'a> for TextColumn {
 /// A text value sent to a PostgreSQL parameter of any type. The text wire format lets the server
 /// parse `'2026-12-12'` as a `date`, `'19.90'` as a `numeric` and `'{"a":1}'` as `jsonb`, so one
 /// parameter type covers every column whose value is written the way people write it.
+#[cfg(feature = "postgres")]
 #[derive(Debug)]
 pub(super) struct TextParam(pub String);
 
+#[cfg(feature = "postgres")]
 impl ToSql for TextParam {
     fn to_sql(
         &self,
@@ -233,6 +247,7 @@ impl ToSql for TextParam {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "postgres")]
     #[test]
     fn dates_and_timestamps_match_what_the_server_prints() {
         // 2000-01-01 is day 0 of the PostgreSQL epoch; 2026-12-12 is 9842 days later.
@@ -246,6 +261,7 @@ mod tests {
         assert_eq!(pg_time(3_600_500_000), "01:00:00.5");
     }
 
+    #[cfg(feature = "postgres")]
     #[test]
     fn numeric_keeps_its_scale_and_sign() {
         // 19.90 = digits [19, 9000], weight 0, scale 2.
