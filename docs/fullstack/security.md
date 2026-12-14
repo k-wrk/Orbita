@@ -188,6 +188,26 @@ app:use(router.rate_limit({ max = 120, window = "1m", trust_proxy = true }))
 !!! warning "Reverse Proxy Client IPs"
     Without `trust_proxy = true`, every request behind a proxy appears to come from the proxy's address and shares one bucket. With it, make sure the proxy overwrites (not appends to) `X-Forwarded-For`; otherwise a client can forge its identity. Configure limits at the edge as well, for defense-in-depth.
 
+### Cluster-Wide Rate Limiting (Redis)
+
+The default store is in memory per instance. When running multiple `ob` instances or workers behind
+a load balancer, pass `store = "redis"` to share counters atomically across the cluster:
+
+```lua
+app:use(router.rate_limit({
+    max         = 120,
+    window      = "1m",
+    store       = "redis",
+    redis_url   = env.get("REDIS_URL"), -- optional: falls back to [cache].redis_url / REDIS_URL
+    prefix      = "rl:api:",            -- optional key prefix
+    on_error    = "allow",              -- "allow" (fail open) or "deny" (fail closed -> 503)
+    trust_proxy = true,
+}))
+```
+
+`on_error` controls what happens if Redis is unreachable: `"allow"` (default) lets requests through
+with a warning log, while `"deny"` fails closed with `503 Service Unavailable`.
+
 ---
 
 ## Password Hashing (Argon2id)

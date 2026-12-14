@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://k-wrk.github.io/Orbita/"><img src="https://img.shields.io/badge/docs-k--wrk.github.io%2FOrbita-1d4ed8?style=flat-square" alt="Documentation" /></a>
-    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.9"><img src="https://img.shields.io/badge/version-v0.9.9-f59e0b?style=flat-square" alt="Version v0.9.9" /></a>
+    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.16"><img src="https://img.shields.io/badge/version-v0.9.16-f59e0b?style=flat-square" alt="Version v0.9.16" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/ci.yml?label=ci&style=flat-square" alt="CI Workflow" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/docs.yml?label=docs&style=flat-square" alt="Docs Workflow" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache-2.0 License" /></a>
@@ -55,13 +55,15 @@ ob --version
 
 ### Windows
 
-In PowerShell: `irm https://k-wrk.github.io/Orbita/install.ps1 | iex`. Or download `ob-windows-x64.zip` from the [latest release](https://github.com/k-wrk/Orbita/releases/latest),
+In PowerShell: `irm https://k-wrk.github.io/Orbita/install.ps1 | iex`. Or download `ob-windows-x64.zip` or `ob-windows-arm64.zip` from the [latest release](https://github.com/k-wrk/Orbita/releases/latest),
 put `ob.exe` in a folder on your `PATH`, or use Cargo below, or WSL with the installer above. Details:
 [Installation](https://k-wrk.github.io/Orbita/getting-started/installation/).
 
 ### Via Cargo (macOS, Linux & Windows — Rust 1.94.1+)
 
 ```bash
+cargo binstall orbita-cli   # downloads the prebuilt release binary
+# or compile from source:
 cargo install --git https://github.com/k-wrk/Orbita.git
 ob --version
 ```
@@ -165,11 +167,11 @@ ob worker --queue default --concurrency 8   # retries, timeouts and graceful SIG
 | `ob g app\|route\|component\|migration\|model\|resource\|auth\|command` | Rails/Laravel-style code generators (`ob g model Post title:string` writes model, migration and test) |
 | `ob g resource`, `ob resource diff\|apply` | A resource file (`resources/post.toml`) becomes a model, CRUD routes, validation, a migration and a test; edit it and `diff`/`apply` keep the code in step |
 | `ob run [--watch] <file\|script>` | Run TypeLua/Lua with optional Live Reload |
-| `ob db migrate [--generate] \| rollback \| seed \| status \| prepare` | SQL migrations & seeds (SQLite, Postgres, MySQL); `--generate` writes a migration from your models |
+| `ob db migrate [--generate] \| rollback \| seed \| status \| prepare \| prune` | SQL migrations, seeds & expiry pruning (SQLite, Postgres, MySQL); `--generate` writes a migration from your models |
 | `ob docs ob:mongo` | MongoDB document store & ORM reference |
 | `ob cmd [name] [args...]` | Run custom project commands from `src/commands/` |
 | `ob console` (`ob tinker`) | Project-aware interactive REPL |
-| `ob test [path] [--database URL [--reset]]` | Run `*_test.tyl` / `*_test.lua` suites, optionally against a real PostgreSQL/MySQL with a clean schema per file |
+| `ob test [path] [--watch] [--coverage] [--database URL [--reset]]` | Run `*_test.tyl` / `*_test.lua` suites with auto-migrations, watch mode, line coverage, or against PostgreSQL/MySQL |
 | `ob build <entry> --compile [-o dist/app]` | Compile into a single standalone executable |
 | `ob docs [topic]` / `ob search <query>` | Built-in offline documentation reference |
 | `ob tailwind [args...]` | Zero-Node standalone Tailwind CSS v4 CLI |
@@ -179,6 +181,7 @@ ob worker --queue default --concurrency 8   # retries, timeouts and graceful SIG
 | `ob tasks [--json]` | Lists the `[scripts]` of `ob.toml`, the ones `ob run <name>` runs |
 | `ob doctor [--json] [--strict]` | Checks config, production secrets, database, migrations and lockfile drift |
 | `ob routes [file] [--json]` | Prints the routing table without serving |
+| `ob install [V]` / `ob upgrade` / `ob self list\|lock\|prune` | Manage pinned Orbita versions per project (`ob.toml` + `ob.lock`) |
 
 ---
 
@@ -202,6 +205,12 @@ Orbita is heading to **v1.0.0**. Every release is summarised in
 | **0.9.6** | Queues — `ob worker`, retries and backoff, unique jobs, chains, batches, middleware, schedules; database, Redis, SQS and RabbitMQ drivers, or your own in Lua |
 | **0.9.8** | One version per project — `[project] orbita` in `ob.toml`, `ob` hands the command to the installed version that satisfies it, `ob install` and `ob self list`; the fixes of the first real app built end to end (resources with relations, async middlewares, `[cache]` applied) |
 | **0.9.9** | Security & reliability hardening — Mongo `update_one`/`delete_one` and filter recursion, non-blocking broadcast WebSockets, HTTP/2 cookie preservation, `check_net` authority parsing & queue enforcement, Redis/MySQL TLS via `rustls`, resource/admin hardening, Tailwind & installer fixes |
+| **0.9.10** | Async & testing — async page routes/layouts, real streaming SSE (`ctx:sse`), `ob test` auto-migrations, `--watch`, `--coverage`/`--lcov`, and derived network permissions |
+| **0.9.11** | Resources & queries — `[membership]` per-parent roles, `expires_in` + `ob db prune`, `ob:db` `:where_in()`, and `src/app.tyl` web scaffold |
+| **0.9.12** | Admin UI graduated — store-agnostic `admin.sources` (SQL, Mongo, memory), resource auto-config, offline themes, FK dropdowns, and `/admin/queue` |
+| **0.9.13** | Toolchain & Windows — `install.ps1` PowerShell installer, `ob upgrade`, `ob self prune`, and `ob.lock` Orbita version locking |
+| **0.9.14** | Production operations — shared Redis rate limiting, native TLS + ACME HTTP-01, Windows ARM64 & Linux musl binaries, and optional Cargo features per backend |
+| **0.9.16** | Distribution — `orbita-cli` crates.io packaging, `cargo-binstall` musl/Win-ARM64 targets, and Homebrew/Scoop/Winget manifest generator |
 | **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |
 
 Until 1.0, a minor version may change public APIs; a patch release never does. Breaking
@@ -222,7 +231,7 @@ binary on every change:
 
 A `1.x.0` release may add to these. It never removes or changes the meaning of one: that needs
 `2.0.0`. A feature is deprecated for at least one minor release, with a warning, before it is
-removed. Modules marked **experimental** (today `ob:admin`) are outside the promise.
+removed. Modules explicitly marked **experimental** are outside the promise.
 
 ---
 

@@ -178,7 +178,7 @@ Items:primary_key()  -- "id"
 
 Each column has `name`, `type`, `primary_key`, `auto_increment`, `not_null`, `unique`, and, when
 set, `default` and `references` (`"table.column"`). The order is **primary key first, then
-alphabetical**: the schema is a Lua table, which keeps no declaration order. The experimental
+alphabetical**: the schema is a Lua table, which keeps no declaration order. The built-in
 [Admin UI](../guides/admin.md) is built on this.
 
 ## Fluent Query Builder

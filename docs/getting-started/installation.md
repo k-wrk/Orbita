@@ -33,11 +33,11 @@ installs `ob.exe` in `%USERPROFILE%\.orbita\bin` and adds that folder to your us
 irm https://k-wrk.github.io/Orbita/install.ps1 | iex
 ```
 
-Set `ORBITA_VERSION` (a tag such as `v0.9.9`) or `ORBITA_INSTALL_DIR` first to choose another version or
-folder. Open a new terminal afterwards. On Windows on ARM it installs the x64 build, which runs through
-emulation.
+Set `ORBITA_VERSION` (a tag such as `v0.9.16`) or `ORBITA_INSTALL_DIR` first to choose another version or
+folder. Open a new terminal afterwards. Native `ob-windows-arm64.zip` binaries are also published on
+each release for Windows on ARM.
 
-**Precompiled binary.** Download `ob-windows-x64.zip` from the
+**Precompiled binary.** Download `ob-windows-x64.zip` (or `ob-windows-arm64.zip`) from the
 [latest release](https://github.com/k-wrk/Orbita/releases/latest) and unzip it. Move `ob.exe` to a
 folder of your own, for example `%USERPROFILE%\.orbita\bin`, and add that folder to your `PATH`
 (Settings, System, About, Advanced system settings, Environment Variables). Open a new terminal and
@@ -61,12 +61,18 @@ Get-FileHash ob-windows-x64.zip -Algorithm SHA256
 
 ## Install via Cargo (Rust)
 
-If you have the Rust toolchain installed (`rustup`, **Rust 1.94.1 or newer**), you can install or update `ob` directly from Git:
+If you have the Rust toolchain installed (`rustup`, **Rust 1.94.1 or newer**), you can download the
+prebuilt release binary with `cargo-binstall` or compile from Git:
 
 ```bash
+cargo binstall orbita-cli
+# or build from source via Git:
 cargo install --git https://github.com/k-wrk/Orbita.git
 ob --version
 ```
+
+Static Linux musl binaries (`ob-linux-x64-musl.tar.gz`) are also published on every release for
+Alpine and distroless containers.
 
 ### Build from Source
 

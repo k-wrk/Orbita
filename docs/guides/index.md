@@ -20,7 +20,7 @@ Reference pages tell you what a function does. These tell you **what to do next*
 | Return consistent errors | [Error Responses](error-responses.md) |
 | Pin the Orbita version a project needs, and install it | [One Orbita version per project](versions.md) |
 | Handle a deprecation warning | [Deprecations](deprecations.md) |
-| Try a generated CRUD admin (experimental) | [Admin UI](admin.md) |
+| Mount a CRUD admin panel | [Admin UI](admin.md) |
 
 ## Going deeper
 

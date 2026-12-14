@@ -34,13 +34,75 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
-## Unreleased
+## 0.9.16
+
+### 🟢 Cargo package renamed to `orbita-cli`
+
+The crate name in `Cargo.toml` is now `orbita-cli` (the library crate remains `orbita` and the
+installed binary remains `ob`). Prebuilt binaries work with `cargo binstall orbita-cli`, and
+Homebrew/Scoop/Winget manifests are generated from release `SHA256SUMS`.
+
+---
+
+## 0.9.14
+
+### 🟢 Native TLS, Redis rate limiting, and optional Cargo features
+
+- `[server]` now accepts `tls_cert`, `tls_key`, `acme_domain`, `acme_email`, and `acme_cache_dir`,
+  and `http.serve` accepts `tls = { cert, key }`.
+- `router.rate_limit` accepts `store = "redis"`, `redis_url`, `prefix`, and `on_error = "allow" | "deny"`.
+- Source builds can omit unused drivers via `--no-default-features --features postgres,redis,...`
+  (default builds still include every backend).
+
+---
+
+## 0.9.13
+
+### 🟢 Project version lock and `ob upgrade`
+
+`ob sync` and `ob self lock` record `[orbita] version` in `ob.lock` when `[project] orbita` is set,
+`ob upgrade` lists breaking changes and moves the pin/lock, and `ob self prune` cleans unused
+installed versions. Windows users can install with `irm https://k-wrk.github.io/Orbita/install.ps1 | iex`.
+
+---
+
+## 0.9.12
+
+### 🟢 `ob:admin` graduated from experimental
+
+`ob:admin` now supports `admin.sources` (SQL, MongoDB, memory, custom wrappers), reads
+`resources/<name>.toml` automatically, serves offline themes (`silk`, `sunset`, `auto`) at
+`<base>/assets/admin.css`, renders FK `<select>` dropdowns, and exposes `/admin/queue`. Existing
+`admin.mount(app, { db = conn, models = { ... } })` calls keep working unchanged.
+
+---
+
+## 0.9.11
+
+### 🟢 Resource `[membership]`, `expires_in`, and `src/app.tyl`
+
+- Resources can declare `[membership]` for per-parent roles and `expires_in` on `datetime` fields
+  (pruned by `ob db prune`).
+- `ob:db` queries gain `:where_in(column, list)`.
+- New `ob init --web` scaffolds build the app in `src/app.tyl`; existing projects are untouched.
+
+---
+
+## 0.9.10
 
 ### 🟡 `ob test` applies `migrations/` automatically
 
 When `migrations/` contains `.sql` files, `ob test` now applies them once before the first test file.
 If your test files create the same tables manually with `CREATE TABLE` (without `IF NOT EXISTS`),
 pass `ob test --no-migrate` or let the migrations create the schema.
+
+### 🟢 Async pages, streaming SSE, and derived network permissions
+
+- File-based page routes (`load`, `action`, `_layout`, `_error`, `_404`) and `app:handle` now run
+  asynchronously.
+- `ctx:sse(fn, opts)` streams live Server-Sent Events with keep-alive and disconnect cancellation.
+- Omitting `[permissions].net` in `ob.toml` derives the minimal host allowlist from `config.toml`;
+  explicit `net = [...]` always takes precedence.
 
 ---
 

@@ -24,7 +24,7 @@
 - [Problem Types](https://k-wrk.github.io/Orbita/problems/)
 - [One Orbita version per project ([project] orbita, ob install, ob self list)](https://k-wrk.github.io/Orbita/guides/versions/)
 - [Deprecations](https://k-wrk.github.io/Orbita/guides/deprecations/)
-- [Admin UI (experimental ob:admin)](https://k-wrk.github.io/Orbita/guides/admin/)
+- [Admin UI (ob:admin)](https://k-wrk.github.io/Orbita/guides/admin/)
 
 ## TypeLua Language Guide
 - [Introduction](https://k-wrk.github.io/Orbita/typelua/)

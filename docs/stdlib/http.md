@@ -43,9 +43,40 @@ http.serve({
     max_body_size      = 10 * 1024 * 1024, -- 10 MiB
     compress           = true,
     compress_min_bytes = 1024,
+    -- tls = { cert = "certs/fullchain.pem", key = "certs/privkey.pem" },
     -- ws = function(socket, req) ... end, -- RFC 6455 WebSockets
 }, app:handler())
 ```
+
+### Native TLS & ACME HTTP-01
+
+Pass a PEM certificate chain and private key either in `http.serve` or in `config.toml` to serve
+HTTPS directly (with automatic HTTP/1.1 and HTTP/2 ALPN negotiation via `rustls`):
+
+```lua
+http.serve({
+    host = "0.0.0.0",
+    port = 443,
+    tls  = {
+        cert = "/etc/certs/fullchain.pem",
+        key  = "/etc/certs/privkey.pem",
+    },
+}, app:handler())
+```
+
+```toml
+# config.toml
+[server]
+host = "0.0.0.0"
+port = 443
+tls_cert = "/etc/certs/fullchain.pem"
+tls_key = "/etc/certs/privkey.pem"
+# Optional: serve /.well-known/acme-challenge/* from a directory
+acme_domain = "example.com"
+acme_cache_dir = "/var/lib/orbita/acme"
+```
+
+`ob doctor` validates the configured PEM certificate and key files before you deploy.
 
 ---
 
