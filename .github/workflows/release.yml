@@ -43,7 +43,10 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     steps:
+      # A manual run builds the tag it attaches to, not whatever main is.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Install Rust target
         uses: dtolnay/rust-toolchain@stable
