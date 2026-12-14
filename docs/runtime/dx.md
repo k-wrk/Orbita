@@ -85,16 +85,23 @@ admin@orbita.dev
 
 ## Code Generators (`ob g`)
 
-Scaffold consistent feature modules, routes, components, auth, migrations, and custom CLI commands in seconds:
+Scaffold consistent feature modules, routes, components, models, resources, auth, migrations,
+locales, and custom CLI commands in seconds:
 
 ```bash
-ob g app billing                  # creates src/apps/billing/{model,service,routes/}
-ob g route billing invoices       # creates paired invoices.tyl + invoices.html
-ob g component billing badge      # creates badge.{tyl,html,css}
-ob g auth                         # full session/JWT auth + login/register + policies
-ob g command sync_invoices        # creates src/commands/sync_invoices.tyl (`ob cmd sync_invoices`)
-ob g migration create_invoices     # creates migrations/NNN_create_invoices.sql (Up/Down)
+ob g app billing                        # creates src/apps/billing/{model,service,routes/}
+ob g route billing/invoices             # creates paired invoices.tyl + invoices.html
+ob g component billing/badge            # creates badge.{tyl,html,css}
+ob g model Invoice number:string:unique # creates model, SQL migration, and test
+ob g resource invoice total:integer     # creates resources/invoice.toml + CRUD + test
+ob g auth                               # full session/JWT auth + login/register + middleware
+ob g command sync_invoices              # creates src/commands/sync_invoices.tyl (`ob cmd sync_invoices`)
+ob g migration create_invoices          # creates migrations/NNN_create_invoices.sql (Up/Down)
+ob g locale pt-BR                       # publishes locales/pt-BR.toml for ob:i18n
 ```
+
+See the full **[Code Generators (`ob g`)](../tooling/generators.md)** reference for every subcommand,
+field modifier, and generated file layout.
 
 ---
 

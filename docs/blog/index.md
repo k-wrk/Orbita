@@ -6,8 +6,18 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
-- **[Orbita v0.9.10–0.9.16: Async pages, graduated Admin UI, native TLS, and distribution](v0.9.16.md)** *(2026-12-13)*
-  Async page routes, streaming SSE, `ob test --watch`/`--coverage`, resource `[membership]` and `expires_in`, graduated `ob:admin`, `install.ps1` + `ob upgrade` + `ob.lock`, Redis rate limiting, native TLS + ACME HTTP-01, Cargo backend features, and `orbita-cli` distribution.
+- **[Orbita v0.9.16: Distribution packaging and `orbita-cli`](v0.9.16.md)** *(2026-12-13)*
+  `orbita-cli` crates.io packaging, `cargo-binstall` overrides for Linux musl and Windows ARM64, and Homebrew/Scoop/Winget manifest generation.
+- **[Orbita v0.9.14: Production ops, native TLS, and Cargo backend features](v0.9.14.md)** *(2026-12-13)*
+  Shared Redis rate limiting, native HTTPS/TLS + ACME HTTP-01, Windows ARM64 & Linux musl binaries, and optional Cargo features per backend.
+- **[Orbita v0.9.13: Windows PowerShell installer and toolchain lifecycle](v0.9.13.md)** *(2026-12-13)*
+  `install.ps1` for Windows, `ob.lock` Orbita version locking, `ob upgrade`, and `ob self prune`.
+- **[Orbita v0.9.12: `ob:admin` graduated from experimental](v0.9.12.md)** *(2026-12-13)*
+  Store-agnostic `admin.sources`, automatic resource config, offline themes, FK dropdowns, and `/admin/queue`.
+- **[Orbita v0.9.11: Resource memberships, expiry pruning, and `src/app.tyl`](v0.9.11.md)** *(2026-12-13)*
+  Resource `[membership]` per-parent roles, `expires_in` + `ob db prune`, `:where_in` in `ob:db`, and `src/app.tyl` web scaffold.
+- **[Orbita v0.9.10: Async pages, streaming SSE, and testing ergonomics](v0.9.10.md)** *(2026-12-13)*
+  Async page routes and layouts, live streaming `ctx:sse`, `ob test` auto-migrations, `--watch`, `--coverage`/`--lcov`, and derived network permissions.
 - **[Orbita v0.9.9: Security & reliability hardening](v0.9.9.md)** *(2026-12-13)*
   Security and stability fixes across HTTP/2, WebSockets/broadcast, MongoDB, queues, resources, mail, permissions, TLS for Redis & MySQL, toolchain, and installers.
 - **[Orbita v0.9.8: One version per project](v0.9.8.md)** *(2026-12-13)*
