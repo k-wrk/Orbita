@@ -1,0 +1,121 @@
+/* Orbita Admin embedded stylesheet (offline, zero external requests) */
+:root,
+[data-theme="silk"] {
+  --orb-bg: #f8fafc;
+  --orb-surface: #ffffff;
+  --orb-border: #e2e8f0;
+  --orb-text: #0f172a;
+  --orb-muted: #64748b;
+  --orb-accent: #2563eb;
+  --orb-accent-fg: #ffffff;
+  --orb-danger: #dc2626;
+  --orb-ok: #16a34a;
+  --orb-warn: #d97706;
+  --orb-radius: 8px;
+}
+
+[data-theme="sunset"] {
+  --orb-bg: #13111c;
+  --orb-surface: #1e1b2e;
+  --orb-border: #312c47;
+  --orb-text: #f1f5f9;
+  --orb-muted: #94a3b8;
+  --orb-accent: #f97316;
+  --orb-accent-fg: #ffffff;
+  --orb-danger: #ef4444;
+  --orb-ok: #22c55e;
+  --orb-warn: #f59e0b;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="auto"] {
+    --orb-bg: #13111c;
+    --orb-surface: #1e1b2e;
+    --orb-border: #312c47;
+    --orb-text: #f1f5f9;
+    --orb-muted: #94a3b8;
+    --orb-accent: #f97316;
+    --orb-accent-fg: #ffffff;
+    --orb-danger: #ef4444;
+    --orb-ok: #22c55e;
+    --orb-warn: #f59e0b;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 15px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--orb-bg);
+  color: var(--orb-text);
+}
+.orb-shell { max-width: 72rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+.orb-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  padding-bottom: 1rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid var(--orb-border);
+}
+.orb-nav a { color: var(--orb-text); text-decoration: none; font-weight: 500; }
+.orb-nav a:hover { color: var(--orb-accent); }
+.orb-brand { font-weight: 700; color: var(--orb-accent) !important; margin-right: .5rem; }
+h1 { font-size: 1.5rem; margin: 0 0 1rem; }
+h2 { font-size: 1.15rem; margin: 1.5rem 0 .75rem; }
+.orb-card {
+  background: var(--orb-surface);
+  border: 1px solid var(--orb-border);
+  border-radius: var(--orb-radius);
+  padding: 1rem 1.25rem;
+  margin-bottom: 1rem;
+}
+.orb-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.orb-filters { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+table.orb-table { width: 100%; border-collapse: collapse; background: var(--orb-surface); border: 1px solid var(--orb-border); border-radius: var(--orb-radius); overflow: hidden; }
+.orb-table th, .orb-table td { border-bottom: 1px solid var(--orb-border); padding: .6rem .75rem; text-align: left; vertical-align: top; }
+.orb-table th { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--orb-muted); }
+.orb-table th a { color: inherit; text-decoration: none; }
+.orb-table tr:last-child td { border-bottom: 0; }
+.orb-form label { display: block; font-weight: 600; margin: .9rem 0 .25rem; font-size: .9rem; }
+.orb-form input, .orb-form textarea, .orb-form select,
+.orb-filters input, .orb-filters select {
+  padding: .45rem .6rem;
+  border: 1px solid var(--orb-border);
+  border-radius: 6px;
+  background: var(--orb-surface);
+  color: var(--orb-text);
+  font: inherit;
+}
+.orb-form input, .orb-form textarea, .orb-form select { width: 100%; }
+.orb-btn {
+  display: inline-block;
+  padding: .45rem .9rem;
+  border-radius: 6px;
+  border: 1px solid var(--orb-border);
+  background: var(--orb-surface);
+  color: var(--orb-text);
+  text-decoration: none;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 500;
+}
+.orb-btn-primary { background: var(--orb-accent); border-color: var(--orb-accent); color: var(--orb-accent-fg); }
+.orb-btn-danger { background: transparent; border-color: var(--orb-danger); color: var(--orb-danger); }
+.orb-actions { display: flex; gap: .5rem; align-items: center; margin-top: 1.25rem; }
+.orb-pager { display: flex; gap: .75rem; align-items: center; margin-top: 1rem; }
+.orb-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; margin-bottom: 1rem; }
+.orb-stat { background: var(--orb-surface); border: 1px solid var(--orb-border); border-radius: var(--orb-radius); padding: .8rem 1rem; }
+.orb-stat-label { font-size: .8rem; color: var(--orb-muted); text-transform: uppercase; }
+.orb-stat-val { font-size: 1.4rem; font-weight: 700; }
+.danger { color: var(--orb-danger); }
+.muted { color: var(--orb-muted); }
+.orb-readonly { padding: .45rem .6rem; border: 1px dashed var(--orb-border); border-radius: 6px; color: var(--orb-muted); }

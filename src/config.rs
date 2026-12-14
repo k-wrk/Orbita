@@ -24,6 +24,8 @@ pub struct AppConfig {
     pub storage: StorageConfig,
     #[serde(default)]
     pub log: LogConfig,
+    #[serde(default)]
+    pub admin: AdminConfig,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -201,6 +203,30 @@ fn default_mail_port() -> u16 {
 
 fn default_mail_from() -> String {
     "noreply@orbita.local".to_string()
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AdminConfig {
+    #[serde(default = "default_admin_theme")]
+    pub theme: String,
+    #[serde(default)]
+    pub accent: String,
+    #[serde(default)]
+    pub title: String,
+}
+
+impl Default for AdminConfig {
+    fn default() -> Self {
+        Self {
+            theme: default_admin_theme(),
+            accent: String::new(),
+            title: String::new(),
+        }
+    }
+}
+
+fn default_admin_theme() -> String {
+    "auto".to_string()
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

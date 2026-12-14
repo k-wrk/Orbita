@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > **From 1.0** — semantic versioning is guaranteed: `1.1.0` adds, `1.0.1` fixes,
 > `2.0.0` breaks.
 
+## [0.9.12] - 2026-12-13
+
+### Added
+
+- **`ob:admin` graduated from experimental.**
+  - Store-agnostic data-source interface (`admin.sources.from_sql`, `from_mongo`, `from_memory`, `wrap`) supporting `ob:db`, `ob:mongo`, and custom sources.
+  - Automatic per-model configuration from `resources/<name>.toml` (`list`, `search`, `filters`, `order`, `per_page`, `hidden`, `readonly`, `one_of`, `references`).
+  - Offline embedded stylesheet served at `<base>/assets/admin.css` with `Cache-Control` and `ETag`/`304 Not Modified`, zero inline `<style>`, and themes (`silk`, `sunset`, `auto`) plus `--orb-accent` via `[admin]` in `config.toml`.
+  - Foreign-key (`ref=`) `<select>` dropdowns and list labels when the referenced model is mounted.
+  - Built-in `/admin/queue` page (behind `guard` with CSRF) when `[queue]` is configured, supporting pause/resume/retry/discard.
+
 ## [0.9.11] - 2026-12-13
 
 ### Added

@@ -3,7 +3,16 @@
 
 [modules]
 ob:admin
+ob:admin._config function
+ob:admin._css function
+ob:admin._css_etag function
+ob:admin._resources function
 ob:admin.mount function
+ob:admin.sources table
+ob:admin.sources.from_memory function
+ob:admin.sources.from_mongo function
+ob:admin.sources.from_sql function
+ob:admin.sources.wrap function
 ob:auth
 ob:auth.authorize function
 ob:auth.can function
@@ -261,6 +270,9 @@ ctx:text
 ctx:validate
 
 [config]
+admin.accent
+admin.theme
+admin.title
 app.env
 app.locale
 app.secret
