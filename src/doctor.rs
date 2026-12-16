@@ -77,6 +77,7 @@ pub fn run_checks(project_dir: &Path) -> Vec<Check> {
     out.extend(check_tls(project_dir, &cfg));
     out.push(check_port(&cfg));
     out.extend(check_gitignore(project_dir));
+    out.extend(check_agent_ignore(project_dir));
     out
 }
 
@@ -744,6 +745,51 @@ fn check_gitignore(dir: &Path) -> Vec<Check> {
         vec![Check::warn(
             "secrets",
             format!("{} exist(s) but are not in .gitignore", leaks.join(", ")),
+        )]
+    }
+}
+
+/// A project that talks to agents (`AGENTS.md` or `.agents/`) and keeps a secret file should tell the
+/// agent to leave it alone: some ignore file must name it.
+fn check_agent_ignore(dir: &Path) -> Vec<Check> {
+    if !dir.join("AGENTS.md").is_file() && !dir.join(".agents").is_dir() {
+        return Vec::new();
+    }
+    let present: Vec<&str> = [".env", "config.local.toml"]
+        .into_iter()
+        .filter(|f| dir.join(f).exists())
+        .collect();
+    if present.is_empty() {
+        return Vec::new();
+    }
+    let covered = |file: &str| {
+        [
+            ".geminiignore",
+            ".aiderignore",
+            ".cursorignore",
+            ".codeiumignore",
+        ]
+        .iter()
+        .filter_map(|i| std::fs::read_to_string(dir.join(i)).ok())
+        .any(|t| {
+            t.lines()
+                .map(str::trim)
+                .any(|l| l == file || l == format!("{file}.*") || l == ".env.*")
+        })
+    };
+    let open: Vec<&str> = present.into_iter().filter(|f| !covered(f)).collect();
+    if open.is_empty() {
+        vec![Check::ok(
+            "agent ignore",
+            "secret files are named in an agent ignore file",
+        )]
+    } else {
+        vec![Check::warn(
+            "agent ignore",
+            format!(
+                "{} can be read by an agent: run `ob agent ignore`",
+                open.join(", ")
+            ),
         )]
     }
 }

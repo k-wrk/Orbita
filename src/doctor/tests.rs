@@ -197,3 +197,21 @@ fn the_report_is_the_same_text_with_colour_on_or_off() {
     }
     assert_eq!(stripped, plain);
 }
+
+#[test]
+fn a_secret_file_in_an_agent_project_needs_an_ignore_file() {
+    let d = std::env::temp_dir().join(format!("ob-agent-ignore-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    assert!(
+        check_agent_ignore(&d).is_empty(),
+        "no AGENTS.md: nothing to say"
+    );
+    std::fs::write(d.join("AGENTS.md"), "x").unwrap();
+    assert!(check_agent_ignore(&d).is_empty(), "no secret file");
+    std::fs::write(d.join(".env"), "A=1").unwrap();
+    assert_eq!(check_agent_ignore(&d)[0].status, Status::Warn);
+    std::fs::write(d.join(".geminiignore"), "storage/\n.env\n").unwrap();
+    assert_eq!(check_agent_ignore(&d)[0].status, Status::Ok);
+    let _ = std::fs::remove_dir_all(&d);
+}

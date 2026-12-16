@@ -42,6 +42,7 @@ This release also carries the work planned as 0.9.18 (validation, seeds, databas
 
 ### Added
 
+- **`ob doctor` warns** when a project with `AGENTS.md` or `.agents/` keeps `.env` or `config.local.toml` and no agent ignore file names it (`ob agent ignore` fixes it).
 - **`ob agent ignore`** writes `.geminiignore` and `.aiderignore` from one list (never over an existing file) and prints the
   Claude Code `permissions.deny` rules and the GitHub Copilot content-exclusion paths to paste.
 - **`ob agent skills [--update] [--yes]`** compares the project's agent skills with the ones this `ob` carries, shows the
