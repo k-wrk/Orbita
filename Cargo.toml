@@ -38,13 +38,14 @@ name = "ob"
 path = "src/main.rs"
 
 [features]
-default = ["postgres", "mysql", "mongo", "redis", "sqs", "rabbitmq"]
+default = ["postgres", "mysql", "mongo", "redis", "sqs", "rabbitmq", "tui"]
 postgres = ["dep:postgres"]
 mysql = ["dep:mysql"]
 mongo = ["dep:mongodb"]
 redis = ["dep:redis"]
 sqs = []
 rabbitmq = ["dep:lapin"]
+tui = ["dep:ratatui"]
 
 [dependencies]
 anyhow = "1"
@@ -90,6 +91,7 @@ socket2 = { version = "0.5", features = ["all"] }
 tar = "0.4"
 thiserror = "2"
 regex = "1"
+ratatui = { version = "0.29", default-features = false, features = ["crossterm"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "net", "io-util", "time", "sync", "signal"] }
 toml = "0.8"
 lapin = { version = "4", optional = true, default-features = false, features = ["tokio", "rustls", "rustls--ring", "rustls-native-certs"] }

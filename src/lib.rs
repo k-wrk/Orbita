@@ -20,6 +20,8 @@ pub mod config;
 pub mod config_check;
 pub mod config_profile;
 pub mod deprecation;
+#[cfg(feature = "tui")]
+pub mod dev_panel;
 pub mod doc_contract;
 pub mod docs_cli;
 pub mod doctor;

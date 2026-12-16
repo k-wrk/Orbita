@@ -12,6 +12,7 @@ pub async fn run_target(
     cwd: &Path,
     target: String,
     watch: bool,
+    no_tui: bool,
     perms: PermissionFlags,
     args: Vec<String>,
 ) -> Result<ExitCode> {
@@ -44,6 +45,21 @@ pub async fn run_target(
         }
     } else {
         let manifest = Manifest::load(cwd)?;
+        #[cfg(feature = "tui")]
+        if target == "dev"
+            && !no_tui
+            && manifest.scripts.contains_key("dev")
+            && crate::dev_panel::wanted()
+        {
+            let dir = cwd.to_path_buf();
+            let script = manifest.scripts["dev"].clone();
+            let code =
+                tokio::task::spawn_blocking(move || crate::dev_panel::run(&dir, &script, &args))
+                    .await??;
+            return Ok(ExitCode::from((code & 0xff) as u8));
+        }
+        #[cfg(not(feature = "tui"))]
+        let _ = no_tui;
         let code = runner::run_script(cwd, &manifest, &target, &args).await?;
         return Ok(ExitCode::from((code & 0xff) as u8));
     }

@@ -271,6 +271,10 @@ pub enum Commands {
         #[arg(long)]
         watch: bool,
 
+        /// For `ob run dev` on a terminal: print the output as it comes instead of opening the panel
+        #[arg(long = "no-tui")]
+        no_tui: bool,
+
         #[command(flatten)]
         perms: PermissionFlags,
 

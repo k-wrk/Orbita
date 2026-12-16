@@ -155,10 +155,11 @@ async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
         Commands::Run {
             target,
             watch,
+            no_tui,
             perms,
             args,
         } => {
-            return exec::run_target(&cwd, target, watch, perms, args).await;
+            return exec::run_target(&cwd, target, watch, no_tui, perms, args).await;
         }
         Commands::Config { command } => config::config(&cwd, command)?,
         Commands::Tasks { json } => tasks::tasks(&cwd, json)?,

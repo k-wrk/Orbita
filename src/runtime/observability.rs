@@ -255,7 +255,8 @@ pub fn access_log(
         access_line(
             cfg.json,
             &Style::stdout(),
-            std::io::IsTerminal::is_terminal(&std::io::stdout()),
+            std::io::IsTerminal::is_terminal(&std::io::stdout())
+                || std::env::var_os("ORBITA_LOG_SHORT_ID").is_some(),
             unix_ms(),
             method,
             &path,

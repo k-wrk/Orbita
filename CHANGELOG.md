@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A development panel for `ob run dev`** (a terminal UI, like `php artisan dev`): tabs for the server, the queue
+  worker (only with `[queue]`) and the file watch, scrollable history, and a clean terminal on exit. `--no-tui` (or
+  `ORBITA_NO_TUI=1`, or output that is not a terminal) keeps the plain output. It is the default Cargo feature `tui`
+  (`ratatui`); a build with `--no-default-features` has no panel.
 - **A fifth agent skill, `building-orbita-ui`**, and updated `writing-orbita-apps`, `writing-orbita-db` and
   `testing-orbita` (uploads, live blocks, assets, icons, realtime tests, the data-protection habits). The generated
   `AGENTS.md` gained working rules: generate before writing by hand, run `ob fmt && ob test && ob lint`, relay what was

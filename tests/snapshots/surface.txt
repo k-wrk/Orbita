@@ -477,6 +477,7 @@ ob run --allow-net
 ob run --allow-read
 ob run --allow-run
 ob run --allow-write
+ob run --no-tui
 ob run --watch
 ob search
 ob self

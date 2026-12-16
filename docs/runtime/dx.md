@@ -20,6 +20,26 @@ Whenever you save a `.tyl`, `.html`, `.css`, or `.luax` file:
 2. **Layer 1 `.html` template caches** are invalidated immediately.
 3. **The TypeLua server restarts cleanly** in milliseconds and notifies open browser tabs via `/__orbita/reload` to refresh automatically.
 
+### The development panel
+
+On a terminal, `ob run dev` opens a panel instead of scrolling the shell: a tab per process on the left (`server`,
+`worker` when the project has a `[queue]`, and `watch` for the file-watch lines), the output of the selected one on
+the right, and the keys at the bottom.
+
+| Key | Does |
+| :--- | :--- |
+| `←` `→`, `Tab`, `1`-`3` | Switch tab |
+| `↑` `↓`, `PgUp` `PgDn`, `Home` | Scroll the history (10,000 lines per tab) |
+| `End` | Follow new output again |
+| `q`, `Ctrl+C` | Quit: stops the processes, leaves the terminal clean (nothing is left in the scrollback) |
+
+A mark next to each tab shows its state: `●` running, `○` ended, `✗` failed, `■` stopped. If the `server` ends the
+others are stopped and marked `■`; the panel stays open so you can read why, until you quit. If the worker ends
+the server keeps running.
+
+`ob run dev --no-tui` prints the output as before (it is also what you get when the output is not a terminal, or with
+`ORBITA_NO_TUI=1`). The panel is a build feature, `tui`, on by default.
+
 ---
 
 ## Interactive Error Debugger & Rust-Style CLI Diagnostics
