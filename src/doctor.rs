@@ -70,6 +70,7 @@ pub fn run_checks(project_dir: &Path) -> Vec<Check> {
     check_services(project_dir, &cfg, &mut out);
     if db_reachable {
         out.extend(check_migrations(project_dir));
+        out.extend(check_seeds(project_dir));
     }
     out.extend(check_lockfile(project_dir));
     out.extend(check_permissions(project_dir));
@@ -631,6 +632,32 @@ fn check_migrations(dir: &Path) -> Vec<Check> {
             "migrations",
             format!("could not read migration status: {e}"),
         )],
+    }
+}
+
+/// A seed whose file changed after it ran is worth a line; nothing else about seeds is a problem.
+fn check_seeds(dir: &Path) -> Vec<Check> {
+    match crate::migrations::seed_status(dir) {
+        Ok(list) => {
+            let changed: Vec<&str> = list
+                .iter()
+                .filter(|s| s.state == crate::migrations::SeedState::Changed)
+                .map(|s| s.name.as_str())
+                .collect();
+            if changed.is_empty() {
+                Vec::new()
+            } else {
+                vec![Check::warn(
+                    "seeds",
+                    format!(
+                        "{} changed since they ran ({}); `ob db seed --only <name> --force` runs one again",
+                        changed.len(),
+                        changed.join(", ")
+                    ),
+                )]
+            }
+        }
+        Err(_) => Vec::new(),
     }
 }
 

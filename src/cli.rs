@@ -554,10 +554,18 @@ pub enum DbCommands {
         #[arg(long, default_value_t = 1)]
         steps: usize,
     },
-    /// Run a database seed script (default: seeds/seed.tyl or database/seed.tyl)
+    /// Run the pending seeds of seeds/*.tyl in name order and record them (a project with only
+    /// seeds/seed.tyl or database/seed.tyl has one seed, named `seed`)
     Seed {
-        /// Optional path to a custom seed script
+        /// Run this one script, without recording it
+        #[arg(conflicts_with_all = ["only", "force"])]
         path: Option<PathBuf>,
+        /// Run only the seed with this name (the file name without `.tyl`)
+        #[arg(long)]
+        only: Option<String>,
+        /// Run the selected seeds again even if they already ran or have changed
+        #[arg(long)]
+        force: bool,
     },
     /// Show applied and pending migrations
     Status,

@@ -16,12 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
+- **`ob db seed` no longer runs a seed that already ran.** The second `ob db seed` does nothing; `--force` runs it
+  again. A project that seeded before 0.9.18 has nothing recorded, so its first run after the upgrade seeds once more.
 - **`ctx:validate` returns typed values.** A field whose rules include `integer` or `number` comes back as a number,
   and one with `boolean` as a boolean; every other field stays text. A handler that compared a validated value with
   a string, or called `tonumber` on it, must change (see `UPGRADE.md`).
 
 ### Added
 
+- **Seed history.** `seeds/*.tyl` run in name order and each one is recorded in `_orbita_seeds` with the checksum of
+  its file. `ob db seed` skips a seed that already ran and reports one whose file changed; `--only <name>` selects
+  one seed and `--force` runs it again. `ob db status` lists the seeds beside the migrations and `ob doctor` warns
+  about a changed one. A project with only `seeds/seed.tyl` has one seed named `seed` and is unchanged;
+  `ob db seed <path>` runs one script and records nothing.
 - **More validation rules:** `min_value` and `max_value` (compare the number), `boolean`, `url`, `uuid`, `date`,
   `datetime`, `slug`, `phone`, `pattern` (the `regex` crate, no backtracking), `same:other`, `after:other` and
   `required_if:other,value`. Every rule has an English and a `pt-BR` message.

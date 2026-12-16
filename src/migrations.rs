@@ -106,6 +106,9 @@ pub fn generate_migration_with_sql(
     Ok(path)
 }
 
+mod seeds;
+pub use seeds::{SeedFile, SeedSession, SeedState, SeedStatus, seed_files, seed_status};
+
 enum MigrationDb {
     Sqlite(Connection),
     #[cfg(feature = "postgres")]

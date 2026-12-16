@@ -340,7 +340,7 @@ ob db status
 # Roll back the last migration (or --steps 3)
 ob db rollback --steps 1
 
-# Populate development data from db/seed.tyl
+# Run the seeds that have not run yet (seeds/*.tyl, in name order)
 ob db seed
 
 # Get a database ready in one command (see below)
@@ -372,9 +372,29 @@ ob db prepare --no-seed  # same, without seeding
 
 It opens the configured database (a SQLite file and its directory are created if missing;
 PostgreSQL and MySQL must already exist and be reachable), applies pending migrations, and runs
-`seeds/seed.tyl` (or `database/seed.tyl`) **only when this run initialised the database**, meaning no
+the seeds (see below) **only when this run initialised the database**, meaning no
 migration had been applied before. Running it again, or after adding a migration, never reseeds, so it
 is safe in a deploy script or a container entrypoint.
+
+### Seeds (`ob db seed`)
+
+Every file of `seeds/*.tyl` is a seed, run in name order (`01_users.tyl`, `02_demo.tyl`). Each seed that runs is
+recorded in the `_orbita_seeds` table with a checksum of its file, so:
+
+```bash
+ob db seed                          # runs the seeds that have not run; the others are skipped
+ob db seed --only 02_demo --force   # runs one again
+ob db seed seeds/extra.tyl          # runs this script once, records nothing
+ob db status                        # lists migrations, then seeds: applied, pending or changed
+```
+
+- A seed **edited after it ran** is shown as `changed` by `ob db seed`, `ob db status` and `ob doctor`. It is never
+  run again silently; `--force` runs it.
+- A project with only `seeds/seed.tyl` (or `database/seed.tyl`) has one seed, named `seed`, and works as before.
+  A project that seeded before 0.9.18 has nothing recorded, so its first `ob db seed` after the upgrade runs the
+  seed once more and records it; `ob db prepare` still never reseeds an existing database.
+- The migration lock guards seeds too: two instances never seed at the same time.
+- Write seeds so that running them again with `--force` is harmless (look a row up before you insert it).
 
 ### Schema-derived migrations (`ob db migrate --generate`)
 

@@ -63,6 +63,13 @@ if data.qty == 0 then ... end
 Generated resource routes keep working: boolean fields are now checked with the `boolean` rule, and the generated
 code accepts both a boolean and the old text.
 
+### 🟡 `ob db seed` runs each seed once
+
+`ob db seed` used to run the seed script every time. It now records each seed (`seeds/*.tyl`, in name order) and
+skips one that already ran: the second run prints "Nothing to seed". If you ran `ob db seed` repeatedly to reset
+development data, use `ob db seed --force`. A project that seeded before has nothing recorded, so the first
+`ob db seed` after the upgrade runs the seed once more (make it safe to repeat). `ob db prepare` is unchanged.
+
 ### 🟢 More rules, rule codes and per-field messages
 
 New rules: `min_value`, `max_value`, `boolean`, `url`, `uuid`, `date`, `datetime`, `slug`, `phone`, `pattern`, `same`,

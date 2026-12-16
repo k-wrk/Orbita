@@ -49,17 +49,7 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
                 }
             }
         }
-        DbCommands::Seed { path } => {
-            let seed_file = seed_path(cwd, path);
-            if !seed_file.is_file() {
-                anyhow::bail!(
-                    "seed script not found (expected '{}' or pass a path to `ob db seed <path>`)",
-                    seed_file.display()
-                );
-            }
-            run_seed(cwd, &seed_file).await?;
-            println!("Database seeded via {}", seed_file.display());
-        }
+        DbCommands::Seed { path, only, force } => seed(cwd, path, only, force).await?,
         DbCommands::Prepare { no_seed } => prepare(cwd, no_seed).await?,
         DbCommands::Prune { dry_run } => prune_expired(cwd, dry_run).await?,
         DbCommands::Status => {
@@ -75,6 +65,19 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
                         st.yellow("pending")
                     };
                     println!("  [{tag}] {}", m.name);
+                }
+            }
+            let seeds = blocking(|| migrations::seed_status(cwd))?;
+            if !seeds.is_empty() {
+                println!("Seeds:");
+                for s in seeds {
+                    let st = crate::style::Style::stdout();
+                    let tag = match s.state {
+                        migrations::SeedState::Applied => st.green("applied"),
+                        migrations::SeedState::Pending => st.yellow("pending"),
+                        migrations::SeedState::Changed => st.yellow("changed"),
+                    };
+                    println!("  [{tag}] {}", s.name);
                 }
             }
         }
@@ -205,6 +208,110 @@ fn seed_path(cwd: &Path, given: Option<std::path::PathBuf>) -> std::path::PathBu
     }
 }
 
+/// `ob db seed`: runs the seeds that have not run, in name order, and records each one with the
+/// checksum of its file. A seed whose file changed after it ran is reported and left alone;
+/// `--force` runs the selected seeds again. A path runs that one script and records nothing.
+async fn seed(
+    cwd: &Path,
+    path: Option<std::path::PathBuf>,
+    only: Option<String>,
+    force: bool,
+) -> Result<()> {
+    if path.is_some() {
+        let seed_file = seed_path(cwd, path);
+        if !seed_file.is_file() {
+            anyhow::bail!(
+                "seed script not found (expected '{}' or pass a path to `ob db seed <path>`)",
+                seed_file.display()
+            );
+        }
+        run_seed(cwd, &seed_file).await?;
+        println!("Database seeded via {}", seed_file.display());
+        return Ok(());
+    }
+    let files = migrations::seed_files(cwd)?;
+    if files.is_empty() {
+        anyhow::bail!(
+            "seed script not found (expected seeds/*.tyl, '{}' or pass a path to `ob db seed <path>`)",
+            cwd.join("database/seed.tyl").display()
+        );
+    }
+    if let Some(name) = &only
+        && !files.iter().any(|f| &f.name == name)
+    {
+        let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+        anyhow::bail!("no seed named '{name}' (seeds: {})", names.join(", "));
+    }
+    let ran = run_recorded(cwd, &files, only.as_deref(), force, true).await?;
+    match ran.as_slice() {
+        [] => println!("Nothing to seed."),
+        [one] => println!("Database seeded via {}", one.path.display()),
+        many => println!("Database seeded: {} seed(s).", many.len()),
+    }
+    Ok(())
+}
+
+/// Runs the seeds that are due (all, or `only`), recording each one. `verbose` prints a line per seed.
+macro_rules! say {
+    ($verbose:expr, $($arg:tt)*) => {
+        if $verbose {
+            println!($($arg)*);
+        }
+    };
+}
+
+async fn run_recorded<'a>(
+    cwd: &Path,
+    files: &'a [migrations::SeedFile],
+    only: Option<&str>,
+    force: bool,
+    verbose: bool,
+) -> Result<Vec<&'a migrations::SeedFile>> {
+    let st = crate::style::Style::stdout();
+    let mut session = blocking(|| migrations::SeedSession::open(cwd))?;
+    let mut ran: Vec<&migrations::SeedFile> = Vec::new();
+    let mut failure = None;
+    for f in files.iter().filter(|f| only.is_none_or(|o| f.name == o)) {
+        match (session.state(f), force) {
+            (migrations::SeedState::Applied, false) => {
+                say!(
+                    verbose,
+                    "  [{}] {} (already ran)",
+                    st.yellow("skip"),
+                    f.name
+                );
+                continue;
+            }
+            (migrations::SeedState::Changed, false) => {
+                say!(
+                    verbose,
+                    "  [{}] {} changed since it ran; `ob db seed --only {} --force` runs it again",
+                    st.yellow("changed"),
+                    f.name,
+                    f.name
+                );
+                continue;
+            }
+            _ => {}
+        }
+        if let Err(e) = run_seed(cwd, &f.path).await {
+            failure = Some(e.context(format!("seed '{}' failed", f.name)));
+            break;
+        }
+        if let Err(e) = blocking(|| session.record(f)) {
+            failure = Some(e);
+            break;
+        }
+        say!(verbose, "  [{}] {}", st.green("OK"), f.name);
+        ran.push(f);
+    }
+    blocking(|| drop(session));
+    match failure {
+        Some(e) => Err(e),
+        None => Ok(ran),
+    }
+}
+
 async fn run_seed(cwd: &Path, seed_file: &Path) -> Result<()> {
     let rt = OrbRuntime::new(
         cwd.to_path_buf(),
@@ -267,16 +374,19 @@ async fn prepare(cwd: &Path, no_seed: bool) -> Result<()> {
         }
     }
 
-    let seed_file = seed_path(cwd, None);
+    let files = migrations::seed_files(cwd)?;
     // Seed only a database this run just initialised; never reseed one that already has data.
     if was_fresh && !applied.is_empty() {
         if no_seed {
             println!("Seed: skipped (--no-seed).");
-        } else if seed_file.is_file() {
-            run_seed(cwd, &seed_file).await?;
-            println!("Seed: ran {}.", seed_file.display());
-        } else {
+        } else if files.is_empty() {
             println!("Seed: no seed script (seeds/seed.tyl or database/seed.tyl).");
+        } else {
+            let ran = run_recorded(cwd, &files, None, false, false).await?;
+            match ran.as_slice() {
+                [one] => println!("Seed: ran {}.", one.path.display()),
+                many => println!("Seed: ran {} seed(s).", many.len()),
+            }
         }
     } else {
         println!("Seed: skipped (database already initialised).");
