@@ -21,6 +21,7 @@
 - [Multi-Core Scaling & Performance Tuning](https://k-wrk.github.io/Orbita/guides/scaling-and-performance/)
 - [Modular Monolith & Layered Architecture](https://k-wrk.github.io/Orbita/guides/modular-architecture/)
 - [Validation: ctx:validate rules, codes, typed values and messages](https://k-wrk.github.io/Orbita/guides/validation/)
+- [Decisions: how Orbita treats AI agents (nine decisions and their status)](https://k-wrk.github.io/Orbita/guides/agent-decisions/)
 - [Pages that update: data-live blocks, ?partial=, ctx:render_partial and the live.js helper](https://k-wrk.github.io/Orbita/guides/live-blocks/)
 - [Error Responses: Problem Details (RFC 7807) and ctx:problem](https://k-wrk.github.io/Orbita/guides/error-responses/)
 - [Problem Types](https://k-wrk.github.io/Orbita/problems/)

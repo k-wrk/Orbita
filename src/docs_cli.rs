@@ -366,6 +366,14 @@ This project uses **Orbita (`ob`)** with **TypeLua (`.tyl`)** — modern Lua wit
 - **Browser Islands:** Place small interactive widgets in `src/**/islands/*.luax` using `reactive({...})` or `signal(...)` (avoid `useState`). They compile automatically to `public/islands/*.js` in `--watch` and `ob build --compile`.
 - **Database (`ob:db`):** Works identically on SQLite, PostgreSQL, and MySQL. Use `?` placeholders everywhere (automatically rewritten to `$1, $2` on Postgres).
 - **Security:** Always pass `ctx:validate(rules)` on input, keep `router.csrf()` enabled on HTML forms, use `ob:crypto` Argon2id for passwords, and `ob:auth` for HS256 JWT, signed cookies, and Policies/Gates.
+
+## Working Rules
+- **Generate before you write by hand:** use `ob g ...` and `ob resource apply` (it prints the migration it will write) instead of creating those files yourself.
+- **Check before a commit:** run `ob fmt && ob test && ob lint`. Use `--json` when you need to read the result (`ob test --json`, `ob lint --json`, `ob db status --json`).
+- **Say what was not checked.** `ob test` and `ob lint` end with a "Not verified" / "Not checked" line (and `summary.not_verified` in JSON). Pass it on to the user; do not describe a green run as more than it is. Look at a page in a browser before you say a page is done.
+- **Commit locally. Never push, publish, deploy or delete data unless the user asked for that exact action.**
+- **Databases:** `ob db migrate`, `rollback`, `seed` and `ob resource apply` show what will change and ask first. Without a terminal they need `--yes`: add it only when the user has told you to change that database. Never run them on a database you did not create. Take a backup with `ob db backup` before a change you cannot undo.
+- Do not copy names from this project into framework code or docs.
 "#;
     std::fs::write(&path, content)?;
     Ok(path)
@@ -422,6 +430,22 @@ mod tests {
                 .contains("No documentation matches")
         );
         assert!(search_text("  ").is_err());
+    }
+
+    #[test]
+    fn the_agent_guide_carries_the_working_rules() {
+        let dir = std::env::temp_dir().join(format!("ob-agents-md-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = std::fs::read_to_string(generate_agents_md(&dir).unwrap()).unwrap();
+        for needle in [
+            "ob fmt && ob test && ob lint",
+            "Never push, publish, deploy or delete data",
+            "Not verified",
+            "ob resource apply",
+        ] {
+            assert!(text.contains(needle), "AGENTS.md lacks {needle:?}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
