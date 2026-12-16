@@ -22,6 +22,27 @@ pub(super) fn shared_http_client() -> Result<&'static reqwest::Client, mlua::Err
         .map_err(|e| mlua::Error::RuntimeError(e.clone()))
 }
 
+/// The client for `http.fetch(url, { allow_private = true })`: no destination check and no redirects.
+pub(super) fn shared_private_http_client() -> Result<&'static reqwest::Client, mlua::Error> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    let res = CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(concat!("ob/", env!("CARGO_PKG_VERSION")))
+            .tcp_nodelay(true)
+            .pool_max_idle_per_host(64)
+            .pool_idle_timeout(Duration::from_secs(60))
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60))
+            // No redirects: the destination check is off for this client, so a redirect could
+            // carry the request somewhere the caller never opted into (the metadata service).
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| format!("http.fetch: {e}"))
+    });
+    res.as_ref()
+        .map_err(|e| mlua::Error::RuntimeError(e.clone()))
+}
+
 /// Hostnames that always point at the machine itself or at cloud metadata.
 pub(super) const SSRF_BLOCKED_HOSTS: &[&str] = &[
     "localhost",
@@ -207,13 +228,33 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     .check_net(&url)
                     .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
 
+                let allow_private = opts
+                    .as_ref()
+                    .and_then(|o| o.get::<bool>("allow_private").ok())
+                    .unwrap_or(false);
+
                 // The network permission is a host allowlist; it says nothing
                 // about *where* that host points. Resolve it and refuse the
                 // machine itself, the local network and the cloud metadata
-                // service.
-                check_fetch_destination(&url).await?;
-
-                let client = shared_http_client()?;
+                // service unless the caller explicitly opted into private
+                // network access (`allow_private = true`, e.g. local DB/sidecar).
+                let client = if allow_private {
+                    let parsed = reqwest::Url::parse(&url).map_err(|e| {
+                        mlua::Error::RuntimeError(format!("http.fetch: invalid URL '{url}': {e}"))
+                    })?;
+                    match parsed.scheme() {
+                        "http" | "https" => {}
+                        other => {
+                            return Err(mlua::Error::RuntimeError(format!(
+                                "http.fetch: the '{other}' scheme is not allowed"
+                            )));
+                        }
+                    }
+                    shared_private_http_client()?
+                } else {
+                    check_fetch_destination(&url).await?;
+                    shared_http_client()?
+                };
 
                 let method_str = opts
                     .as_ref()

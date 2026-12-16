@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`http.fetch(url, { allow_private = true })`** reaches a loopback or private-network service (a sidecar, a local
+  API) on purpose. The `--allow-net` host list still applies, only `http`/`https` are accepted, and redirects are
+  not followed for that call. The default is unchanged: such destinations are refused.
+
 ## [0.9.17] - 2026-12-16
 
 ### Changed (BREAKING)

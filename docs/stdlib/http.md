@@ -158,5 +158,8 @@ local created = http.fetch("https://api.example.com/v1/events", {
 `http.fetch` is hardened because the URL often comes from user input:
 
 - **SSRF guard** — the *resolved* destination is checked. Loopback, private (RFC 1918), link-local and cloud-metadata addresses (e.g. `169.254.169.254`) are refused, including after redirects.
+- **`allow_private = true`** — an explicit, per-call opt-out of the SSRF guard for a sidecar or a local service
+  (`http.fetch("http://127.0.0.1:8080/health", { allow_private = true })`). The `--allow-net` host list still applies,
+  only `http` and `https` are accepted, and redirects are **not followed** for such a call. Never set it from user input.
 - **Body cap** — responses larger than **10 MiB** raise an error (checked against `Content-Length` and while streaming).
 - **Timeouts** — 10 s to connect, 60 s in total.

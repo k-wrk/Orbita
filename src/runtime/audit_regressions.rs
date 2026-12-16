@@ -194,6 +194,59 @@ async fn m06_fetch_refuses_internal_destinations() {
     .unwrap();
 }
 
+/// `allow_private = true` reaches a loopback service on purpose, refuses other schemes and does not
+/// follow a redirect; without it the same URL is refused.
+#[tokio::test]
+async fn fetch_allow_private_reaches_loopback_and_never_follows_redirects() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 1024];
+                let n = sock.read(&mut buf).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let reply = if head.starts_with("GET /go ") {
+                    "HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                };
+                let _ = sock.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    let rt = OrbRuntime::new(
+        PathBuf::from("."),
+        crate::permissions::Permissions::allow_all(),
+        None,
+        Vec::new(),
+    )
+    .unwrap();
+    rt.eval_source(
+        &format!(
+            r#"
+        local http = require("ob:http")
+        local base = "http://127.0.0.1:{port}"
+        local refused = pcall(http.fetch, base .. "/")
+        assert(not refused, "loopback was reachable without allow_private")
+        local res = http.fetch(base .. "/", {{ allow_private = true }})
+        assert(res.status == 200 and res.body == "ok", tostring(res.status))
+        local moved = http.fetch(base .. "/go", {{ allow_private = true }})
+        assert(moved.status == 302, "a redirect was followed: " .. tostring(moved.status))
+        local bad = pcall(http.fetch, "ftp://127.0.0.1/", {{ allow_private = true }})
+        assert(not bad, "a non-http scheme was accepted")
+    "#
+        ),
+        "@allow_private",
+    )
+    .await
+    .unwrap();
+}
+
 fn prod_runtime(tag: &str) -> (OrbRuntime, PathBuf) {
     let d = std::env::temp_dir().join(format!("ob-prod-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
