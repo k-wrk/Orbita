@@ -165,3 +165,35 @@ fn report_lists_every_check_and_a_summary() {
     assert!(r.contains("[ok  ] a ") && r.contains("[FAIL] bb"));
     assert!(r.contains("2 check(s): 1 failed, 0 warning(s)."));
 }
+
+#[test]
+fn the_report_is_the_same_text_with_colour_on_or_off() {
+    use crate::style::Style;
+    let checks = [
+        Check::ok("a", "fine"),
+        Check::warn("bb", "careful"),
+        Check::fail("ccc", "broken"),
+    ];
+    let plain = format_report_with(&checks, &Style::plain());
+    assert_eq!(
+        plain,
+        "[ok  ] a    fine\n[warn] bb   careful\n[FAIL] ccc  broken\n\n3 check(s): 1 failed, 1 warning(s).\n"
+    );
+    let coloured = format_report_with(&checks, &Style::colored());
+    assert!(coloured.contains("\x1b[") && !plain.contains('\x1b'));
+    // Removing the escape codes gives exactly the plain report: colour never moves a column.
+    let mut stripped = String::new();
+    let mut chars = coloured.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            for n in chars.by_ref() {
+                if n == 'm' {
+                    break;
+                }
+            }
+        } else {
+            stripped.push(c);
+        }
+    }
+    assert_eq!(stripped, plain);
+}
