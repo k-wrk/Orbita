@@ -18,3 +18,4 @@ config.local.toml
 /ARCHITECTURE.md
 /benches/
 /editors/vscode-orbita/
+/SURFACE_AUDIT.md

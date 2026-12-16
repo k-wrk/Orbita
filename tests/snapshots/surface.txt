@@ -503,6 +503,7 @@ query:limit
 query:offset
 query:order_by
 query:where
+query:where_in
 query:where_like
 query:where_or_like
 update:exec

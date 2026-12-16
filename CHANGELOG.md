@@ -14,6 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The surface and `UPGRADE.md` change together.** `tests/upgrade_contract.rs` fails when
+  `tests/snapshots/surface.txt` changes and the checksum line in `UPGRADE.md` does not, and when a minor
+  version from 0.5 has no section. `UPGRADE.md` now has a 0.5.0 section.
+
+### Changed
+
+- `query:where_in` is listed in the frozen surface (it was missing from the hand-written `[userdata]` section).
+- Orbita is not published on crates.io: the `cargo-binstall` metadata was removed from `Cargo.toml` and the
+  README, the install page and `UPGRADE.md` recommend `cargo install --git`.
+- The compare links at the bottom of this file cover 0.9.8 to 0.9.16.
+
 ### Fixed
 
 - **Templates no longer glue valueless attributes together.** `<input required autofocus />` was sent to the
@@ -835,7 +848,15 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.7...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.16...HEAD
+[0.9.16]: https://github.com/k-wrk/Orbita/compare/v0.9.14...v0.9.16
+[0.9.14]: https://github.com/k-wrk/Orbita/compare/v0.9.13...v0.9.14
+[0.9.13]: https://github.com/k-wrk/Orbita/compare/v0.9.12...v0.9.13
+[0.9.12]: https://github.com/k-wrk/Orbita/compare/v0.9.11...v0.9.12
+[0.9.11]: https://github.com/k-wrk/Orbita/compare/v0.9.10...v0.9.11
+[0.9.10]: https://github.com/k-wrk/Orbita/compare/v0.9.9...v0.9.10
+[0.9.9]: https://github.com/k-wrk/Orbita/compare/v0.9.8...v0.9.9
+[0.9.8]: https://github.com/k-wrk/Orbita/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/k-wrk/Orbita/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/k-wrk/Orbita/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/k-wrk/Orbita/compare/v0.9.4...v0.9.5

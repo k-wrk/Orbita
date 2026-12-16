@@ -13,6 +13,12 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
+<!-- surface-hash: 79ff68476756f9ca -->
+
+> The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
+> fails when the surface changed and this line did not: change the line **after** writing the
+> `UPGRADE.md` section that describes the change (or after deciding it needs none).
+
 ## Upgrading
 
 ```bash
@@ -374,6 +380,15 @@ None. Everything below keeps working; nothing was removed.
   reachability, pending migrations and dependency drift. Exits non-zero when a check fails.
 - `ob routes [file] [--json]` — prints the routing table. It runs your entry point with
   `http.serve` disabled, so top-level code executes but nothing listens on a port.
+
+---
+
+## 0.5.0
+
+*This is the first version the guide covers: there is nothing earlier to upgrade from.* What 0.5.0
+introduced (the `ob:db`, `ob:cli`, `ob:cache`, `ob:auth`, workflow, queue, storage and mail modules,
+TOML profiles and `ob build --compile`) is listed in the [changelog](CHANGELOG.md). An application written
+before 0.5.0 should be treated as new: read the guides, not this page.
 
 ---
 

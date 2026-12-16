@@ -223,7 +223,7 @@ binary on every change:
 
 - the `ob:*` modules, their functions and the methods of their objects;
 - the fields of `ctx`;
-- the `config.toml` sections and keys that `ob config check` validates;
+- the `config.toml` sections and keys that `ob config show` and `ob doctor` validate;
 - the CLI commands and flags;
 - the shape of the `problem+json` error documents.
 
