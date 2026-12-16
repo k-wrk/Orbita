@@ -584,25 +584,9 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     .map(|a| a.to_string())
                     .unwrap_or_else(|_| bind_addr.clone());
                 let scheme = if tls_acceptor.is_some() { "https" } else { "http" };
-                if let Ok(wid) = std::env::var("ORBITA_WORKER_ID") {
-                    println!(
-                        "{}",
-                        crate::style::log_line(
-                            &crate::style::Style::stdout(),
-                            crate::style::Level::Info,
-                            format!("worker #{wid} listening on {scheme}://{local_addr}")
-                        )
-                    );
-                } else {
-                    println!(
-                        "{}",
-                        crate::style::log_line(
-                            &crate::style::Style::stdout(),
-                            crate::style::Level::Info,
-                            format!("server listening on {scheme}://{local_addr}")
-                        )
-                    );
-                }
+                let who = std::env::var("ORBITA_WORKER_ID")
+                    .map_or("server".to_string(), |w| format!("worker #{w}"));
+                crate::style::print_info(format!("{who} listening on {scheme}://{local_addr}"));
 
                 let graceful = GracefulShutdown::new();
                 let served = Arc::new(AtomicUsize::new(0));

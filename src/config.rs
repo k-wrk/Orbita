@@ -477,7 +477,7 @@ fn merge_toml_values(base: &mut toml::Value, overlay: toml::Value) {
     }
 }
 
-fn resolve_config_root(project_dir: &Path) -> PathBuf {
+pub(crate) fn resolve_config_root(project_dir: &Path) -> PathBuf {
     if project_dir.join("config.toml").is_file() || project_dir.join("config.local.toml").is_file()
     {
         return project_dir.to_path_buf();
@@ -498,7 +498,7 @@ fn read_toml_file(path: &Path) -> Option<toml::Value> {
     toml::from_str::<toml::Value>(&raw).ok()
 }
 
-fn profile_candidates(profile: &str) -> Vec<String> {
+pub(crate) fn profile_candidates(profile: &str) -> Vec<String> {
     let lower = profile.trim().to_ascii_lowercase();
     let mut out = Vec::new();
     if lower.is_empty() {
@@ -564,17 +564,6 @@ impl AppConfig {
         interpolate_toml_value(&mut merged, &dotenv);
 
         merged
-    }
-
-    /// The environment name in force and the `config.<profile>.toml` that supplies it, if one exists.
-    pub fn active_profile(project_dir: &Path) -> (String, Option<String>) {
-        let root = resolve_config_root(project_dir);
-        let env = Self::load(project_dir).app.env;
-        let file = profile_candidates(&env)
-            .into_iter()
-            .map(|c| format!("config.{c}.toml"))
-            .find(|f| root.join(f).is_file());
-        (env, file)
     }
 
     pub fn load(project_dir: &Path) -> Self {
