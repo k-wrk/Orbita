@@ -1,18 +1,18 @@
 use super::*;
 
-/// The data loader of a route table: the `load` export. The old name `loader` was removed in 0.9.17.
-pub(super) fn route_load_fn(tbl: &Table) -> LuaResult<Function> {
-    match tbl.get::<Function>("load") {
-        Ok(f) => Ok(f),
-        Err(e) => {
-            if tbl.get::<Function>("loader").is_ok() {
-                return Err(mlua::Error::RuntimeError(
-                    "a route file exports `loader`, which was removed in 0.9.17: rename it to `load`".into(),
-                ));
-            }
-            Err(e)
-        }
+/// The data loader of a route table: the `load` export, or `None` when the route has none.
+/// The old name `loader` was removed in 0.9.17: exporting it is an error, not a missing loader.
+pub(super) fn route_load_fn(tbl: &Table) -> LuaResult<Option<Function>> {
+    if let Ok(f) = tbl.get::<Function>("load") {
+        return Ok(Some(f));
     }
+    if tbl.get::<Function>("loader").is_ok() {
+        return Err(mlua::Error::RuntimeError(
+            "a route file exports `loader`, which was removed in 0.9.17: rename it to `load`"
+                .into(),
+        ));
+    }
+    Ok(None)
 }
 
 impl OrbRouter {
@@ -75,7 +75,7 @@ impl OrbRouter {
                             if is_special_response(&action_res) {
                                 return Ok(action_res);
                             }
-                            if let Ok(load_fn) = route_load_fn(&tbl) {
+                            if let Some(load_fn) = route_load_fn(&tbl)? {
                                 let lr = load_fn.call_async::<Value>(ctx_tbl.clone()).await?;
                                 if is_special_response(&lr) {
                                     return Ok(lr);
@@ -87,7 +87,7 @@ impl OrbRouter {
                             if let Value::Table(t) = action_res {
                                 merge_table(&data_tbl, &t)?;
                             }
-                        } else if let Ok(load_fn) = route_load_fn(&tbl) {
+                        } else if let Some(load_fn) = route_load_fn(&tbl)? {
                             let lr = load_fn.call_async::<Value>(ctx_tbl.clone()).await?;
                             if is_special_response(&lr) {
                                 return Ok(lr);
@@ -129,7 +129,7 @@ impl OrbRouter {
                         return Ok(action_res);
                     }
                     if let Ok(page_fn) = tbl.get::<Function>("page") {
-                        let loader_data = if let Ok(loader_fn) = route_load_fn(&tbl) {
+                        let loader_data = if let Some(loader_fn) = route_load_fn(&tbl)? {
                             loader_fn.call_async::<Value>(ctx_tbl.clone()).await?
                         } else {
                             Value::Nil
@@ -143,7 +143,7 @@ impl OrbRouter {
                         action_res
                     }
                 } else if (method == "GET" || method == "HEAD") && tbl.contains_key("page")? {
-                    let loader_data = if let Ok(loader_fn) = route_load_fn(&tbl) {
+                    let loader_data = if let Some(loader_fn) = route_load_fn(&tbl)? {
                         let lr = loader_fn.call_async::<Value>(ctx_tbl.clone()).await?;
                         if is_special_response(&lr) {
                             return Ok(lr);
@@ -241,7 +241,7 @@ impl OrbRouter {
                             if let Ok(comps) = tbl.get::<Table>("components") {
                                 merge_table(&data_tbl, &comps)?;
                             }
-                            if let Ok(load_fn) = route_load_fn(&tbl)
+                            if let Some(load_fn) = route_load_fn(&tbl)?
                                 && let Value::Table(t) =
                                     load_fn.call_async::<Value>(ctx_tbl.clone()).await?
                             {

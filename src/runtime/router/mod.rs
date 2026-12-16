@@ -47,6 +47,6 @@ pub(crate) use response::format_sse_item;
 
 /// `route_load_fn` for the regression tests outside this module.
 #[cfg(test)]
-pub(crate) fn route_load_fn_for_tests(tbl: &mlua::Table) -> mlua::Result<mlua::Function> {
+pub(crate) fn route_load_fn_for_tests(tbl: &mlua::Table) -> mlua::Result<Option<mlua::Function>> {
     render::route_load_fn(tbl)
 }

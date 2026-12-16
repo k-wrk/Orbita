@@ -1237,6 +1237,27 @@ fn deprecation_warnings_print_once_and_can_be_silenced() {
 }
 
 #[test]
+fn a_route_file_that_exports_the_removed_loader_fails_a_request_and_names_load() {
+    let p = Project::new("removed-loader");
+    p.ok(&["init", "--web"]);
+    let layout = "src/apps/home/routes/_layout.tyl";
+    let old = std::fs::read_to_string(p.dir.join(layout)).unwrap();
+    assert!(old.contains("load = function"), "{old}");
+    p.write(layout, &old.replace("load = function", "loader = function"));
+    let out = p.ob(&["test"]);
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!out.status.success(), "{text}");
+    assert!(
+        text.contains("loader") && text.contains("rename it to `load`"),
+        "{text}"
+    );
+}
+
+#[test]
 fn the_removed_rate_limit_window_secs_option_fails_and_names_window() {
     let p = Project::new("removed-ratelimit");
     p.write(

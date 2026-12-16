@@ -312,10 +312,10 @@ mod deprecation_regressions {
             .eval()
             .unwrap();
         let none: mlua::Table = lua.load("return { page = function() end }").eval().unwrap();
-        assert!(route_load_fn(&load).is_ok());
+        assert!(route_load_fn(&load).unwrap().is_some());
         let err = route_load_fn(&old).unwrap_err().to_string();
         assert!(err.contains("loader") && err.contains("`load`"), "{err}");
-        assert!(route_load_fn(&none).is_err());
+        assert!(route_load_fn(&none).unwrap().is_none());
     }
 }
 

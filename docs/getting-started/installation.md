@@ -61,12 +61,9 @@ Get-FileHash ob-windows-x64.zip -Algorithm SHA256
 
 ## Install via Cargo (Rust)
 
-If you have the Rust toolchain installed (`rustup`, **Rust 1.94.1 or newer**), you can download the
-prebuilt release binary with `cargo-binstall` or compile from Git:
+If you have the Rust toolchain installed (`rustup`, **Rust 1.94.1 or newer**), you can compile it from Git:
 
 ```bash
-cargo binstall orbita-cli
-# or build from source via Git:
 cargo install --git https://github.com/k-wrk/Orbita.git
 ob --version
 ```
