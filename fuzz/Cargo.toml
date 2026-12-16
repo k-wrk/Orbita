@@ -9,7 +9,8 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-orbita = { path = ".." }
+# The root package is `orbita-cli`; its library target is still named `orbita`.
+orbita = { package = "orbita-cli", path = ".." }
 
 [workspace]
 
