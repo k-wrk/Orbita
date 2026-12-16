@@ -121,6 +121,8 @@ pub struct TestOptions<'a> {
     pub filter: Option<&'a str>,
     pub coverage: bool,
     pub lcov: Option<&'a Path>,
+    /// Print one JSON document instead of the text report.
+    pub json: bool,
 }
 
 struct EphemeralTestDbGuard {
@@ -140,6 +142,41 @@ impl Drop for EphemeralTestDbGuard {
         shm.push("-shm");
         let _ = std::fs::remove_file(shm);
     }
+}
+
+/// The JSON document of `ob test --json`: the counts, one entry per test, and what a green run
+/// does not prove.
+fn test_report(
+    ok: bool,
+    passed: usize,
+    failed: usize,
+    tests: Vec<serde_json::Value>,
+    files: usize,
+    coverage: bool,
+    migrated_copy: bool,
+) -> serde_json::Value {
+    let mut not_verified = vec![
+        "behaviour in a browser: no test drove a page".to_string(),
+        "the production database: tests ran on the test database".to_string(),
+    ];
+    if !coverage {
+        not_verified.push("coverage was not measured (use --coverage)".to_string());
+    }
+    if !migrated_copy {
+        not_verified.push("migrations were not applied to a copy for each file".to_string());
+    }
+    serde_json::json!({
+        "ok": ok,
+        "passed": passed,
+        "failed": failed,
+        "skipped": 0,
+        "files": files,
+        "items": tests,
+        "summary": {
+            "verified": [format!("{} test(s) in {files} file(s) ran", passed + failed)],
+            "not_verified": not_verified,
+        },
+    })
 }
 
 /// One test file's own copy of the migrated database, so what one file creates or inserts never
@@ -194,13 +231,26 @@ pub async fn run_tests(
     mut permissions: Permissions,
     opts: TestOptions<'_>,
 ) -> Result<bool> {
+    let json = opts.json;
+    macro_rules! say {
+        ($($arg:tt)*) => {
+            if !json {
+                println!($($arg)*);
+            }
+        };
+    }
+    let mut json_tests: Vec<serde_json::Value> = Vec::new();
     let started = Instant::now();
     let files = discover_test_files(project_dir, target)?;
 
     if files.is_empty() {
-        println!(
-            "No test files found (looking for *_test.lua, *_test.tyl, *.test.lua, *.test.tyl)."
-        );
+        say!("No test files found (looking for *_test.lua, *_test.tyl, *.test.lua, *.test.tyl).");
+        if json {
+            println!(
+                "{}",
+                test_report(true, 0, 0, Vec::new(), 0, opts.coverage, false)
+            );
+        }
         return Ok(true);
     }
 
@@ -231,7 +281,7 @@ pub async fn run_tests(
         let applied =
             tokio::task::spawn_blocking(move || crate::migrations::run_migrations(&dir)).await??;
         if !applied.is_empty() {
-            println!("(migrated: applied {} migration(s))", applied.len());
+            say!("(migrated: applied {} migration(s))", applied.len());
         }
         guard
     } else {
@@ -259,7 +309,7 @@ pub async fn run_tests(
             // A blank line between files; the first one follows the blank line `ob` prints before
             // every command.
             let gap = if printed_a_file { "\n" } else { "" };
-            println!("{gap}{}", Style::stdout().cyan(rel.display()));
+            say!("{gap}{}", Style::stdout().cyan(rel.display()));
             printed_a_file = true;
         }
 
@@ -270,7 +320,7 @@ pub async fn run_tests(
             let (dropped, applied) =
                 tokio::task::spawn_blocking(move || crate::migrations::reset_database(&dir))
                     .await??;
-            println!("  (reset: dropped {dropped} table(s), applied {applied} migration(s))");
+            say!("  (reset: dropped {dropped} table(s), applied {applied} migration(s))");
         }
 
         // With a migrated test database, each file gets its own copy of it.
@@ -311,7 +361,7 @@ pub async fn run_tests(
         let len = results.raw_len();
         if filter.is_some() && len > 0 {
             let gap = if printed_a_file { "\n" } else { "" };
-            println!("{gap}{}", Style::stdout().cyan(rel.display()));
+            say!("{gap}{}", Style::stdout().cyan(rel.display()));
             printed_a_file = true;
         }
 
@@ -320,14 +370,20 @@ pub async fn run_tests(
             let entry: Table = results.raw_get(i)?;
             let name: String = entry.get("name")?;
             let ok: bool = entry.get("ok")?;
+            json_tests.push(serde_json::json!({
+                "file": rel.display().to_string(),
+                "name": name,
+                "status": if ok { "passed" } else { "failed" },
+                "message": if ok { String::new() } else { entry.get::<String>("error")? },
+            }));
             if ok {
                 total_passed += 1;
-                println!("  {} {name}", st.bold_green("[PASS]"));
+                say!("  {} {name}", st.bold_green("[PASS]"));
             } else {
                 total_failed += 1;
                 let err: String = entry.get("error")?;
-                println!("  {} {}", st.bold_red("[FAIL]"), st.bold(&name));
-                println!("         {}", st.red(&err));
+                say!("  {} {}", st.bold_red("[FAIL]"), st.bold(&name));
+                say!("         {}", st.red(&err));
             }
         }
     }
@@ -337,7 +393,7 @@ pub async fn run_tests(
         && total_passed + total_failed == 0
     {
         let gap = if printed_a_file { "\n" } else { "" };
-        println!("{gap}No test matches '{f}' (it is compared with test names and file paths).");
+        say!("{gap}No test matches '{f}' (it is compared with test names and file paths).");
     }
     let st = Style::stdout();
     let passed = st.green(format!("{total_passed} passed"));
@@ -346,22 +402,45 @@ pub async fn run_tests(
     } else {
         st.bold_red(format!("{total_failed} failed"))
     };
-    println!(
+    say!(
         "\n{} {passed}, {failed} {}",
         st.bold("Summary:"),
         st.dim(format!("({} file(s) in {elapsed}ms)", files.len()))
     );
 
+    // A filter that matches nothing is almost always a typo: do not let it pass a CI job.
+    let none_matched = filter.is_some() && total_passed + total_failed == 0;
+    if !json {
+        println!(
+            "{} {}",
+            st.bold("Not verified:"),
+            st.dim("behaviour in a browser, the production database, and coverage unless --coverage is given.")
+        );
+    }
+    if json {
+        println!(
+            "{}",
+            test_report(
+                total_failed == 0 && !none_matched,
+                total_passed,
+                total_failed,
+                json_tests,
+                files.len(),
+                opts.coverage,
+                base_db.is_some()
+            )
+        );
+        return Ok(total_failed == 0 && !none_matched);
+    }
+
     if opts.coverage {
         print_coverage_report(&coverage_map);
         if let Some(lcov_path) = opts.lcov {
             write_lcov(&coverage_map, lcov_path)?;
-            println!("Coverage report written to {}", lcov_path.display());
+            say!("Coverage report written to {}", lcov_path.display());
         }
     }
 
-    // A filter that matches nothing is almost always a typo: do not let it pass a CI job.
-    let none_matched = filter.is_some() && total_passed + total_failed == 0;
     Ok(total_failed == 0 && !none_matched)
 }
 

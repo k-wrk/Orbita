@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: 9dc0e82d952cf6cf -->
+<!-- surface-hash: 3be520ea362e697b -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -86,6 +86,15 @@ A new generator; nothing existing changes.
 
 `ob lint` reports `W005` to `W008` (see [Editor & quality](docs/tooling/editor-and-quality.md)). They are warnings:
 `ob lint` still exits 0 when it finds only warnings.
+
+### 🟡 Last line of `ob test` and `ob lint`
+
+The text output of `ob test` and `ob lint` gained a last line ("Not verified:" /
+"Not checked:"); a script that parses the last line of their output should read `--json` instead.
+
+### 🟢 `--json` on `ob test`, `ob lint`, `ob db status`
+
+See the [testing guide](docs/guides/testing.md).
 
 ---
 

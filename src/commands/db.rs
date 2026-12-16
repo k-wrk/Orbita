@@ -52,7 +52,44 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
         } => prepare(cwd, no_seed, dry_run, yes, no_backup).await?,
         DbCommands::Backup => backup(cwd)?,
         DbCommands::Prune { dry_run } => prune_expired(cwd, dry_run).await?,
-        DbCommands::Status => {
+        DbCommands::Status { json: true } => {
+            let list = blocking(|| migrations::migration_status(cwd))?;
+            let seeds = blocking(|| migrations::seed_status(cwd))?;
+            let mut items: Vec<serde_json::Value> = list
+                .iter()
+                .map(|m| {
+                    serde_json::json!({
+                        "name": m.name,
+                        "status": if m.applied { "applied" } else { "pending" },
+                        "message": "migration",
+                    })
+                })
+                .collect();
+            items.extend(seeds.iter().map(|s| {
+                serde_json::json!({
+                    "name": s.name,
+                    "status": match s.state {
+                        migrations::SeedState::Applied => "applied",
+                        migrations::SeedState::Pending => "pending",
+                        migrations::SeedState::Changed => "changed",
+                    },
+                    "message": "seed",
+                })
+            }));
+            let pending = items.iter().filter(|i| i["status"] != "applied").count();
+            println!(
+                "{}",
+                serde_json::json!({
+                    "ok": pending == 0,
+                    "items": items,
+                    "summary": {
+                        "verified": [format!("{} migration(s) and {} seed(s) compared with the database", list.len(), seeds.len())],
+                        "not_verified": ["the data in the tables; only the history tables were read"],
+                    },
+                })
+            );
+        }
+        DbCommands::Status { json: false } => {
             let list = blocking(|| migrations::migration_status(cwd))?;
             if list.is_empty() {
                 println!("No migrations found in migrations/.");

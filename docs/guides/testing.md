@@ -134,6 +134,15 @@ assert(items[1].event == "hello")
 Use channel names that are yours alone: the hub is shared by the whole process. Call `client:close()` at the end
 of a test that joins a presence channel.
 
+## 5c. Read the result in a program
+
+`ob test --json`, `ob lint --json` and `ob db status --json` print one JSON document and nothing else on stdout; the
+exit code is the same as in text mode. Lists share a shape, `{ ok, items: [{ name, status, message }] }`, and
+`ob test` adds `passed`, `failed` and `skipped` (always 0: there is no skip yet). Each ends with
+`summary: { verified, not_verified }`, in plain words, so a script or an agent can say what the run did **not** prove
+(for example "behaviour in a browser: no test drove a page"). The text output of `ob test` and `ob lint` ends with the
+same sentence.
+
 ## 6. Check the rest before you push
 
 ```bash

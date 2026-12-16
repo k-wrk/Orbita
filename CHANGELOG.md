@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`--json` on `ob test`, `ob lint` and `ob db status`**, with one document on stdout (`{ ok, items: [{ name,
+  status, message }] }`; `ob test` adds `passed`, `failed`, `skipped`) and an unchanged exit code. Every document
+  carries `summary.verified` and `summary.not_verified`, and the text output of `ob test` and `ob lint` ends with the
+  same "what was not checked" sentence.
 - **Lint rules for sharp edges**: `W005` (`Model:delete(...)` that removes nothing), `W006` (a template loop
   variable named like a global), `W007` (a table key written twice) and `W008` (`form.submit()`). Each is a warning;
   the web scaffold lints clean. `{{{ raw }}}` without the `ob:trusted-html` marker was already `W001`.

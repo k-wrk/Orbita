@@ -582,33 +582,87 @@ pub fn lint_source(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
     diags
 }
 
-pub fn run_lint(paths: &[PathBuf]) -> Result<()> {
+pub fn run_lint(paths: &[PathBuf], json: bool) -> Result<()> {
     let files = collect_targets(paths, true)?;
     if files.is_empty() {
-        println!("No files found to lint.");
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({ "ok": true, "items": [], "files": 0 })
+            );
+        } else {
+            println!("No files found to lint.");
+        }
         return Ok(());
     }
 
     let mut errors = 0usize;
     let mut warnings = 0usize;
+    let mut items = Vec::new();
+    let (mut sources, mut templates) = (0usize, 0usize);
 
     for file in &files {
         let raw = std::fs::read_to_string(file)
             .with_context(|| format!("failed to read '{}'", file.display()))?;
         let fname = file.display().to_string();
+        if fname.ends_with(".html") {
+            templates += 1;
+        } else {
+            sources += 1;
+        }
         for d in lint_source(&fname, &raw) {
             if d.severity == "error" {
                 errors += 1;
             } else {
                 warnings += 1;
             }
-            eprintln!(
-                "{}:{}: [{}] {}: {}",
-                d.file, d.line, d.severity, d.code, d.message
-            );
+            if json {
+                items.push(serde_json::json!({
+                    "name": format!("{}:{} {}", d.file, d.line, d.code),
+                    "status": if d.severity == "error" { "error" } else { "warning" },
+                    "message": d.message,
+                }));
+            } else {
+                eprintln!(
+                    "{}:{}: [{}] {}: {}",
+                    d.file, d.line, d.severity, d.code, d.message
+                );
+            }
         }
     }
 
+    // What the run covered and what it cannot see, so a reader (or an agent) does not take a clean
+    // lint for more than it is.
+    let mut not_verified =
+        vec!["types and runtime behaviour: lint reads the text only".to_string()];
+    if templates == 0 {
+        not_verified.push("no templates (.html) were linted".to_string());
+    }
+    if sources == 0 {
+        not_verified.push("no source files (.tyl, .lua, .luax) were linted".to_string());
+    }
+    let verified = format!(
+        "{} file(s): {sources} source, {templates} template",
+        files.len()
+    );
+
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "ok": errors == 0,
+                "errors": errors,
+                "warnings": warnings,
+                "files": files.len(),
+                "items": items,
+                "summary": { "verified": [verified], "not_verified": not_verified },
+            })
+        );
+        if errors > 0 {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if errors > 0 {
         bail!(
             "lint failed: {errors} error(s), {warnings} warning(s) across {} file(s)",
@@ -618,6 +672,10 @@ pub fn run_lint(paths: &[PathBuf]) -> Result<()> {
     println!(
         "Lint passed: 0 errors, {warnings} warning(s) across {} file(s).",
         files.len()
+    );
+    println!(
+        "Checked: {verified}. Not checked: {}.",
+        not_verified.join("; ")
     );
     Ok(())
 }

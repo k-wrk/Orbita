@@ -405,6 +405,7 @@ ob db seed --force
 ob db seed --only
 ob db seed --yes
 ob db status
+ob db status --json
 ob docs
 ob doctor
 ob doctor --json
@@ -439,6 +440,7 @@ ob init --web
 ob install
 ob install --yes
 ob lint
+ob lint --json
 ob lsp
 ob queue
 ob queue --allow-all
@@ -497,6 +499,7 @@ ob test --allow-write
 ob test --coverage
 ob test --database
 ob test --filter
+ob test --json
 ob test --lcov
 ob test --no-migrate
 ob test --reset

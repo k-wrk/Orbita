@@ -316,6 +316,10 @@ pub enum Commands {
         #[arg(long, value_name = "FILE")]
         lcov: Option<PathBuf>,
 
+        /// Machine-readable JSON output: `{ ok, passed, failed, skipped, tests: [...] }`
+        #[arg(long, conflicts_with = "watch")]
+        json: bool,
+
         #[command(flatten)]
         perms: PermissionFlags,
     },
@@ -420,6 +424,10 @@ pub enum Commands {
     Lint {
         /// Files or directories to lint (defaults to current directory)
         paths: Vec<PathBuf>,
+
+        /// Machine-readable JSON output: `{ ok, items: [{ name, status, message }], ... }`
+        #[arg(long)]
+        json: bool,
     },
 
     /// Start the Orbita Language Server (LSP over stdio for VS Code / Zed / Neovim)
@@ -600,7 +608,11 @@ pub enum DbCommands {
         yes: bool,
     },
     /// Show applied and pending migrations
-    Status,
+    Status {
+        /// Machine-readable JSON output: `{ ok, items: [{ name, status, message }] }`
+        #[arg(long)]
+        json: bool,
+    },
     /// Delete the expired rows of every resource that has an `expires_in` field
     Prune {
         /// Only count the expired rows

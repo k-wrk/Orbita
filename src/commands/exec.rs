@@ -59,6 +59,7 @@ pub struct TestCommand {
     pub watch: bool,
     pub coverage: bool,
     pub lcov: Option<PathBuf>,
+    pub json: bool,
     pub perms: PermissionFlags,
 }
 
@@ -84,10 +85,12 @@ pub async fn test(cwd: &Path, cmd: TestCommand) -> Result<ExitCode> {
             crate::test_isolation::check_reset_target(url)?;
         }
         crate::config::set_database_override(Some(url.clone()));
-        println!(
-            "Using database: {}",
-            crate::config::redact_database_url(url)
-        );
+        if !cmd.json {
+            println!(
+                "Using database: {}",
+                crate::config::redact_database_url(url)
+            );
+        }
     }
     let permissions = cmd.perms.resolve_with_manifest(cwd);
     let opts = test_runner::TestOptions {
@@ -96,6 +99,7 @@ pub async fn test(cwd: &Path, cmd: TestCommand) -> Result<ExitCode> {
         filter: cmd.filter.as_deref().filter(|f| !f.trim().is_empty()),
         coverage: cmd.coverage || cmd.lcov.is_some(),
         lcov: cmd.lcov.as_deref(),
+        json: cmd.json,
     };
     if cmd.watch {
         test_runner::watch_tests(cwd, cmd.path.as_deref(), permissions, opts).await?;

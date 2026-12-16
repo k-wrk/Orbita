@@ -200,6 +200,7 @@ async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
             watch,
             coverage,
             lcov,
+            json,
             perms,
         } => {
             return exec::test(
@@ -213,6 +214,7 @@ async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
                     watch,
                     coverage,
                     lcov,
+                    json,
                     perms,
                 },
             )
@@ -244,7 +246,7 @@ async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
             CacheCommands::Clean { dry_run } => cache::cmd_cache_clean(dry_run)?,
         },
         Commands::Fmt { check, paths } => fmt_lint::run_fmt(&paths, check)?,
-        Commands::Lint { paths } => fmt_lint::run_lint(&paths)?,
+        Commands::Lint { paths, json } => fmt_lint::run_lint(&paths, json)?,
         Commands::Lsp => lsp::run_lsp_stdio()?,
         Commands::Docs { topic } => docs_cli::print_docs(topic.as_deref())?,
         Commands::Search { query } => docs_cli::search_docs(&query)?,
