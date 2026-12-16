@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Testing realtime.** `broadcast.connect(request?)` is a test client for WebSocket delivery (`subscribe` through
+  the real authorizers, `wait`, `received`, `close`) and `broadcast.collect_sse(response, opts)` reads a streaming
+  SSE route without a network. `ob test` gives each test file its own copy of the migrated database, so two files
+  can create the same table. See the testing guide.
 - **`ob:time`**: `format`, `relative`, `parse` and `now` for the UTC text a database returns, with month and day
   names and the "5 min ago" words from the `[time]` table of the locale catalogue (English built in, `pt-BR`
   provided), and a time zone as a fixed offset (`-03:00`). The time-zone database was measured at +1.2 MB on the

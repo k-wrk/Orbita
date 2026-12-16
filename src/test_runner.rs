@@ -125,11 +125,13 @@ pub struct TestOptions<'a> {
 
 struct EphemeralTestDbGuard {
     path: PathBuf,
+    /// The database to point back at when this one goes away (`None`: no override at all).
+    restore: Option<String>,
 }
 
 impl Drop for EphemeralTestDbGuard {
     fn drop(&mut self) {
-        crate::config::set_database_override(None);
+        crate::config::set_database_override(self.restore.take());
         let _ = std::fs::remove_file(&self.path);
         let mut wal = self.path.as_os_str().to_os_string();
         wal.push("-wal");
@@ -138,6 +140,21 @@ impl Drop for EphemeralTestDbGuard {
         shm.push("-shm");
         let _ = std::fs::remove_file(shm);
     }
+}
+
+/// One test file's own copy of the migrated database, so what one file creates or inserts never
+/// shows in another. Deleted with the guard.
+fn copy_database_for_file(base: &Path, index: usize) -> Result<EphemeralTestDbGuard> {
+    let mut name = base.as_os_str().to_os_string();
+    name.push(format!("-file{index}"));
+    let dest = PathBuf::from(name);
+    let _ = std::fs::remove_file(&dest);
+    let conn = rusqlite::Connection::open(base)?;
+    conn.execute("VACUUM INTO ?1", [dest.to_string_lossy().as_ref()])?;
+    Ok(EphemeralTestDbGuard {
+        path: dest,
+        restore: Some(base.to_string_lossy().to_string()),
+    })
 }
 
 fn has_sql_migrations(project_dir: &Path) -> bool {
@@ -203,7 +220,10 @@ pub async fn run_tests(
                 std::env::temp_dir().join(format!("orbita-test-{}-{nanos}.db", std::process::id()));
             crate::config::set_database_override(Some(tmp.to_string_lossy().to_string()));
             allow_temp_db_path(&mut permissions, &tmp);
-            Some(EphemeralTestDbGuard { path: tmp })
+            Some(EphemeralTestDbGuard {
+                path: tmp,
+                restore: None,
+            })
         } else {
             None
         };
@@ -227,7 +247,8 @@ pub async fn run_tests(
     let mut coverage_map: BTreeMap<String, BTreeMap<usize, u64>> = BTreeMap::new();
 
     let mut printed_a_file = false;
-    for file in &files {
+    let base_db = _ephemeral_db_guard.as_ref().map(|g| g.path.clone());
+    for (file_index, file) in files.iter().enumerate() {
         let rel = file.strip_prefix(project_dir).unwrap_or(file);
         let file_matches = filter.is_some_and(|f| {
             rel.to_string_lossy()
@@ -252,9 +273,20 @@ pub async fn run_tests(
             println!("  (reset: dropped {dropped} table(s), applied {applied} migration(s))");
         }
 
+        // With a migrated test database, each file gets its own copy of it.
+        let mut file_permissions = permissions.clone();
+        let _file_db = match &base_db {
+            Some(base) if !reset => {
+                let copy = copy_database_for_file(base, file_index)?;
+                crate::config::set_database_override(Some(copy.path.to_string_lossy().to_string()));
+                allow_temp_db_path(&mut file_permissions, &copy.path);
+                Some(copy)
+            }
+            _ => None,
+        };
         let rt = OrbRuntime::new(
             project_dir.to_path_buf(),
-            permissions.clone(),
+            file_permissions,
             None,
             Vec::new(),
         )?;

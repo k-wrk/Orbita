@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: ef239b4dab60e8f2 -->
+<!-- surface-hash: 1cb88a7a4c74a0f8 -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -67,6 +67,16 @@ working, but that value is the client's claim: switch to `ctx:upload` for anythi
 
 A new module. `locales/<locale>.toml` files may gain a `[time]` table (see `templates/locales/en.toml`); without
 it English names are used. Nothing existing changes.
+
+### 🟡 `ob test`: one database per test file
+
+With migrations and a `:memory:` test database, every test file used to share one temporary database, so a row
+inserted by one file was visible to the next. Each file now starts from a fresh copy of the migrated schema. A test
+that relied on rows left by an earlier file must create them itself.
+
+### 🟢 Testing realtime
+
+`broadcast.connect` and `broadcast.collect_sse` are new. See the [testing guide](docs/guides/testing.md).
 
 ---
 

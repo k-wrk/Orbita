@@ -45,6 +45,10 @@ Every test file then starts from an empty SQLite database. Put it in `[scripts]`
 test = "ORBITA_DB=:memory: ob test"
 ```
 
+Each test file also gets **its own copy** of the migrated database, so two files can create the same table or insert
+the same row without meeting. A file that needs rows (a seed) creates them itself; nothing carries over from another
+file. (Tests inside one file share that file's database.)
+
 ## 3. Test a JSON request
 
 ```lua
@@ -91,6 +95,44 @@ ob test --database postgres://user:pass@127.0.0.1:5432/app_test --reset
 `--reset` drops every table and re-applies the migrations before each test file, so suites never see
 each other's rows. It needs `--database`, refuses to run in production, and only accepts a database
 whose name contains `test` (`app_test`, `suite_test.db`). Credentials are never printed.
+
+## 5b. Test realtime delivery
+
+`broadcast.connect(request?)` stands in for a browser's WebSocket: it subscribes through the same authorizers a real
+socket meets, so you can publish once and assert what each user received.
+
+```lua
+local broadcast = require("ob:broadcast")
+
+test("both people in the room see the message", function()
+    local ana = broadcast.connect({ user = { id = 1 } })
+    local bia = broadcast.connect({ user = { id = 2 } })
+    ana:subscribe("room.7")
+    bia:subscribe("room.7")
+
+    broadcast.to("room.7", "message", { text = "hello" })
+
+    assert(ana:wait(1) and bia:wait(1))            -- wait(count, timeout_ms = 1000)
+    assert(bia:received("room.7")[1].data.text == "hello")
+end)
+
+test("a private channel refuses the wrong user", function()
+    local bia = broadcast.connect({ user = { id = 2 } })
+    local ok, why = bia:subscribe("private:orders.1")   -- false, "unauthorized"
+    assert(ok == false)
+end)
+```
+
+For a server-sent-events route that streams (`ctx:sse(function(emit) ... end)`), read it without a network:
+
+```lua
+local resp = app:handle({ method = "GET", path = "/stream", query = {} })
+local items = broadcast.collect_sse(resp, { max = 3, timeout_ms = 500 })
+assert(items[1].event == "hello")
+```
+
+Use channel names that are yours alone: the hub is shared by the whole process. Call `client:close()` at the end
+of a test that joins a presence channel.
 
 ## 6. Check the rest before you push
 

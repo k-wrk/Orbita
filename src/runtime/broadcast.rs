@@ -13,7 +13,7 @@ struct BroadcastRecord {
     data: serde_json::Value,
 }
 
-struct BroadcastHub {
+pub(crate) struct BroadcastHub {
     channels: RwLock<HashMap<String, broadcast::Sender<String>>>,
     presence: RwLock<HashMap<String, HashMap<String, serde_json::Value>>>,
 }
@@ -47,11 +47,11 @@ impl BroadcastHub {
         tx.send(envelope).unwrap_or(0)
     }
 
-    fn subscribe(&self, channel: &str) -> broadcast::Receiver<String> {
+    pub(crate) fn subscribe(&self, channel: &str) -> broadcast::Receiver<String> {
         self.sender_for(channel).subscribe()
     }
 
-    fn join_presence(&self, channel: &str, member_id: String, info: serde_json::Value) {
+    pub(crate) fn join_presence(&self, channel: &str, member_id: String, info: serde_json::Value) {
         {
             let mut p = self.presence.write().unwrap();
             p.entry(channel.to_string())
@@ -65,7 +65,7 @@ impl BroadcastHub {
         );
     }
 
-    fn leave_presence(&self, channel: &str, member_id: &str) {
+    pub(crate) fn leave_presence(&self, channel: &str, member_id: &str) {
         let removed = {
             let mut p = self.presence.write().unwrap();
             p.get_mut(channel).and_then(|m| m.remove(member_id))
@@ -92,7 +92,7 @@ impl BroadcastHub {
 static HUB: OnceLock<BroadcastHub> = OnceLock::new();
 static FAKE_BROADCAST: OnceLock<Mutex<Option<Vec<BroadcastRecord>>>> = OnceLock::new();
 
-fn hub() -> &'static BroadcastHub {
+pub(crate) fn hub() -> &'static BroadcastHub {
     HUB.get_or_init(BroadcastHub::new)
 }
 
@@ -110,6 +110,8 @@ pub fn match_channel_pattern(pattern: &str, channel: &str) -> Option<String> {
         None
     }
 }
+
+pub(crate) type Authorizers = Arc<RwLock<Vec<(String, RegistryKey)>>>;
 
 pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
     let authorizers: Arc<RwLock<Vec<(String, RegistryKey)>>> = Arc::new(RwLock::new(Vec::new()));
@@ -236,6 +238,8 @@ pub fn build_broadcast_module(lua: &Lua) -> LuaResult<Table> {
             },
         )?,
     )?;
+
+    crate::runtime::broadcast_testing::add_test_clients(lua, &t, authorizers.clone())?;
 
     // broadcast.ws_handler() -> async function(ws, req) for http.serve({ ws = broadcast.ws_handler() }, ...)
     {

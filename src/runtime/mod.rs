@@ -3,6 +3,7 @@ pub mod admin;
 mod audit_regressions;
 pub mod auth;
 pub mod broadcast;
+mod broadcast_testing;
 pub mod cache;
 pub mod cli_mod;
 pub mod context;

@@ -22,6 +22,8 @@ ob:broadcast
 ob:broadcast.assert_sent function
 ob:broadcast.authorize function
 ob:broadcast.check_auth function
+ob:broadcast.collect_sse function
+ob:broadcast.connect function
 ob:broadcast.fake function
 ob:broadcast.join_presence function
 ob:broadcast.leave_presence function
