@@ -26,6 +26,6 @@ pub use resource::{
     Action, Field, Kind, Membership, Resource, Store, load_resource, resource_names,
 };
 pub use resource_apply::{
-    Applied, Plan, apply as apply_resource, generate_resource, plan as plan_resource,
-    targets as resource_targets,
+    Applied, Plan, apply as apply_resource, generate_resource, migration_label,
+    plan as plan_resource, targets as resource_targets,
 };

@@ -46,6 +46,8 @@ impl Project {
         c.args(args)
             .current_dir(&self.dir)
             .env("NO_COLOR", "1")
+            // The commands that change a database ask first; a test run has no terminal and no one to ask.
+            .env("CI", "1")
             .env("LOG_FORMAT", "json");
         c
     }

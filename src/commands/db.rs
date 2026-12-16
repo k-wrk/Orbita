@@ -8,6 +8,7 @@ use crate::runtime::db::{collected_tables, set_collect_mode};
 use crate::runtime::router;
 use crate::{migrations, permissions, schema_diff};
 
+use super::db_guard;
 use super::routes::resolve_entry;
 
 /// The PostgreSQL and MySQL clients are synchronous and start a runtime of their own, which panics
@@ -21,36 +22,35 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
         DbCommands::Migrate {
             generate: true,
             name,
+            ..
         } => {
             generate_from_models(cwd, name).await?;
         }
-        DbCommands::Migrate { .. } => {
-            let applied = blocking(|| migrations::run_migrations(cwd))?;
-            if applied.is_empty() {
-                println!("Database is up to date (no pending migrations).");
-            } else {
-                println!("Applied {} migration(s):", applied.len());
-                for name in applied {
-                    println!("  [{}] {name}", crate::style::Style::stdout().green("OK"));
-                }
-            }
-        }
-        DbCommands::Rollback { steps } => {
-            let rolled = blocking(|| migrations::rollback_migrations(cwd, steps))?;
-            if rolled.is_empty() {
-                println!("Nothing to roll back.");
-            } else {
-                println!("Rolled back {} migration(s):", rolled.len());
-                for name in rolled {
-                    println!(
-                        "  [{}] {name}",
-                        crate::style::Style::stdout().yellow("DOWN")
-                    );
-                }
-            }
-        }
-        DbCommands::Seed { path, only, force } => seed(cwd, path, only, force).await?,
-        DbCommands::Prepare { no_seed } => prepare(cwd, no_seed).await?,
+        DbCommands::Migrate {
+            dry_run,
+            yes,
+            no_backup,
+            ..
+        } => migrate(cwd, dry_run, yes, no_backup)?,
+        DbCommands::Rollback {
+            steps,
+            dry_run,
+            yes,
+            no_backup,
+        } => rollback(cwd, steps, dry_run, yes, no_backup)?,
+        DbCommands::Seed {
+            path,
+            only,
+            force,
+            yes,
+        } => seed(cwd, path, only, force, yes).await?,
+        DbCommands::Prepare {
+            no_seed,
+            dry_run,
+            yes,
+            no_backup,
+        } => prepare(cwd, no_seed, dry_run, yes, no_backup).await?,
+        DbCommands::Backup => backup(cwd)?,
         DbCommands::Prune { dry_run } => prune_expired(cwd, dry_run).await?,
         DbCommands::Status => {
             let list = blocking(|| migrations::migration_status(cwd))?;
@@ -114,6 +114,97 @@ fn model_files(cwd: &Path) -> Vec<std::path::PathBuf> {
         }
     }
     out
+}
+
+/// Copies a SQLite database to `storage/backups/` before a change; other databases have no copy to make.
+fn keep_backup(cwd: &Path, no_backup: bool) -> Result<()> {
+    if no_backup {
+        return Ok(());
+    }
+    if let Some(path) = blocking(|| migrations::backup_sqlite(cwd))? {
+        println!(
+            "Backup: {}",
+            path.strip_prefix(cwd).unwrap_or(&path).display()
+        );
+    }
+    Ok(())
+}
+
+fn migrate(cwd: &Path, dry_run: bool, yes: bool, no_backup: bool) -> Result<()> {
+    let plan = blocking(|| migrations::migration_plan(cwd))?;
+    if plan.pending.is_empty() {
+        println!("Database is up to date (no pending migrations).");
+        return Ok(());
+    }
+    let target = migrations::describe_target(cwd);
+    let lines: Vec<String> = plan.pending.iter().map(|n| format!("apply: {n}")).collect();
+    if dry_run {
+        dry_run_report(&target, &lines);
+        return Ok(());
+    }
+    db_guard::confirm("ob db migrate", &target, &lines, yes)?;
+    keep_backup(cwd, no_backup)?;
+    let applied = blocking(|| migrations::run_migrations(cwd))?;
+    println!("Applied {} migration(s):", applied.len());
+    for name in applied {
+        println!("  [{}] {name}", crate::style::Style::stdout().green("OK"));
+    }
+    Ok(())
+}
+
+fn rollback(cwd: &Path, steps: usize, dry_run: bool, yes: bool, no_backup: bool) -> Result<()> {
+    let plan = blocking(|| migrations::migration_plan(cwd))?;
+    let names: Vec<&String> = plan.applied.iter().rev().take(steps).collect();
+    if names.is_empty() || steps == 0 {
+        println!("Nothing to roll back.");
+        return Ok(());
+    }
+    let target = migrations::describe_target(cwd);
+    let lines: Vec<String> = names.iter().map(|n| format!("roll back: {n}")).collect();
+    if dry_run {
+        dry_run_report(&target, &lines);
+        return Ok(());
+    }
+    db_guard::confirm("ob db rollback", &target, &lines, yes)?;
+    keep_backup(cwd, no_backup)?;
+    let rolled = blocking(|| migrations::rollback_migrations(cwd, steps))?;
+    println!("Rolled back {} migration(s):", rolled.len());
+    for name in rolled {
+        println!(
+            "  [{}] {name}",
+            crate::style::Style::stdout().yellow("DOWN")
+        );
+    }
+    Ok(())
+}
+
+fn dry_run_report(target: &str, lines: &[String]) {
+    println!("Target: {target}");
+    for l in lines {
+        println!("  {l}");
+    }
+    println!("Dry run: nothing was changed.");
+}
+
+/// `ob db backup`: a SQLite file is copied with SQLite's online backup, which also keeps the rows
+/// that are still in the WAL file; a plain `cp` of a live database loses them.
+fn backup(cwd: &Path) -> Result<()> {
+    let target = crate::config::AppConfig::load(cwd).database.path;
+    if crate::runtime::db::DbDialect::from_target(&target) != crate::runtime::db::DbDialect::Sqlite
+    {
+        anyhow::bail!(
+            "ob db backup supports SQLite files only; for {} use pg_dump (PostgreSQL) or mysqldump (MySQL)",
+            migrations::describe_target(cwd)
+        );
+    }
+    match blocking(|| migrations::backup_sqlite(cwd))? {
+        Some(path) => println!(
+            "Backup written to {}",
+            path.strip_prefix(cwd).unwrap_or(&path).display()
+        ),
+        None => println!("Nothing to back up: the SQLite database does not exist yet."),
+    }
+    Ok(())
 }
 
 /// `ob db migrate --generate`: loads the models without touching the database, diffs them
@@ -216,6 +307,7 @@ async fn seed(
     path: Option<std::path::PathBuf>,
     only: Option<String>,
     force: bool,
+    yes: bool,
 ) -> Result<()> {
     if path.is_some() {
         let seed_file = seed_path(cwd, path);
@@ -225,6 +317,8 @@ async fn seed(
                 seed_file.display()
             );
         }
+        let lines = [format!("run: {}", seed_file.display())];
+        db_guard::confirm("ob db seed", &migrations::describe_target(cwd), &lines, yes)?;
         run_seed(cwd, &seed_file).await?;
         println!("Database seeded via {}", seed_file.display());
         return Ok(());
@@ -241,6 +335,15 @@ async fn seed(
     {
         let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
         anyhow::bail!("no seed named '{name}' (seeds: {})", names.join(", "));
+    }
+    let due: Vec<String> = blocking(|| migrations::seed_status(cwd))?
+        .into_iter()
+        .filter(|s| only.as_ref().is_none_or(|o| &s.name == o))
+        .filter(|s| force || s.state == migrations::SeedState::Pending)
+        .map(|s| format!("seed: {}", s.name))
+        .collect();
+    if !due.is_empty() {
+        db_guard::confirm("ob db seed", &migrations::describe_target(cwd), &due, yes)?;
     }
     let ran = run_recorded(cwd, &files, only.as_deref(), force, true).await?;
     match ran.as_slice() {
@@ -360,10 +463,33 @@ async fn prune_expired(cwd: &Path, dry_run: bool) -> Result<()> {
 
 /// `ob db prepare`: apply pending migrations and, when the database had none applied before
 /// (a fresh one), run the seed script. Running it again changes nothing.
-async fn prepare(cwd: &Path, no_seed: bool) -> Result<()> {
-    let was_fresh = !blocking(|| migrations::migration_status(cwd))?
-        .iter()
-        .any(|m| m.applied);
+async fn prepare(
+    cwd: &Path,
+    no_seed: bool,
+    dry_run: bool,
+    yes: bool,
+    no_backup: bool,
+) -> Result<()> {
+    let plan = blocking(|| migrations::migration_plan(cwd))?;
+    let was_fresh = plan.applied.is_empty();
+    let files = migrations::seed_files(cwd)?;
+    let will_seed = was_fresh && !plan.pending.is_empty() && !no_seed && !files.is_empty();
+    if !plan.pending.is_empty() {
+        let mut lines: Vec<String> = plan.pending.iter().map(|n| format!("apply: {n}")).collect();
+        if will_seed {
+            lines.extend(files.iter().map(|f| format!("seed: {}", f.name)));
+        }
+        let target = migrations::describe_target(cwd);
+        if dry_run {
+            dry_run_report(&target, &lines);
+            return Ok(());
+        }
+        db_guard::confirm("ob db prepare", &target, &lines, yes)?;
+        keep_backup(cwd, no_backup)?;
+    } else if dry_run {
+        println!("Dry run: the database is up to date and nothing would be seeded.");
+        return Ok(());
+    }
     let applied = blocking(|| migrations::run_migrations(cwd))?;
     if applied.is_empty() {
         println!("Migrations: up to date.");
@@ -374,7 +500,6 @@ async fn prepare(cwd: &Path, no_seed: bool) -> Result<()> {
         }
     }
 
-    let files = migrations::seed_files(cwd)?;
     // Seed only a database this run just initialised; never reseed one that already has data.
     if was_fresh && !applied.is_empty() {
         if no_seed {

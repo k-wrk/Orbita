@@ -84,8 +84,23 @@ pub fn resource(cwd: &Path, command: ResourceCommand) -> Result<()> {
                 print_plan(&plan);
             }
         }
-        ResourceCommand::Apply { name } => {
+        ResourceCommand::Apply { name, yes } => {
             for n in generator::resource_targets(cwd, name.as_deref())? {
+                let (r, plan) = generator::plan_resource(cwd, &n)?;
+                if !plan.is_empty() {
+                    let mut lines =
+                        vec![format!("{}: {} change(s)", plan.name, plan.changes.len())];
+                    if !plan.up.is_empty() {
+                        lines.push(format!(
+                            "migration: migrations/{}",
+                            crate::migrations::next_migration_name(
+                                cwd,
+                                &generator::migration_label(&r, &plan)
+                            )
+                        ));
+                    }
+                    super::db_guard::confirm_files("ob resource apply", &lines, yes)?;
+                }
                 let applied = generator::apply_resource(cwd, &n)?;
                 print_applied(cwd, &applied);
             }

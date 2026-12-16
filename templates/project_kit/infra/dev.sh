@@ -24,5 +24,5 @@ docker compose up -d --wait postgres
 export APP_ENV=dev
 export DATABASE_URL="postgres://${USER_NAME}:${PASSWORD}@127.0.0.1:${PORT}/${DB}"
 
-ob db migrate
+ob db migrate --yes
 exec ob run dev

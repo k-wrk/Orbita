@@ -106,7 +106,9 @@ pub fn generate_migration_with_sql(
     Ok(path)
 }
 
+mod safety;
 mod seeds;
+pub use safety::{backup_sqlite, describe_target, migration_plan, next_migration_name};
 pub use seeds::{SeedFile, SeedSession, SeedState, SeedStatus, seed_files, seed_status};
 
 enum MigrationDb {

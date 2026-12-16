@@ -42,6 +42,7 @@ return Posts
 ```bash
 ob g migration add_slug_to_posts     # migrations/NNN_add_slug_to_posts.sql
 ob db migrate | ob db status | ob db rollback --steps 1 | ob db seed
+# Scripts and agents have no terminal: add --yes (or set CI). `--dry-run` shows the plan first.
 ```
 
 Each file has a `-- +migrate Up` and a `-- +migrate Down` section. Write the Down section for

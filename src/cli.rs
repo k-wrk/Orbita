@@ -469,6 +469,9 @@ pub enum ResourceCommand {
     Apply {
         /// Resource name; every resource of the project when omitted
         name: Option<String>,
+        /// Do not ask: needed when there is no terminal and `CI` is not set
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
 }
 
@@ -547,12 +550,30 @@ pub enum DbCommands {
         /// Name of the generated migration (default: schema_sync)
         #[arg(long, requires = "generate")]
         name: Option<String>,
+        /// Show what would be applied and change nothing
+        #[arg(long, conflicts_with = "generate")]
+        dry_run: bool,
+        /// Do not ask: needed when there is no terminal and `CI` is not set
+        #[arg(long, short = 'y')]
+        yes: bool,
+        /// Do not copy a SQLite database to storage/backups/ first
+        #[arg(long, conflicts_with = "generate")]
+        no_backup: bool,
     },
     /// Roll back the last N applied migrations using their `-- +migrate Down` SQL
     Rollback {
         /// Number of migrations to roll back (default: 1)
         #[arg(long, default_value_t = 1)]
         steps: usize,
+        /// Show what would be rolled back and change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Do not ask: needed when there is no terminal and `CI` is not set
+        #[arg(long, short = 'y')]
+        yes: bool,
+        /// Do not copy a SQLite database to storage/backups/ first
+        #[arg(long)]
+        no_backup: bool,
     },
     /// Run the pending seeds of seeds/*.tyl in name order and record them (a project with only
     /// seeds/seed.tyl or database/seed.tyl has one seed, named `seed`)
@@ -566,6 +587,9 @@ pub enum DbCommands {
         /// Run the selected seeds again even if they already ran or have changed
         #[arg(long)]
         force: bool,
+        /// Do not ask: needed when there is no terminal and `CI` is not set
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
     /// Show applied and pending migrations
     Status,
@@ -581,7 +605,19 @@ pub enum DbCommands {
         /// Do not run the seed script even on a fresh database
         #[arg(long)]
         no_seed: bool,
+        /// Show what would be applied and seeded, and change nothing
+        #[arg(long)]
+        dry_run: bool,
+        /// Do not ask: needed when there is no terminal and `CI` is not set
+        #[arg(long, short = 'y')]
+        yes: bool,
+        /// Do not copy a SQLite database to storage/backups/ first
+        #[arg(long)]
+        no_backup: bool,
     },
+    /// Copy a SQLite database to storage/backups/ with SQLite's online backup
+    /// (PostgreSQL and MySQL: use pg_dump or mysqldump)
+    Backup,
 }
 
 #[derive(Debug, Subcommand)]

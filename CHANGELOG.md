@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
+- **`ob db migrate`, `rollback`, `prepare`, `seed` and `ob resource apply` ask before they change anything.** With a
+  terminal on stdin they print the target and what will change and ask; **without a terminal and with `CI` unset
+  they refuse unless `--yes` is given** (a script that ran `ob db migrate` outside CI must add `--yes`). With `CI`
+  set they run as before. Nothing pending means nothing to ask.
 - **`ob db seed` no longer runs a seed that already ran.** The second `ob db seed` does nothing; `--force` runs it
   again. A project that seeded before 0.9.18 has nothing recorded, so its first run after the upgrade seeds once more.
 - **`ctx:validate` returns typed values.** A field whose rules include `integer` or `number` comes back as a number,
@@ -24,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`--dry-run`** for `ob db migrate`, `rollback` and `prepare`: prints the target and what would change, and reads
+  the database without writing to it (a missing SQLite file is not created).
+- **A SQLite backup before a migration.** `migrate`, `rollback` and `prepare` copy a SQLite database to
+  `storage/backups/<name>-<time>.db` with SQLite's online backup (it keeps rows that are still in the WAL file);
+  `--no-backup` skips it. **`ob db backup`** makes one on request; for PostgreSQL and MySQL it says so and points
+  to `pg_dump` / `mysqldump`.
+- `ob resource apply` prints the migration file it will write before it writes it.
 - **Seed history.** `seeds/*.tyl` run in name order and each one is recorded in `_orbita_seeds` with the checksum of
   its file. `ob db seed` skips a seed that already ran and reports one whose file changed; `--only <name>` selects
   one seed and `--force` runs it again. `ob db status` lists the seeds beside the migrations and `ob doctor` warns

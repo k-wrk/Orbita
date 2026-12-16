@@ -27,6 +27,15 @@ impl Plan {
     }
 }
 
+/// The name part of the migration an apply writes: `create_posts` or `alter_posts`.
+pub fn migration_label(r: &Resource, plan: &Plan) -> String {
+    if plan.is_new {
+        format!("create_{}", r.table_name())
+    } else {
+        format!("alter_{}", r.table_name())
+    }
+}
+
 /// What `apply` wrote.
 #[derive(Debug, Default)]
 pub struct Applied {
@@ -449,11 +458,7 @@ pub fn apply(project: &Path, name: &str) -> Result<Applied> {
         }
     }
     if !plan.up.is_empty() {
-        let migration_name = if plan.is_new {
-            format!("create_{}", r.table_name())
-        } else {
-            format!("alter_{}", r.table_name())
-        };
+        let migration_name = migration_label(&r, &plan);
         out.migration = Some(crate::migrations::generate_migration_with_sql(
             project,
             &migration_name,

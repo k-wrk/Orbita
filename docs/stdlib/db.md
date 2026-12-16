@@ -363,6 +363,26 @@ DROP TABLE IF EXISTS issues;
 ```
 
 
+### Asking first, dry runs and backups
+
+`ob db migrate`, `rollback`, `prepare` and `seed` (and `ob resource apply`) print the target (`SQLite file
+storage/app.db`, or the driver, host and database name of a server; never the password) and what will change:
+
+```bash
+ob db migrate --dry-run        # print the plan and change nothing; a missing SQLite file is not created
+ob db migrate                  # on a terminal: print the plan and ask; in a script: needs --yes (or CI set)
+ob db migrate --yes
+ob db migrate --no-backup      # skip the SQLite backup below
+ob db backup                   # copy the SQLite database to storage/backups/ now
+```
+
+- **No terminal, `CI` unset:** the command refuses unless `--yes` is given. With `CI` set (most pipelines) it runs.
+  A command with nothing to change does not ask.
+- **Backups.** Before `migrate`, `rollback` or `prepare` changes a SQLite file, it is copied to
+  `storage/backups/<name>-<YYYYMMDD-HHMMSS>.db` with SQLite's online backup API. A plain `cp` of a live database
+  loses the rows that are still in the `-wal` file; the online backup does not. PostgreSQL and MySQL are not
+  copied: `ob db backup` says so and points to `pg_dump` and `mysqldump`.
+
 ### One command to get ready (`ob db prepare`)
 
 ```bash

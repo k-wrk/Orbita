@@ -21,6 +21,8 @@ impl Project {
             .args(args)
             .current_dir(&self.dir)
             .env("NO_COLOR", "1")
+            // The commands that change a database ask first; a test run has no terminal and no one to ask.
+            .env("CI", "1")
             .output()
             .expect("failed to run ob")
     }
@@ -508,6 +510,8 @@ fn the_web_scaffold_may_reach_the_dev_postgres_port() {
     let out = Command::new(env!("CARGO_BIN_EXE_ob"))
         .current_dir(&p.dir)
         .env("NO_COLOR", "1")
+        // The commands that change a database ask first; a test run has no terminal and no one to ask.
+        .env("CI", "1")
         .env("APP_ENV", "dev")
         .env(
             "DATABASE_URL",
@@ -717,7 +721,11 @@ fn db_prepare_without_a_seed_script_or_with_no_seed_skips_seeding() {
 
 fn run_with_env(p: &Project, args: &[&str], env: &[(&str, &str)]) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_ob"));
-    cmd.args(args).current_dir(&p.dir).env("NO_COLOR", "1");
+    cmd.args(args)
+        .current_dir(&p.dir)
+        .env("NO_COLOR", "1")
+        // The commands that change a database ask first; a test run has no terminal and no one to ask.
+        .env("CI", "1");
     for (k, v) in env {
         cmd.env(k, v);
     }
@@ -1006,6 +1014,8 @@ fn simultaneous_migrations_apply_each_migration_once() {
                 .args(["db", "migrate"])
                 .current_dir(&p.dir)
                 .env("NO_COLOR", "1")
+                // The commands that change a database ask first; a test run has no terminal and no one to ask.
+                .env("CI", "1")
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
                 .spawn()
@@ -1146,6 +1156,8 @@ http.serve({{ host = "127.0.0.1", port = {port} }}, app:handler())
         .current_dir(&p.dir)
         .env("LOG_FORMAT", "json")
         .env("NO_COLOR", "1")
+        // The commands that change a database ask first; a test run has no terminal and no one to ask.
+        .env("CI", "1")
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()

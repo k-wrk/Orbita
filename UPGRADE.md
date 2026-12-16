@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: c763139faf684a9b -->
+<!-- surface-hash: 38d80373f13dee65 -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -62,6 +62,17 @@ if data.qty == 0 then ... end
 `data.<field> ==` on fields declared `integer`, `number` or `boolean`. Fields with no typed rule are unchanged.
 Generated resource routes keep working: boolean fields are now checked with the `boolean` rule, and the generated
 code accepts both a boolean and the old text.
+
+### 🟡 Database commands ask first, or need `--yes`
+
+`ob db migrate`, `rollback`, `prepare`, `seed` and `ob resource apply` now print the target and what will change.
+On a terminal they ask for a `y`. **Without a terminal and with the `CI` environment variable unset they refuse**
+and say so in one line. A deploy script, a container entrypoint or a Makefile that runs one of them must add `--yes`
+(`ob db migrate --yes`). Pipelines that set `CI` (GitHub Actions, GitLab CI and most others do) need no change.
+A command with nothing to do (no pending migration, no seed due, a resource up to date) never asks.
+
+Also new: `--dry-run`, a SQLite backup in `storage/backups/` before a migration (`--no-backup` to skip it) and
+`ob db backup`.
 
 ### 🟡 `ob db seed` runs each seed once
 

@@ -17,7 +17,7 @@ https://k-wrk.github.io/Orbita/fullstack/ (Docker, Nginx, Kubernetes, Fly.io/Rai
    secret store or `config.local.toml` on the host.
 3. `DATABASE_URL` points at PostgreSQL or MySQL if more than one instance runs. SQLite is for a
    single node with a persistent volume.
-4. Migrations run on deploy: `ob db migrate` before the new version takes traffic.
+4. Migrations run on deploy: `ob db migrate --yes` before the new version takes traffic (without a terminal and without `CI` set it refuses unless `--yes` is given).
 5. `ob fmt --check && ob lint && ob test` are green in CI.
 
 ## Build

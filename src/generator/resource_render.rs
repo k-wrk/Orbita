@@ -588,6 +588,15 @@ type = "boolean"
     }
 
     #[test]
+    fn a_resource_with_no_actions_gets_no_endpoint_stubs() {
+        let r = resource("actions = []\n[[fields]]\nname = \"title\"\ntype = \"string\"\n");
+        let routes = render_routes(&r);
+        for verb in ["app:get(", "app:post(", "app:put(", "app:delete("] {
+            assert!(!routes.contains(verb), "{verb} was written:\n{routes}");
+        }
+    }
+
+    #[test]
     fn only_the_listed_actions_get_routes() {
         let r = resource(
             "actions = [\"index\", \"show\"]\n[[fields]]\nname = \"title\"\ntype = \"string\"\n",

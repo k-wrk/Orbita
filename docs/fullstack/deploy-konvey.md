@@ -81,7 +81,7 @@ Konvey uses a clean JSON profile describing your server, container, database, Re
     "zeroDowntime": "nginx-blue-green",
     "autoRollback": true,
     "pruneImages": true,
-    "postDeployCmd": "ob db migrate"
+    "postDeployCmd": "ob db migrate --yes"
   },
   "env": {
     "APP_ENV": "production",

@@ -369,16 +369,29 @@ ob console --allow-read
 ob console --allow-run
 ob console --allow-write
 ob db
+ob db backup
 ob db migrate
+ob db migrate --dry-run
 ob db migrate --generate
 ob db migrate --name
+ob db migrate --no-backup
+ob db migrate --yes
 ob db prepare
+ob db prepare --dry-run
+ob db prepare --no-backup
 ob db prepare --no-seed
+ob db prepare --yes
 ob db prune
 ob db prune --dry-run
 ob db rollback
+ob db rollback --dry-run
+ob db rollback --no-backup
 ob db rollback --steps
+ob db rollback --yes
 ob db seed
+ob db seed --force
+ob db seed --only
+ob db seed --yes
 ob db status
 ob docs
 ob doctor
@@ -430,6 +443,7 @@ ob repl --allow-run
 ob repl --allow-write
 ob resource
 ob resource apply
+ob resource apply --yes
 ob resource diff
 ob routes
 ob routes --allow-all

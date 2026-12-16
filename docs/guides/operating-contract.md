@@ -82,7 +82,7 @@ To keep one id from the proxy to the app, have the proxy set `X-Request-Id` (Ngi
 
 - [ ] The same `APP_SECRET` (32 characters or more) in every instance.
 - [ ] A database every instance can reach (PostgreSQL or MySQL, or one SQLite file on a shared volume).
-- [ ] `ob db migrate` as a release step. Running it from every instance at boot is safe, because of the lock.
+- [ ] `ob db migrate --yes` as a release step (without a terminal it needs `--yes`, or `CI` set). Running it from every instance at boot is safe, because of the lock.
 - [ ] TLS and the hard rate limit at the proxy.
 - [ ] `CACHE_DRIVER=redis` if cached data must be consistent.
 - [ ] Cron registered once.

@@ -2,6 +2,7 @@ pub mod build;
 pub mod cache;
 pub mod config;
 pub mod db;
+pub mod db_guard;
 pub mod deps;
 pub mod doctor;
 pub mod exec;

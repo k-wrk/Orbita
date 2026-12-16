@@ -165,7 +165,7 @@ ob worker --queue default --concurrency 8   # retries, timeouts and graceful SIG
 | `ob g app\|route\|component\|migration\|model\|resource\|auth\|command` | Rails/Laravel-style code generators (`ob g model Post title:string` writes model, migration and test) |
 | `ob g resource`, `ob resource diff\|apply` | A resource file (`resources/post.toml`) becomes a model, CRUD routes, validation, a migration and a test; edit it and `diff`/`apply` keep the code in step |
 | `ob run [--watch] <file\|script>` | Run TypeLua/Lua with optional Live Reload |
-| `ob db migrate [--generate] \| rollback \| seed \| status \| prepare \| prune` | SQL migrations, seeds & expiry pruning (SQLite, Postgres, MySQL); `--generate` writes a migration from your models |
+| `ob db migrate [--generate\|--dry-run\|--yes] \| rollback \| seed \| status \| prepare \| backup \| prune` | SQL migrations, seeds & expiry pruning (SQLite, Postgres, MySQL); `--generate` writes a migration from your models |
 | `ob docs ob:mongo` | MongoDB document store & ORM reference |
 | `ob cmd [name] [args...]` | Run custom project commands from `src/commands/` |
 | `ob console` (`ob tinker`) | Project-aware interactive REPL |
