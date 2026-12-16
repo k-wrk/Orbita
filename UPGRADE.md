@@ -42,7 +42,57 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ## 0.9.19
 
-Nothing breaks. Everything in this version is additive.
+This version also carries what was planned as 0.9.18 (there is no 0.9.18 release): it comes first below, and it
+changes behaviour, so read it.
+
+### 🔴 `ctx:validate` returns typed values
+
+A field whose rules include `integer` or `number` is now a Lua number, and one with `boolean` is a boolean. Before,
+every value was text. There is no switch to keep the old behaviour.
+
+```lua
+-- before
+local data = ctx:validate({ qty = "integer" })
+local qty = tonumber(data.qty)        -- text in, number out
+if data.qty == "0" then ... end        -- compares text
+
+-- after
+local qty = data.qty                   -- already a number
+if data.qty == 0 then ... end
+```
+
+`tonumber(data.qty)` still works. A comparison against a string silently becomes false: search your handlers for
+`data.<field> ==` on fields declared `integer`, `number` or `boolean`. Fields with no typed rule are unchanged.
+Generated resource routes keep working: boolean fields are now checked with the `boolean` rule, and the generated
+code accepts both a boolean and the old text.
+
+### 🟡 Database commands ask first, or need `--yes`
+
+`ob db migrate`, `rollback`, `prepare`, `seed` and `ob resource apply` now print the target and what will change.
+On a terminal they ask for a `y`. **Without a terminal and with the `CI` environment variable unset they refuse**
+and say so in one line. A deploy script, a container entrypoint or a Makefile that runs one of them must add `--yes`
+(`ob db migrate --yes`). Pipelines that set `CI` (GitHub Actions, GitLab CI and most others do) need no change.
+A command with nothing to do (no pending migration, no seed due, a resource up to date) never asks.
+
+Also new: `--dry-run`, a SQLite backup in `storage/backups/` before a migration (`--no-backup` to skip it) and
+`ob db backup`.
+
+### 🟡 `ob db seed` runs each seed once
+
+`ob db seed` used to run the seed script every time. It now records each seed (`seeds/*.tyl`, in name order) and
+skips one that already ran: the second run prints "Nothing to seed". If you ran `ob db seed` repeatedly to reset
+development data, use `ob db seed --force`. A project that seeded before has nothing recorded, so the first
+`ob db seed` after the upgrade runs the seed once more (make it safe to repeat). `ob db prepare` is unchanged.
+
+### 🟢 More rules, rule codes and per-field messages
+
+New rules: `min_value`, `max_value`, `boolean`, `url`, `uuid`, `date`, `datetime`, `slug`, `phone`, `pattern`, `same`,
+`after`, `required_if`. `ctx:validate` returns a third value, `codes`, and takes an optional second argument with your
+own messages. In `resources/<name>.toml`: `min_value`, `max_value`, `pattern`, `example`, `same`, `after`,
+`required_if`, `messages` and more formats. A project that uses only the seven old rules behaves as before, apart
+from the typed values above. See the [Validation guide](docs/guides/validation.md).
+
+### The rest of 0.9.19
 
 ### 🟢 Pages that update
 
@@ -111,57 +161,6 @@ A new project now gets `AGENTS.md` unless you pass `--no-agent`; existing projec
 
 If you want the plain output of `ob run dev` on a terminal, pass `--no-tui`. Scripts, CI and pipes are unchanged (a
 pipe is not a terminal). See [Developer Experience](docs/runtime/dx.md).
-
----
-
-## 0.9.18
-
-### 🔴 `ctx:validate` returns typed values
-
-A field whose rules include `integer` or `number` is now a Lua number, and one with `boolean` is a boolean. Before,
-every value was text. There is no switch to keep the old behaviour.
-
-```lua
--- before
-local data = ctx:validate({ qty = "integer" })
-local qty = tonumber(data.qty)        -- text in, number out
-if data.qty == "0" then ... end        -- compares text
-
--- after
-local qty = data.qty                   -- already a number
-if data.qty == 0 then ... end
-```
-
-`tonumber(data.qty)` still works. A comparison against a string silently becomes false: search your handlers for
-`data.<field> ==` on fields declared `integer`, `number` or `boolean`. Fields with no typed rule are unchanged.
-Generated resource routes keep working: boolean fields are now checked with the `boolean` rule, and the generated
-code accepts both a boolean and the old text.
-
-### 🟡 Database commands ask first, or need `--yes`
-
-`ob db migrate`, `rollback`, `prepare`, `seed` and `ob resource apply` now print the target and what will change.
-On a terminal they ask for a `y`. **Without a terminal and with the `CI` environment variable unset they refuse**
-and say so in one line. A deploy script, a container entrypoint or a Makefile that runs one of them must add `--yes`
-(`ob db migrate --yes`). Pipelines that set `CI` (GitHub Actions, GitLab CI and most others do) need no change.
-A command with nothing to do (no pending migration, no seed due, a resource up to date) never asks.
-
-Also new: `--dry-run`, a SQLite backup in `storage/backups/` before a migration (`--no-backup` to skip it) and
-`ob db backup`.
-
-### 🟡 `ob db seed` runs each seed once
-
-`ob db seed` used to run the seed script every time. It now records each seed (`seeds/*.tyl`, in name order) and
-skips one that already ran: the second run prints "Nothing to seed". If you ran `ob db seed` repeatedly to reset
-development data, use `ob db seed --force`. A project that seeded before has nothing recorded, so the first
-`ob db seed` after the upgrade runs the seed once more (make it safe to repeat). `ob db prepare` is unchanged.
-
-### 🟢 More rules, rule codes and per-field messages
-
-New rules: `min_value`, `max_value`, `boolean`, `url`, `uuid`, `date`, `datetime`, `slug`, `phone`, `pattern`, `same`,
-`after`, `required_if`. `ctx:validate` returns a third value, `codes`, and takes an optional second argument with your
-own messages. In `resources/<name>.toml`: `min_value`, `max_value`, `pattern`, `example`, `same`, `after`,
-`required_if`, `messages` and more formats. A project that uses only the seven old rules behaves as before, apart
-from the typed values above. See the [Validation guide](docs/guides/validation.md).
 
 ---
 

@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.19: Everyday work](v0.9.19.md)** *(2026-12-16)*
+  Pages that update, typed validation, safer database commands, uploads, dates, icons, a terminal panel for `ob run dev`, JSON output for the checks, and `AGENTS.md` in every new project.
 - **[Orbita v0.9.17: Surface audit and removals](v0.9.17.md)** *(2026-12-16)*
   The deprecated names are gone, ACME serving is removed, the `problem+json` shape and each module's stability are frozen, and `UPGRADE.md` now follows the surface.
 - **[Orbita v0.9.16: Distribution packaging and `orbita-cli`](v0.9.16.md)** *(2026-12-13)*

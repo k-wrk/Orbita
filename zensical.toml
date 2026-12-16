@@ -133,6 +133,7 @@ nav = [
     ]},
     { "Blog" = [
         { "All Posts" = "blog/index.md" },
+        { "Orbita v0.9.19 — Everyday Work" = "blog/v0.9.19.md" },
         { "Orbita v0.9.17 — Surface Audit & Removals" = "blog/v0.9.17.md" },
         { "Orbita v0.9.16 — Distribution & orbita-cli" = "blog/v0.9.16.md" },
         { "Orbita v0.9.14 — Production Ops, TLS & Cargo Features" = "blog/v0.9.14.md" },

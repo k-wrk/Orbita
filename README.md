@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://k-wrk.github.io/Orbita/"><img src="https://img.shields.io/badge/docs-k--wrk.github.io%2FOrbita-1d4ed8?style=flat-square" alt="Documentation" /></a>
-    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.17"><img src="https://img.shields.io/badge/version-v0.9.17-f59e0b?style=flat-square" alt="Version v0.9.17" /></a>
+    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.19"><img src="https://img.shields.io/badge/version-v0.9.19-f59e0b?style=flat-square" alt="Version v0.9.19" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/ci.yml?label=ci&style=flat-square" alt="CI Workflow" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/docs.yml?label=docs&style=flat-square" alt="Docs Workflow" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache-2.0 License" /></a>
@@ -210,6 +210,7 @@ Orbita is heading to **v1.0.0**. Every release is summarised in
 | **0.9.14** | Production operations — shared Redis rate limiting, native TLS + ACME HTTP-01, Windows ARM64 & Linux musl binaries, and optional Cargo features per backend |
 | **0.9.16** | Distribution — `orbita-cli` crates.io packaging, `cargo-binstall` musl/Win-ARM64 targets, and Homebrew/Scoop/Winget manifest generator |
 | **0.9.17** | Surface audit — deprecated names and ACME serving removed, `ob_sha256$` hashes no longer verify, `problem+json` shape and module stability frozen, `UPGRADE.md` tied to the surface |
+| **0.9.19** | Everyday work — pages that update (`data-live`), validation with typed values, safer `ob db` commands, uploads, `ob:time`, Heroicons, a terminal panel for `ob run dev`, `--json` on `ob test`/`ob lint`/`ob db status`, `AGENTS.md` by default |
 | **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |
 
 Until 1.0, a minor version may change public APIs; a patch release never does. Breaking

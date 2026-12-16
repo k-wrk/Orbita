@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.19] - 2026-12-16
+
+This release also carries the work planned as 0.9.18 (validation, seeds, database commands); there is no 0.9.18.
+
 ### Changed (BREAKING)
 
 - **`ob db migrate`, `rollback`, `prepare`, `seed` and `ob resource apply` ask before they change anything.** With a
@@ -954,7 +958,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.17...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.19...HEAD
+[0.9.19]: https://github.com/k-wrk/Orbita/compare/v0.9.17...v0.9.19
 [0.9.17]: https://github.com/k-wrk/Orbita/compare/v0.9.16...v0.9.17
 [0.9.16]: https://github.com/k-wrk/Orbita/compare/v0.9.14...v0.9.16
 [0.9.14]: https://github.com/k-wrk/Orbita/compare/v0.9.13...v0.9.14
