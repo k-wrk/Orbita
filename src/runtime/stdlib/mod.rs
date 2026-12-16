@@ -105,6 +105,7 @@ pub fn load_builtin_module(
         "ob:mail" => crate::runtime::mail::build_mail_module(lua, ctx.clone())?,
         "ob:broadcast" => crate::runtime::broadcast::build_broadcast_module(lua)?,
         "ob:auth" => crate::runtime::auth::build_auth_module(lua)?,
+        "ob:time" => crate::runtime::time::build_time_module(lua, ctx.clone())?,
         "ob:i18n" => crate::runtime::i18n::build_i18n_module(lua, ctx.clone())?,
         "ob:cli" => crate::runtime::cli_mod::build_cli_module(lua, ctx.clone())?,
         "ob:admin" => crate::runtime::admin::build_admin_module(lua, ctx)?,

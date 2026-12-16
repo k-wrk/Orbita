@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: e10852eeb6bf1f43 -->
+<!-- surface-hash: ef239b4dab60e8f2 -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -62,6 +62,11 @@ browser asks again and gets a `304` when nothing changed. Replace a hand-written
 `ctx:upload` and `storage.inline` are new. Code that reads `ctx:files()` and checks `content_type` itself keeps
 working, but that value is the client's claim: switch to `ctx:upload` for anything that matters. See
 [Storage](docs/stdlib/storage.md).
+
+### 🟢 `ob:time`
+
+A new module. `locales/<locale>.toml` files may gain a `[time]` table (see `templates/locales/en.toml`); without
+it English names are used. Nothing existing changes.
 
 ---
 

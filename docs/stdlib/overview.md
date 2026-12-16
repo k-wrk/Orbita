@@ -47,6 +47,7 @@ Names that start with `_` are private to the runtime and are not part of it eith
 | :--- | :--- | :--- |
 | [`ob:auth`](auth.md) | HS256 JWTs, HMAC-SHA256 signed cookies, and declarative Gates & Policies (`define`, `can`, `authorize`) | None |
 | [`ob:crypto`](data.md) | Argon2id password hashing (`hash_password` / `verify_password`), `sha256`, `hex_encode`, `random_hex` | None |
+| [`ob:time`](time.md) | Format and relative dates from database text, locale names, fixed-offset time zones | none |
 | [`ob:i18n`](i18n.md) | TOML/JSON locale catalogs, interpolation, and per-request locale switching | `--allow-read` |
 
 ### Background Jobs, Mail & Observability

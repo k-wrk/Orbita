@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`ob:time`**: `format`, `relative`, `parse` and `now` for the UTC text a database returns, with month and day
+  names and the "5 min ago" words from the `[time]` table of the locale catalogue (English built in, `pt-BR`
+  provided), and a time zone as a fixed offset (`-03:00`). The time-zone database was measured at +1.2 MB on the
+  release binary and left out, as agreed.
 - **Upload helpers.** `ctx:upload(field, { max_size, types })` returns the file or a problem+json answer (413, 415,
   422), judging the type from the file's bytes rather than its name; `image/*` never includes SVG.
   `storage.inline(bytes)` serves a raster image with `nosniff` and a private cache and refuses everything else.

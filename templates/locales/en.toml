@@ -27,3 +27,20 @@ date = "The :field field must be a valid date (YYYY-MM-DD)."
 datetime = "The :field field must be a valid date and time."
 slug = "The :field field may only contain lowercase letters, digits and hyphens."
 phone = "The :field field must be a valid phone number."
+
+[time]
+months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+months_short = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+days_short = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+am = "AM"
+pm = "PM"
+now = "just now"
+ago_minutes = ":n min ago"
+ago_hours = ":n h ago"
+ago_days = ":n d ago"
+in_minutes = "in :n min"
+in_hours = "in :n h"
+in_days = "in :n d"
+date = "%b %e, %Y"
+datetime = "%b %e, %Y %H:%M"

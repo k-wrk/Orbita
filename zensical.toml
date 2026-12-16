@@ -48,6 +48,7 @@ nav = [
             { "ob:queue & ob:cron" = "stdlib/jobs.md" },
             { "ob:workflow (Durable Workflows)" = "stdlib/workflows.md" },
             { "ob:storage (Local & S3/R2)" = "stdlib/storage.md" },
+            { "ob:time (Dates & relative times)" = "stdlib/time.md" },
             { "ob:mail (SMTP, Mailtrap & Resend)" = "stdlib/mail.md" },
             { "ob:broadcast (Realtime Channels)" = "stdlib/broadcast.md" },
             { "ob:context, ob:feature & Signed URLs" = "stdlib/context-and-features.md" },

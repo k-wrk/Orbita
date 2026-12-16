@@ -240,6 +240,13 @@ ob:storage.disk function
 ob:storage.fake function
 ob:storage.inline function
 ob:storage.restore function
+ob:time
+ob:time.format function
+ob:time.now function
+ob:time.parse function
+ob:time.relative function
+ob:time.set_locale function
+ob:time.set_timezone function
 ob:workflow
 ob:workflow.configure function
 ob:workflow.define function

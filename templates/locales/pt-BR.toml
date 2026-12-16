@@ -26,3 +26,20 @@ date = "O campo ':field' deve ser uma data válida (AAAA-MM-DD)"
 datetime = "O campo ':field' deve ser uma data e hora válidas"
 slug = "O campo ':field' só pode ter letras minúsculas, números e hífens"
 phone = "O campo ':field' deve ser um telefone válido"
+
+[time]
+months = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
+months_short = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+days = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"]
+days_short = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]
+am = "AM"
+pm = "PM"
+now = "agora mesmo"
+ago_minutes = "há :n min"
+ago_hours = "há :n h"
+ago_days = "há :n d"
+in_minutes = "em :n min"
+in_hours = "em :n h"
+in_days = "em :n d"
+date = "%d/%m/%Y"
+datetime = "%d/%m/%Y %H:%M"

@@ -64,6 +64,7 @@
 - [ob:queue, ob:cron & Durable Workflows](https://k-wrk.github.io/Orbita/stdlib/jobs/)
 - [ob:mail (Transactional Email)](https://k-wrk.github.io/Orbita/stdlib/mail/)
 - [ob:storage (Local, S3, R2, MinIO)](https://k-wrk.github.io/Orbita/stdlib/storage/)
+- [ob:time (format, relative, parse; locale names; fixed-offset zones)](https://k-wrk.github.io/Orbita/stdlib/time/)
 - [ob:mongo (MongoDB)](https://k-wrk.github.io/Orbita/stdlib/mongo/)
 - [ob:workflow (Durable Workflows)](https://k-wrk.github.io/Orbita/stdlib/workflows/)
 - [Real-Time: WebSockets & SSE](https://k-wrk.github.io/Orbita/stdlib/realtime/)
