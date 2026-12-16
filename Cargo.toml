@@ -89,6 +89,7 @@ sha2 = "0.10"
 socket2 = { version = "0.5", features = ["all"] }
 tar = "0.4"
 thiserror = "2"
+regex = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "net", "io-util", "time", "sync", "signal"] }
 toml = "0.8"
 lapin = { version = "4", optional = true, default-features = false, features = ["tokio", "rustls", "rustls--ring", "rustls-native-certs"] }

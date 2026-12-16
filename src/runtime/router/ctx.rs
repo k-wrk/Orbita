@@ -223,46 +223,47 @@ fn add_body_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
         })?,
     )?;
 
-    // ctx:validate(rules) -> (data, errors) — lazy body parse
+    // ctx:validate(rules, messages?) -> (data, errors, codes) — lazy body parse
     methods.raw_set(
         "validate",
-        lua.create_function(|lua, (this, rules): (Table, Table)| {
-            let method = this.raw_get::<String>("method").unwrap_or_default();
-            let ct = this
-                .raw_get::<Table>("headers")
-                .ok()
-                .and_then(|h| h.get::<String>("content-type").ok())
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            let input_tbl = if ct.contains("application/json") {
-                let body_lua = this.raw_get::<mlua::String>("body").ok();
-                match body_lua
-                    .as_ref()
-                    .and_then(|s| serde_json::from_slice::<serde_json::Value>(&s.as_bytes()).ok())
-                {
-                    Some(serde_json::Value::Object(map)) => {
-                        let t = lua.create_table_with_capacity(0, map.len())?;
-                        for (k, v) in map {
-                            t.raw_set(k, lua.to_value(&v)?)?;
-                        }
-                        t
-                    }
-                    _ => lua.create_table()?,
-                }
-            } else if matches!(method.as_str(), "POST" | "PUT" | "PATCH") {
-                let s = this
-                    .raw_get::<mlua::String>("body")
+        lua.create_function(
+            |lua, (this, rules, messages): (Table, Table, Option<Table>)| {
+                let method = this.raw_get::<String>("method").unwrap_or_default();
+                let ct = this
+                    .raw_get::<Table>("headers")
                     .ok()
-                    .map(|b| String::from_utf8_lossy(&b.as_bytes()).into_owned())
-                    .unwrap_or_default();
-                parse_form_to_table(lua, &s)?
-            } else {
-                this.raw_get::<Table>("query")
-                    .unwrap_or_else(|_| lua.create_table().unwrap())
-            };
+                    .and_then(|h| h.get::<String>("content-type").ok())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                let input_tbl = if ct.contains("application/json") {
+                    let body_lua = this.raw_get::<mlua::String>("body").ok();
+                    match body_lua.as_ref().and_then(|s| {
+                        serde_json::from_slice::<serde_json::Value>(&s.as_bytes()).ok()
+                    }) {
+                        Some(serde_json::Value::Object(map)) => {
+                            let t = lua.create_table_with_capacity(0, map.len())?;
+                            for (k, v) in map {
+                                t.raw_set(k, lua.to_value(&v)?)?;
+                            }
+                            t
+                        }
+                        _ => lua.create_table()?,
+                    }
+                } else if matches!(method.as_str(), "POST" | "PUT" | "PATCH") {
+                    let s = this
+                        .raw_get::<mlua::String>("body")
+                        .ok()
+                        .map(|b| String::from_utf8_lossy(&b.as_bytes()).into_owned())
+                        .unwrap_or_default();
+                    parse_form_to_table(lua, &s)?
+                } else {
+                    this.raw_get::<Table>("query")
+                        .unwrap_or_else(|_| lua.create_table().unwrap())
+                };
 
-            validate_input(lua, &input_tbl, &rules)
-        })?,
+                validate_input(lua, &input_tbl, &rules, messages.as_ref())
+            },
+        )?,
     )?;
     Ok(())
 }

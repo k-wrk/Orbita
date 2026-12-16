@@ -87,17 +87,61 @@ fn fill(template: &str, params: &[(&str, &str)]) -> String {
     out
 }
 
-/// The message for a validation rule (`required`, `min`, `max`, `in`, `number`, `integer`, `email`).
-pub(crate) fn message(lua: &Lua, rule: &str, params: &[(&str, &str)]) -> String {
+/// The message for a failed rule of a field. The text comes from, in order: the `messages` table the
+/// caller passed (`{ field = { rule = "text" } }`), the project's locale under
+/// `validation.fields.<field>.<rule>`, the locale's `validation.<rule>`, and the built-in English.
+pub(crate) fn message_for(
+    lua: &Lua,
+    field: &str,
+    rule: &str,
+    params: &[(&str, &str)],
+    custom: Option<&mlua::Table>,
+) -> String {
+    let own = custom
+        .and_then(|m| m.get::<mlua::Table>(field).ok())
+        .and_then(|t| t.get::<String>(rule).ok());
+    if let Some(text) = own {
+        return fill(&text, params);
+    }
     let app = app_catalog(lua);
-    let template = app
-        .0
-        .as_ref()
-        .and_then(|c| lookup(c, rule))
+    let per_field = app.0.as_ref().and_then(|c| {
+        c.get("validation")?
+            .get("fields")?
+            .get(field)?
+            .get(rule)?
+            .as_str()
+    });
+    let template = per_field
+        .or_else(|| app.0.as_ref().and_then(|c| lookup(c, rule)))
         .or_else(|| lookup(builtin(), rule))
         .unwrap_or(rule);
     fill(template, params)
 }
+
+/// Every rule code `ctx:validate` can report; each has an English and a pt-BR message.
+#[cfg(test)]
+pub(crate) const RULES: [&str; 20] = [
+    "required",
+    "min",
+    "max",
+    "in",
+    "number",
+    "integer",
+    "email",
+    "min_value",
+    "max_value",
+    "pattern",
+    "same",
+    "after",
+    "required_if",
+    "boolean",
+    "url",
+    "uuid",
+    "date",
+    "datetime",
+    "slug",
+    "phone",
+];
 
 #[cfg(test)]
 mod tests {
@@ -119,7 +163,7 @@ mod tests {
 
     #[test]
     fn the_builtin_catalogue_covers_every_rule() {
-        for rule in ["required", "min", "max", "in", "number", "integer", "email"] {
+        for rule in RULES {
             assert!(lookup(builtin(), rule).is_some(), "missing {rule}");
         }
     }

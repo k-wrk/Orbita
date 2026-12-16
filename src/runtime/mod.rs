@@ -25,6 +25,7 @@ pub mod stdlib;
 mod stdlib_tests;
 pub mod storage;
 pub(crate) mod validation_messages;
+pub(crate) mod validation_rules;
 pub mod workflow;
 
 use std::collections::HashMap;

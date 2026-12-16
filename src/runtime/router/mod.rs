@@ -29,6 +29,8 @@ mod static_files;
 mod tests;
 mod trie;
 mod validation;
+#[cfg(test)]
+mod validation_tests;
 
 use cookies::*;
 use ctx::*;
