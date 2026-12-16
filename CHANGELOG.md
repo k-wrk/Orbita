@@ -42,6 +42,8 @@ This release also carries the work planned as 0.9.18 (validation, seeds, databas
 
 ### Added
 
+- **`ob agent ignore`** writes `.geminiignore` and `.aiderignore` from one list (never over an existing file) and prints the
+  Claude Code `permissions.deny` rules and the GitHub Copilot content-exclusion paths to paste.
 - **`ob agent skills [--update] [--yes]`** compares the project's agent skills with the ones this `ob` carries, shows the
   line differences, and replaces them only with `--update` and a yes (your copy is kept as `SKILL.md.bak`). Skills
   now record `orbita-version:`. `ob upgrade` points to it.

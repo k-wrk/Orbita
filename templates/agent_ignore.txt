@@ -1,0 +1,15 @@
+# What an AI coding agent should leave alone in an Orbita project (one pattern per line).
+storage/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.env
+.env.*
+config.local.toml
+.ob/
+dist/
+target/
+*.log
+backups/

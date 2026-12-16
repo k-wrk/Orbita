@@ -683,6 +683,9 @@ pub enum SelfCommands {
 
 #[derive(Debug, Subcommand)]
 pub enum AgentCommands {
+    /// Write .geminiignore and .aiderignore (never over an existing file) and print the Claude Code and Copilot settings to paste
+    Ignore,
+
     /// Compare the project's agent skills with the ones this `ob` carries; `--update` replaces them
     Skills {
         /// Replace the skills that differ (a changed one is kept as SKILL.md.bak)

@@ -359,6 +359,7 @@ storage.root
 [cli]
 ob add
 ob agent
+ob agent ignore
 ob agent skills
 ob agent skills --update
 ob agent skills --yes

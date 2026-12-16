@@ -246,6 +246,7 @@ async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
             }
         },
         Commands::Agent { command } => match command {
+            AgentCommands::Ignore => orbita::agent_ignore::run(&cwd)?,
             AgentCommands::Skills { update, yes } => orbita::agent_skills::run(&cwd, update, yes)?,
         },
         Commands::Cache { command } => match command {

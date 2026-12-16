@@ -128,3 +128,29 @@ fn agent_skills_shows_the_difference_and_replaces_only_after_update() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn agent_ignore_writes_missing_files_and_keeps_existing_ones() {
+    let dir = empty("ignore");
+    std::fs::write(dir.join(".aiderignore"), "mine\n").unwrap();
+    let (ok, text) = ob(&dir, &["agent", "ignore"]);
+    assert!(ok, "{text}");
+    assert!(
+        std::fs::read_to_string(dir.join(".geminiignore"))
+            .unwrap()
+            .contains("storage/")
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".aiderignore")).unwrap(),
+        "mine\n"
+    );
+    assert!(
+        text.contains("\"permissions\"") && text.contains("Content exclusion"),
+        "{text}"
+    );
+    assert!(
+        !dir.join(".claude").exists(),
+        "settings.json is never written"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

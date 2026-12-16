@@ -26,6 +26,19 @@ ob init --agent
 - `ob:config` Spring Boot-style TOML profiles (`config.toml`, `config.local.toml`) and `[permissions]` in `ob.toml`.
 - `@src/` and `[paths]` aliases, `ob g` generators, `ob db migrate`, and `ob test`.
 
+### Keep agents away from data and secrets
+
+```bash
+ob agent ignore
+```
+
+writes `.geminiignore` and `.aiderignore` (the file names come from each tool's own documentation; a file that
+exists is never changed) with one list: `storage/`, `*.db`, `.env*`, `config.local.toml`, `.ob/`, `dist/`, `target/`,
+logs and backups. It also prints, as text for you to paste, the `permissions.deny` rules for Claude Code's
+`.claude/settings.json` and the paths for GitHub Copilot's content exclusion (a repository setting, not a file).
+Cursor, Windsurf and Antigravity are not covered: their ignore files could not be confirmed from official
+documentation. These are requests to the tool, not a sandbox: a shell command can still read a file.
+
 ### Keep the skills in step with `ob`
 
 The skills in `.agents/skills/` are yours to edit, and each records the Orbita version that wrote it
