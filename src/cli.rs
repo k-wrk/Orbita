@@ -136,8 +136,17 @@ pub enum Commands {
         #[arg(long, conflicts_with_all = ["web", "api"])]
         cli: bool,
 
-        /// Generate an AGENTS.md guide for AI coding agents (Claude Code, Cursor, Codex, Antigravity)
-        #[arg(long = "agent-init")]
+        /// Write AGENTS.md, a guide for AI coding agents (Claude Code, Cursor, Codex, Antigravity).
+        /// A new project gets it without this flag; alone, in an existing project, it writes just that file
+        #[arg(long, conflicts_with = "no_agent")]
+        agent: bool,
+
+        /// Do not write AGENTS.md in a new project
+        #[arg(long = "no-agent")]
+        no_agent: bool,
+
+        /// Old name of `--agent`
+        #[arg(long = "agent-init", hide = true, conflicts_with = "no_agent")]
         agent_init: bool,
     },
 

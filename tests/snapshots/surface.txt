@@ -433,9 +433,10 @@ ob generate resource
 ob generate resource --store
 ob generate route
 ob init
-ob init --agent-init
+ob init --agent
 ob init --api
 ob init --cli
+ob init --no-agent
 ob init --web
 ob install
 ob install --yes

@@ -6,19 +6,19 @@
 
 ---
 
-## 1. Generate `AGENTS.md` in Any Project (`--agent-init`)
+## 1. `AGENTS.md` in Every New Project (`--agent`, `--no-agent`)
 
-Add a concise, project-ready **`AGENTS.md`** guide to any existing or new Orbita project with one command:
+A new project gets a project-ready **`AGENTS.md`** by default:
 
 ```bash
-# Generate AGENTS.md in an existing project
-ob init --agent-init
+ob init --web my-app          # writes AGENTS.md too
+ob init --api my-api --no-agent   # opt out
 
-# Or generate it alongside a new project scaffold
-ob init --web --agent-init my-app
-ob init --api --agent-init my-api
-ob init --cli --agent-init my-cli
+# Add it to a project that already exists (writes only AGENTS.md)
+ob init --agent
 ```
+
+`--agent-init` is the old name of `--agent`: it still works and prints a deprecation notice.
 
 `AGENTS.md` teaches AI coding assistants your project's exact conventions:
 - `.tyl` + `.html` paired views (never React/JSX for server views) and `reactive()` / `signal()` for browser Islands.

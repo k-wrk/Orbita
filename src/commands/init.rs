@@ -5,15 +5,25 @@ use anyhow::Result;
 use crate::manifest::init_project;
 use crate::{docs_cli, generator};
 
+#[allow(clippy::too_many_arguments)]
 pub fn init(
     cwd: &Path,
     name: Option<String>,
     web: bool,
     api: bool,
     cli: bool,
-    agent_init: bool,
+    agent: bool,
+    no_agent: bool,
+    legacy_agent_init: bool,
 ) -> Result<()> {
-    if agent_init && !web && !api && !cli && name.is_none() {
+    if legacy_agent_init {
+        crate::deprecation::warn_known("ob init --agent-init");
+    }
+    let asked = agent || legacy_agent_init;
+    // A new project gets AGENTS.md unless `--no-agent`; `--agent` alone in an existing project
+    // writes only that file.
+    let agent_init = !no_agent;
+    if asked && !web && !api && !cli && name.is_none() {
         let path = docs_cli::generate_agents_md(cwd)?;
         let rel = path.strip_prefix(cwd).unwrap_or(&path);
         println!("Generated AI agent guide:\n  + {}", rel.display());

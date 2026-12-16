@@ -1,0 +1,73 @@
+//! `ob init`: AGENTS.md by default, `--agent`, `--no-agent` and the old `--agent-init`.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+fn empty(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ob-agent-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn ob(dir: &PathBuf, args: &[&str]) -> (bool, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_ob"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    (
+        out.status.success(),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
+}
+
+#[test]
+fn a_new_project_gets_agents_md_unless_no_agent_says_otherwise() {
+    let dir = empty("default");
+    let (ok, text) = ob(&dir, &["init"]);
+    assert!(ok, "{text}");
+    assert!(dir.join("AGENTS.md").exists(), "{text}");
+
+    let dir2 = empty("web");
+    assert!(ob(&dir2, &["init", "--web"]).0);
+    assert!(dir2.join("AGENTS.md").exists());
+
+    let dir3 = empty("no");
+    let (ok, text) = ob(&dir3, &["init", "--no-agent"]);
+    assert!(ok, "{text}");
+    assert!(!dir3.join("AGENTS.md").exists());
+    assert!(dir3.join("ob.toml").exists());
+    for d in [dir, dir2, dir3] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+#[test]
+fn agent_alone_writes_only_the_guide_and_the_old_spelling_works_with_a_warning() {
+    let dir = empty("alone");
+    let (ok, text) = ob(&dir, &["init", "--agent"]);
+    assert!(ok, "{text}");
+    assert!(dir.join("AGENTS.md").exists());
+    assert!(
+        !dir.join("ob.toml").exists(),
+        "--agent alone writes only AGENTS.md"
+    );
+    assert!(!text.contains("deprecated"), "{text}");
+
+    let old = empty("old");
+    let (ok, text) = ob(&old, &["init", "--agent-init"]);
+    assert!(ok, "{text}");
+    assert!(old.join("AGENTS.md").exists());
+    assert!(
+        text.contains("deprecated: ob init --agent-init") && text.contains("ob init --agent"),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(old);
+}

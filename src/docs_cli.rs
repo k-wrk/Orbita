@@ -204,7 +204,7 @@ local msg = i18n.t("errors.required", { field = "email" })
         topic: "cli",
         title: "Orbita (ob) CLI Commands",
         body: r#"# ob CLI Commands
-- `ob init [name] [--web | --api | --cli | --agent-init]`
+- `ob init [name] [--web | --api | --cli | --agent | --no-agent]`
 - `ob g app|route|component|migration|model|auth|command <target>` (`ob g model Post title:string:required`)
 - `ob run [--watch] [--allow-net --allow-read=. --allow-write=storage] <file|script>`
 - `ob test [path] [--database URL [--reset]]` (run against SQLite / Postgres / MySQL; --reset drops all tables before each file)

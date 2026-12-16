@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: 3be520ea362e697b -->
+<!-- surface-hash: a1eb906019e56756 -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -101,6 +101,11 @@ See the [testing guide](docs/guides/testing.md).
 ` info  <id>  GET    /path      200   3.4ms` replaces `[info] [<id>] GET    /path 200 3.4ms`, and `[watch] ...` became
 ` info  watch: ...`. A script that parses the text log should read the JSON format (`LOG_FORMAT=json`), which did not
 change. `Orbita HTTP server listening on` is now `server listening on`.
+
+### 🟢 `ob init` writes `AGENTS.md`; `--agent-init` is `--agent`
+
+A new project now gets `AGENTS.md` unless you pass `--no-agent`; existing projects are untouched. Replace
+`ob init --agent-init` with `ob init --agent` in scripts (the old spelling warns and works until 2.0).
 
 ---
 
