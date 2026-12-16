@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: 38d80373f13dee65 -->
+<!-- surface-hash: 8e4f31b4d9dc5d14 -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -37,6 +37,19 @@ ob test
 `ob doctor` reports configuration problems, pending migrations and dependency drift, so it
 is the fastest way to find out whether an upgrade affected you. `ob lint` and
 `ob fmt --check` catch syntax and layout drift.
+
+---
+
+## 0.9.19
+
+Nothing breaks. Everything in this version is additive.
+
+### 🟢 Pages that update
+
+`?partial=name` and `ctx:render_partial("name")` answer with only the `data-live="name"` block, and
+`/_orbita/live.js` is a bundled helper for `data-live-form`. A route that already used `?partial=` for its own
+meaning gets the block instead of the page: rename your parameter if you had one. See the
+[Pages that update guide](docs/guides/live-blocks.md).
 
 ---
 

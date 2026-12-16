@@ -260,6 +260,7 @@ ctx:json_raw
 ctx:not_found
 ctx:problem
 ctx:redirect
+ctx:render_partial
 ctx:set_cookie
 ctx:sse
 ctx:status

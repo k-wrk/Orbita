@@ -103,6 +103,9 @@ impl OrbRouter {
 
             let mut rendered =
                 self.render_paired_template(lua, tpl_key, route.style_key.as_deref(), data_tbl)?;
+            if let Some(resp) = self.partial_response(lua, ctx_tbl, &rendered)? {
+                return Ok(resp);
+            }
             rendered = self
                 .apply_layouts_to_html(lua, rendered, layouts, ctx_tbl)
                 .await?;
@@ -174,6 +177,9 @@ impl OrbRouter {
         // If the result is a .luax VNode, wrap it in the `_layout` files of the hierarchy
         if is_vnode(&result) && !layouts.is_empty() {
             let html = render_vnode(&result)?;
+            if let Some(resp) = self.partial_response(lua, ctx_tbl, &html)? {
+                return Ok(resp);
+            }
             let wrapped = self
                 .apply_layouts_to_html(lua, html, layouts, ctx_tbl)
                 .await?;

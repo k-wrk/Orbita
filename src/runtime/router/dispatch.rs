@@ -38,6 +38,11 @@ impl OrbRouter {
             if let Some(resp) = self.builtin_health(lua, &req, &decoded_path)? {
                 return Ok(resp);
             }
+            if method == "GET"
+                && let Some(resp) = self.builtin_live_script(lua, &decoded_path)?
+            {
+                return Ok(resp);
+            }
         }
 
         // 1. Check static mounts first for GET/HEAD

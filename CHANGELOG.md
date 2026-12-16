@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Partial responses and live blocks.** `?partial=name` (or `ctx:render_partial("name")`) answers with only the
+  element marked `data-live="name"`, without the layout; a missing block is a 404. `/_orbita/live.js`, embedded in
+  the binary, sends a `data-live-form` with `fetch`, swaps the block, keeps open `<details>` and never submits a
+  second time. See the guide *Pages that update*.
 - **`--dry-run`** for `ob db migrate`, `rollback` and `prepare`: prints the target and what would change, and reads
   the database without writing to it (a missing SQLite file is not created).
 - **A SQLite backup before a migration.** `migrate`, `rollback` and `prepare` copy a SQLite database to

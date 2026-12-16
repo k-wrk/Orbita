@@ -20,6 +20,7 @@ mod health;
 mod inspect;
 mod middleware;
 mod module;
+mod partial;
 mod problem;
 mod render;
 mod response;

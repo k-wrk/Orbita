@@ -17,6 +17,7 @@ pub(super) fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
     add_flash_and_cookie_methods(lua, &methods)?;
     add_body_methods(lua, &methods)?;
     add_response_methods(lua, &methods)?;
+    add_partial_method(lua, &methods)?;
 
     let mt = lua.create_table_with_capacity(0, 1)?;
     mt.raw_set("__index", methods)?;
@@ -266,6 +267,18 @@ fn add_body_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
         )?,
     )?;
     Ok(())
+}
+
+/// `ctx:render_partial("name")`: the page answers with only its `data-live="name"` block, the same
+/// thing `?partial=name` asks for.
+fn add_partial_method(lua: &Lua, methods: &Table) -> LuaResult<()> {
+    methods.raw_set(
+        "render_partial",
+        lua.create_function(|_, (this, name): (Table, String)| {
+            this.raw_set("__partial", name)?;
+            Ok(())
+        })?,
+    )
 }
 
 fn add_response_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
