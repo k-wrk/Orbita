@@ -453,6 +453,7 @@ fn web_and_api_scaffolds_ship_the_project_kit() {
         for skill in [
             "writing-orbita-apps",
             "writing-orbita-db",
+            "building-orbita-ui",
             "testing-orbita",
             "deploying-orbita",
         ] {

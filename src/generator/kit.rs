@@ -17,6 +17,10 @@ pub(super) const AGENT_SKILLS: &[(&str, &str)] = &[
         include_str!("../../templates/project_kit/skills/writing-orbita-db/SKILL.md"),
     ),
     (
+        "building-orbita-ui",
+        include_str!("../../templates/project_kit/skills/building-orbita-ui/SKILL.md"),
+    ),
+    (
         "testing-orbita",
         include_str!("../../templates/project_kit/skills/testing-orbita/SKILL.md"),
     ),

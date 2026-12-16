@@ -48,3 +48,11 @@ ob db migrate | ob db status | ob db rollback --steps 1 | ob db seed
 Each file has a `-- +migrate Up` and a `-- +migrate Down` section. Write the Down section for
 real, and never edit a migration that has already been applied elsewhere; add a new one.
 `ob doctor` warns about pending migrations and an unreachable database.
+
+## Habits that protect data
+
+- `ob db migrate`, `rollback`, `seed` and `ob resource apply` show what will change and ask. Without a terminal add
+  `--yes` only when the user told you to change that database; never run them on a database you did not create.
+- Take a copy with `ob db backup` (SQLite online backup), not `cp`. `--dry-run` shows the plan and writes nothing.
+- `ob resource apply` names the migration it writes; do not number migrations by hand.
+- Keep one source for default rows: a seed in `seeds/`, not the same rows in a migration and a script.

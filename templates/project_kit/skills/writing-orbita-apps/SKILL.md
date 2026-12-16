@@ -54,6 +54,11 @@ end)
   Sessions and tokens: `ob:auth`.
 - `ob routes` prints the registered routing table. If a route is missing, start there.
 
+- Uploads: `ctx:upload(field, { max_size, types })` returns the file or a problem+json answer to return; the type is
+  read from the bytes. Dates: `ob:time`. Fetch callers get JSON errors: `ctx:problem(status, detail, { code = ... })`.
+- `ob lint` knows the sharp edges (W004 to W008): `Model:delete(id)` removes nothing (use `destroy`), a loop variable
+  named `t`, a key written twice in a table, `form.submit()`.
+
 ## Before you say it is done
 
 ```bash

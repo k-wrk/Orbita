@@ -71,6 +71,7 @@ read (`ob docs <topic>`) instead of guessing an API.
 | :--- | :--- |
 | `writing-orbita-apps` | Adding routes, middleware, validation or templates. |
 | `writing-orbita-db` | Defining models, queries or migrations, for SQL (`ob:db`) and documents (`ob:mongo`). |
+| `building-orbita-ui` | Pages, forms, live blocks, assets, icons, uploads and checking a page in a browser. |
 | `testing-orbita` | Writing or running `*_test.tyl` tests. |
 | `deploying-orbita` | Preparing for production: secrets, build, Docker, health checks. |
 

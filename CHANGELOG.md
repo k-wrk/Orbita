@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A fifth agent skill, `building-orbita-ui`**, and updated `writing-orbita-apps`, `writing-orbita-db` and
+  `testing-orbita` (uploads, live blocks, assets, icons, realtime tests, the data-protection habits). The generated
+  `AGENTS.md` gained working rules: generate before writing by hand, run `ob fmt && ob test && ob lint`, relay what was
+  not verified, never push, publish or delete data unasked. `docs/guides/agent-decisions.md` records the nine decisions.
 - **`ob run` no longer prints `HTTP connection error: read header from client timeout`** for a connection that sat
   idle (a browser opens one ahead of time). A malformed request or any other protocol error is still reported. A
   client that sent part of a header and stalled is also quiet: the server cannot tell the two apart.

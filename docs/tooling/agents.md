@@ -58,8 +58,8 @@ ob search "reactive"
 
 ## 2b. Skills in your project
 
-`ob init --web` and `--api` also write four domain skills to `.agents/skills/`
-(`writing-orbita-apps`, `writing-orbita-db`, `testing-orbita`, `deploying-orbita`) that point the
+`ob init --web` and `--api` also write five domain skills to `.agents/skills/`
+(`writing-orbita-apps`, `writing-orbita-db`, `building-orbita-ui`, `testing-orbita`, `deploying-orbita`) that point the
 agent at the right commands and guides. See [Project Kit & Agent Skills](project-kit.md).
 
 ---
