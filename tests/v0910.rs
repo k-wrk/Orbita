@@ -146,6 +146,26 @@ end)
     );
 
     let lcov = fs::read_to_string(&lcov_path).expect("lcov file should be written");
+
+    // `--json` writes the lcov file too.
+    fs::remove_file(&lcov_path).unwrap();
+    let out = ob()
+        .current_dir(&dir)
+        .args([
+            "test",
+            "--json",
+            "--coverage",
+            "--lcov",
+            lcov_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(lcov_path.exists(), "--json skipped the lcov file");
     assert!(
         lcov.contains("SF:") && lcov.contains("math.tyl"),
         "lcov:\n{lcov}"

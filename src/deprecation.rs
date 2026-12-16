@@ -24,7 +24,7 @@ pub struct Item {
 pub const ITEMS: &[Item] = &[Item {
     what: "ob init --agent-init",
     instead: "ob init --agent",
-    since: "0.9.20",
+    since: "0.9.19",
 }];
 
 /// Warns about a registered item by its `what`. An unknown name is a bug in the caller.

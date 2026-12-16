@@ -34,7 +34,7 @@ This release also carries the work planned as 0.9.18 (validation, seeds, databas
 
 - **`ob init` writes `AGENTS.md` by default** in a new project (`--no-agent` opts out). `--agent` is the new name of
   `--agent-init`, which still works and prints a deprecation notice; `ob init --agent` alone in an existing project
-  writes only that file. An existing project is untouched.
+  writes only that file. An existing `AGENTS.md` is never overwritten.
 - **Terminal output of `ob run`.** The request log has fixed columns (level, id, method, path, status, duration);
   on a terminal the id is shortened to its last 8 characters and a long path is cut, in a pipe or CI both stay whole.
   The JSON log format is unchanged. `[watch]` and "server listening" lines use the same level column

@@ -17,7 +17,7 @@ removed before 1.0, as the compatibility policy allows for 0.x. What each of tho
 
 | Deprecated | Use instead | Since | Removed in |
 | :--- | :--- | :--- | :--- |
-| `ob init --agent-init` | `ob init --agent` | 0.9.20 | 2.0 |
+| `ob init --agent-init` | `ob init --agent` | 0.9.19 | 2.0 |
 
 ## Removed in 0.9.17
 

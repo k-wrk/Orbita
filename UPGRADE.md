@@ -68,6 +68,9 @@ code accepts both a boolean and the old text.
 
 ### 🟡 Database commands ask first, or need `--yes`
 
+The `justfile` and `infra/dev.sh` that `ob init` wrote call `ob db migrate`: on a terminal they now ask too.
+`ob db prepare` also records seeds, so a later `ob db seed` skips them. A seed that fails midway is not recorded.
+
 `ob db migrate`, `rollback`, `prepare`, `seed` and `ob resource apply` now print the target and what will change.
 On a terminal they ask for a `y`. **Without a terminal and with the `CI` environment variable unset they refuse**
 and say so in one line. A deploy script, a container entrypoint or a Makefile that runs one of them must add `--yes`
@@ -94,7 +97,7 @@ from the typed values above. See the [Validation guide](docs/guides/validation.m
 
 ### The rest of 0.9.19
 
-### 🟢 Pages that update
+### 🟡 Pages that update
 
 `?partial=name` and `ctx:render_partial("name")` answer with only the `data-live="name"` block, and
 `/_orbita/live.js` is a bundled helper for `data-live-form`. A route that already used `?partial=` for its own
@@ -155,7 +158,7 @@ change. `Orbita HTTP server listening on` is now `server listening on`.
 ### 🟢 `ob init` writes `AGENTS.md`; `--agent-init` is `--agent`
 
 A new project now gets `AGENTS.md` unless you pass `--no-agent`; existing projects are untouched. Replace
-`ob init --agent-init` with `ob init --agent` in scripts (the old spelling warns and works until 2.0).
+`ob init --agent-init` with `ob init --agent` in scripts; an `AGENTS.md` that already exists is never overwritten (the old spelling warns and works until 2.0).
 
 ### 🟡 `ob run dev` on a terminal opens a panel
 

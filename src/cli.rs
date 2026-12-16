@@ -329,7 +329,7 @@ pub enum Commands {
         #[arg(long, value_name = "FILE")]
         lcov: Option<PathBuf>,
 
-        /// Machine-readable JSON output: `{ ok, passed, failed, skipped, tests: [...] }`
+        /// Machine-readable JSON output: `{ ok, passed, failed, skipped, files, items: [...], summary }`
         #[arg(long, conflicts_with = "watch")]
         json: bool,
 

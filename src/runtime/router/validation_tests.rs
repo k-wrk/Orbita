@@ -139,3 +139,17 @@ async fn validated_values_follow_the_rules_that_imply_a_type() {
     "#)
     .await;
 }
+
+/// `NaN`, `inf` and `1e999` parse as numbers in Rust but are never a valid form value.
+#[tokio::test]
+async fn non_finite_numbers_are_refused() {
+    run(r#"
+        local rules = { n = "number", m = "number|max_value:100", k = "min_value:1" }
+        for _, bad in ipairs({ "NaN", "inf", "-inf", "infinity", "1e999" }) do
+            local r = post({ n = bad, m = bad, k = bad }, rules)
+            assert(r.errs and r.errs.n and r.errs.m and r.errs.k, bad)
+        end
+        assert(post({ n = "1e3", m = "99.5", k = "2" }, rules).errs == nil)
+    "#)
+    .await;
+}

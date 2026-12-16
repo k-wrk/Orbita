@@ -418,6 +418,11 @@ pub async fn run_tests(
         );
     }
     if json {
+        if opts.coverage
+            && let Some(lcov_path) = opts.lcov
+        {
+            write_lcov(&coverage_map, lcov_path)?;
+        }
         println!(
             "{}",
             test_report(

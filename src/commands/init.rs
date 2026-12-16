@@ -24,6 +24,10 @@ pub fn init(
     // writes only that file.
     let agent_init = !no_agent;
     if asked && !web && !api && !cli && name.is_none() {
+        if cwd.join("AGENTS.md").exists() {
+            println!("AGENTS.md already exists: kept as it is.");
+            return Ok(());
+        }
         let path = docs_cli::generate_agents_md(cwd)?;
         let rel = path.strip_prefix(cwd).unwrap_or(&path);
         println!("Generated AI agent guide:\n  + {}", rel.display());
@@ -60,7 +64,12 @@ pub fn init(
             cmd_init(cwd, name)?;
         }
         if agent_init {
+            let existed = cwd.join("AGENTS.md").exists();
             let path = docs_cli::generate_agents_md(cwd)?;
+            if existed {
+                println!("  = AGENTS.md (kept: it already exists)");
+                return Ok(());
+            }
             let rel = path.strip_prefix(cwd).unwrap_or(&path);
             println!("  + {} (AI agent guide)", rel.display());
         }

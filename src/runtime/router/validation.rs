@@ -70,18 +70,18 @@ fn check(rule: &str, value: &str, input: &Table) -> LuaResult<Option<Failure>> {
         }
     } else if let Some(bound) = rule.strip_prefix("min_value:") {
         if let Ok(limit) = bound.trim().parse::<f64>() {
-            return Ok(match value.parse::<f64>() {
-                Err(_) => fail("number", vec![]),
-                Ok(n) if n < limit => fail("min_value", vec![("min", bound.trim().to_string())]),
-                Ok(_) => None,
+            return Ok(match value.parse::<f64>().ok().filter(|n| n.is_finite()) {
+                None => fail("number", vec![]),
+                Some(n) if n < limit => fail("min_value", vec![("min", bound.trim().to_string())]),
+                Some(_) => None,
             });
         }
     } else if let Some(bound) = rule.strip_prefix("max_value:") {
         if let Ok(limit) = bound.trim().parse::<f64>() {
-            return Ok(match value.parse::<f64>() {
-                Err(_) => fail("number", vec![]),
-                Ok(n) if n > limit => fail("max_value", vec![("max", bound.trim().to_string())]),
-                Ok(_) => None,
+            return Ok(match value.parse::<f64>().ok().filter(|n| n.is_finite()) {
+                None => fail("number", vec![]),
+                Some(n) if n > limit => fail("max_value", vec![("max", bound.trim().to_string())]),
+                Some(_) => None,
             });
         }
     } else if let Some(allowed) = rule.strip_prefix("in:") {
@@ -106,7 +106,7 @@ fn check(rule: &str, value: &str, input: &Table) -> LuaResult<Option<Failure>> {
             return Ok(fail("after", vec![("other", other.to_string())]));
         }
     } else if rule == "number" {
-        if value.parse::<f64>().is_err() {
+        if !value.parse::<f64>().is_ok_and(f64::is_finite) {
             return Ok(fail("number", vec![]));
         }
     } else if rule == "integer" {

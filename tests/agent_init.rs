@@ -71,3 +71,19 @@ fn agent_alone_writes_only_the_guide_and_the_old_spelling_works_with_a_warning()
     let _ = std::fs::remove_dir_all(dir);
     let _ = std::fs::remove_dir_all(old);
 }
+
+#[test]
+fn an_existing_agents_md_is_never_overwritten() {
+    for args in [vec!["init", "--web"], vec!["init", "--agent"], vec!["init"]] {
+        let dir = empty("keep");
+        std::fs::write(dir.join("AGENTS.md"), "MY NOTES").unwrap();
+        let (ok, text) = ob(&dir, &args);
+        assert!(ok, "{text}");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("AGENTS.md")).unwrap(),
+            "MY NOTES",
+            "{args:?}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

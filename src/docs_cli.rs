@@ -334,8 +334,12 @@ pub fn search_docs(query: &str) -> Result<()> {
 
 /// Generates an `AGENTS.md` guide in `project_dir` tailored for AI coding agents
 /// (Claude Code, Cursor, Codex, Antigravity).
+/// An `AGENTS.md` that already exists is kept as it is.
 pub fn generate_agents_md(project_dir: &Path) -> Result<PathBuf> {
     let path = project_dir.join("AGENTS.md");
+    if path.exists() {
+        return Ok(path);
+    }
     let content = r#"# AGENTS.md — Orbita Project Guide for AI Coding Agents
 
 This project uses **Orbita (`ob`)** with **TypeLua (`.tyl`)** — modern Lua with optional gradual static typing, zero Node.js required.

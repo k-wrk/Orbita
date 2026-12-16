@@ -152,7 +152,7 @@ impl Panel {
             Event::Exit { tab, code } => {
                 self.tabs[tab].status = Status::Exited(code);
                 if tab == self.server {
-                    self.server_failed = true;
+                    self.server_failed = code != 0;
                     for (i, t) in self.tabs.iter_mut().enumerate() {
                         if i != self.server && t.status == Status::Running {
                             t.status = Status::Stopped;
@@ -243,7 +243,7 @@ impl Panel {
             }
             Status::Running => String::new(),
             Status::Exited(c) => format!("{} exited with {c}", tab.name),
-            Status::Stopped => format!("{} stopped: the server failed", tab.name),
+            Status::Stopped => format!("{} stopped: the server ended", tab.name),
         };
         let keys = "←/→ tab · ↑/↓ PgUp/PgDn scroll · End follow · q quit";
         let note = if note.is_empty() {
@@ -351,6 +351,27 @@ fn spawn(tab: usize, command: &str, dir: &Path, tx: &Sender<Event>) -> Result<u3
     Ok(pid)
 }
 
+/// Stops every process it holds when it goes out of scope, however `run` ends (an error, a panic).
+struct Children(Vec<u32>);
+
+impl Drop for Children {
+    fn drop(&mut self) {
+        for pid in &self.0 {
+            stop(*pid);
+        }
+        #[cfg(unix)]
+        {
+            std::thread::sleep(Duration::from_millis(300));
+            for pid in &self.0 {
+                let _ = Command::new("kill")
+                    .args(["-KILL", "--", &format!("-{pid}")])
+                    .stderr(Stdio::null())
+                    .status();
+            }
+        }
+    }
+}
+
 /// Stops a process and the children it started.
 fn stop(pid: u32) {
     #[cfg(unix)]
@@ -383,17 +404,16 @@ pub fn run(dir: &Path, script: &str, extra: &[String]) -> Result<i32> {
         full.push(' ');
         full.push_str(&format!("'{}'", a.replace('\'', "'\\''")));
     }
-    let mut pids = vec![spawn(0, &full, dir, &tx)?];
+    let mut children = Children(vec![spawn(0, &full, dir, &tx)?]);
     if with_worker {
-        pids.push(spawn(1, "ob worker", dir, &tx)?);
+        let worker = format!("\"${{{}:-ob}}\" worker", crate::toolchain::BIN_ENV);
+        children.0.push(spawn(1, &worker, dir, &tx)?);
     }
 
     let mut terminal = ratatui::init();
-    let result = event_loop(&mut terminal, &mut panel, &rx, &pids);
+    let result = event_loop(&mut terminal, &mut panel, &rx, &children.0);
     ratatui::restore();
-    for pid in &pids {
-        stop(*pid);
-    }
+    drop(children);
     result?;
     Ok(if panel.server_failed { 1 } else { 0 })
 }
@@ -410,7 +430,7 @@ fn event_loop(
             panel.apply(ev);
             if server_down {
                 // A server that is gone takes the others with it.
-                for pid in pids.iter().skip(1) {
+                for pid in pids {
                     stop(*pid);
                 }
             }
