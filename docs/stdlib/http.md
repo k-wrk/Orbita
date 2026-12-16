@@ -48,7 +48,7 @@ http.serve({
 }, app:handler())
 ```
 
-### Native TLS & ACME HTTP-01
+### Native TLS
 
 Pass a PEM certificate chain and private key either in `http.serve` or in `config.toml` to serve
 HTTPS directly (with automatic HTTP/1.1 and HTTP/2 ALPN negotiation via `rustls`):
@@ -71,12 +71,11 @@ host = "0.0.0.0"
 port = 443
 tls_cert = "/etc/certs/fullchain.pem"
 tls_key = "/etc/certs/privkey.pem"
-# Optional: serve /.well-known/acme-challenge/* from a directory
-acme_domain = "example.com"
-acme_cache_dir = "/var/lib/orbita/acme"
 ```
 
-`ob doctor` validates the configured PEM certificate and key files before you deploy.
+`ob doctor` validates the configured PEM certificate and key files before you deploy. Orbita does not
+obtain or renew certificates (no ACME): use certbot, Caddy or your platform, and point the paths at the
+files they write.
 
 ---
 

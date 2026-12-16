@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (BREAKING)
+
+- **`ob_sha256$` password hashes no longer verify.** `crypto.verify_password` returns `false` and prints one line.
+- **The deprecated names are removed and raise an error naming the replacement:** `router.rate_limit` `window_secs`
+  (use `window`), `jwt_sign` `expires_in` (use `ttl`) and the `loader` export of a route file (use `load`). The
+  deprecation registry is empty; the framework stays for later use.
+- **ACME challenge serving is removed:** `[server] acme_domain`, `acme_email` and `acme_cache_dir`, and the
+  `/.well-known/acme-challenge/` route. Certificates are issued and renewed outside Orbita.
+- **`Model:delete(id)` is an error** (it built a query that never ran); use `destroy(id)`.
+
 ### Added
 
 - **The surface and `UPGRADE.md` change together.** `tests/upgrade_contract.rs` fails when
@@ -22,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The frozen surface has a `[problem]` section (the keys of a problem+json document) and skips names that start
+  with `_`; the standard library overview marks each module stable or experimental.
 - `query:where_in` is listed in the frozen surface (it was missing from the hand-written `[userdata]` section).
 - Orbita is not published on crates.io: the `cargo-binstall` metadata was removed from `Cargo.toml` and the
   README, the install page and `UPGRADE.md` recommend `cargo install --git`.

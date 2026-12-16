@@ -1,12 +1,9 @@
 # Frozen surface. Regenerate with: UPDATE_SURFACE=1 cargo test --test surface
-# Sections [modules] [ctx] [config] [cli] are generated; [userdata] is maintained by hand.
+# Sections [modules] [ctx] [problem] [config] [cli] are generated; [userdata] is maintained by hand.
+# A module member whose name starts with `_` is private and is not listed.
 
 [modules]
 ob:admin
-ob:admin._config function
-ob:admin._css function
-ob:admin._css_etag function
-ob:admin._resources function
 ob:admin.mount function
 ob:admin.sources table
 ob:admin.sources.from_memory function
@@ -269,6 +266,16 @@ ctx:status
 ctx:text
 ctx:validate
 
+[problem]
+content-type application/problem+json; charset=utf-8
+problem.code string
+problem.detail string
+problem.instance string
+problem.request_id string
+problem.status number
+problem.title string
+problem.type string
+
 [config]
 admin.accent
 admin.theme
@@ -306,9 +313,6 @@ queue.redis_url
 queue.sqs_endpoint
 queue.sqs_region
 queue.store
-server.acme_cache_dir
-server.acme_domain
-server.acme_email
 server.host
 server.port
 server.tls_cert

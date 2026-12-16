@@ -1,4 +1,4 @@
-//! Native TLS (rustls + HTTP/1.1 & HTTP/2 ALPN) and ACME HTTP-01 challenge helper (OPS-02).
+//! Native TLS (rustls + HTTP/1.1 & HTTP/2 ALPN) (OPS-02). Certificates are managed outside Orbita.
 
 use std::fs::File;
 use std::io::BufReader;
@@ -13,12 +13,12 @@ use mlua::{Table, Value};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsAcceptor;
 
-/// Resolves optional TLS acceptor and ACME HTTP-01 challenge dir from Lua `opts` or `[server]` config.
-pub(super) fn resolve_server_tls_and_acme(
+/// Resolves the optional TLS acceptor from Lua `opts` or `[server]` config.
+pub(super) fn resolve_server_tls(
     opts: &Value,
     server_cfg: &crate::config::ServerConfig,
     project_dir: &Path,
-) -> mlua::Result<(Option<TlsAcceptor>, Option<PathBuf>)> {
+) -> mlua::Result<Option<TlsAcceptor>> {
     let from_opts = match opts {
         Value::Table(tbl) => tbl.get::<Table>("tls").ok().and_then(|t| {
             let cert = t.get::<String>("cert").ok()?;
@@ -50,19 +50,7 @@ pub(super) fn resolve_server_tls_and_acme(
     } else {
         None
     };
-    let acme_dir = if !server_cfg.acme_cache_dir.is_empty() {
-        let p = PathBuf::from(&server_cfg.acme_cache_dir);
-        Some(if p.is_absolute() {
-            p
-        } else {
-            project_dir.join(p)
-        })
-    } else if !server_cfg.acme_domain.is_empty() {
-        Some(project_dir.join("storage/acme"))
-    } else {
-        None
-    };
-    Ok((acceptor, acme_dir))
+    Ok(acceptor)
 }
 
 /// Performs the TLS handshake and serves HTTP/1.1 + HTTP/2 over the TLS stream.
@@ -162,43 +150,9 @@ pub fn load_tls_acceptor(cert_path: &Path, key_path: &Path) -> Result<TlsAccepto
     Ok(TlsAcceptor::from(Arc::new(cfg)))
 }
 
-/// Serves an ACME HTTP-01 challenge token from `<cache_dir>/<token>` when a request hits
-/// `/.well-known/acme-challenge/<token>`.
-pub fn resolve_acme_challenge(cache_dir: &Path, req_path: &str) -> Option<String> {
-    let token = req_path.strip_prefix("/.well-known/acme-challenge/")?;
-    if token.is_empty()
-        || !token
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    {
-        return None;
-    }
-    std::fs::read_to_string(cache_dir.join(token)).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn acme_challenge_rejects_traversal_and_serves_valid_token() {
-        let dir = std::env::temp_dir().join(format!("orbita-acme-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("tok_123-abc"), "key-auth-payload").unwrap();
-
-        assert_eq!(
-            resolve_acme_challenge(&dir, "/.well-known/acme-challenge/tok_123-abc"),
-            Some("key-auth-payload".to_string())
-        );
-        assert_eq!(
-            resolve_acme_challenge(&dir, "/.well-known/acme-challenge/../secret"),
-            None
-        );
-        assert_eq!(resolve_acme_challenge(&dir, "/other"), None);
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     #[test]
     fn validate_tls_files_rejects_missing_and_invalid_pem() {

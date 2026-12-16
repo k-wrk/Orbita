@@ -1237,18 +1237,17 @@ fn deprecation_warnings_print_once_and_can_be_silenced() {
 }
 
 #[test]
-fn the_rate_limit_window_secs_option_is_reported_as_deprecated() {
-    let p = Project::new("deprecation-ratelimit");
+fn the_removed_rate_limit_window_secs_option_fails_and_names_window() {
+    let p = Project::new("removed-ratelimit");
     p.write(
         "rl.tyl",
-        "local router = require('ob:router')\nrouter.rate_limit({ max = 1, window_secs = 60 })\nrouter.rate_limit({ max = 1, window = '1m' })\n",
+        "local router = require('ob:router')\nrouter.rate_limit({ max = 1, window = '1m' })\nrouter.rate_limit({ max = 1, window_secs = 60 })\n",
     );
     let out = p.ob(&["run", "rl.tyl", "--allow-read=."]);
     let err = String::from_utf8_lossy(&out.stderr).into_owned();
-    assert!(out.status.success(), "{err}");
-    assert_eq!(err.matches("deprecated:").count(), 1, "{err}");
+    assert!(!out.status.success(), "{err}");
     assert!(
-        err.contains("window_secs") && err.contains("will be removed in 2.0"),
+        err.contains("window_secs") && err.contains("removed") && err.contains("`window`"),
         "{err}"
     );
 }

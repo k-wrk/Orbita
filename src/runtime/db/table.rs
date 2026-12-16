@@ -321,8 +321,16 @@ impl UserData for OrbTable {
             },
         );
 
-        // DSL: Tasks:delete() -> DeleteBuilder
-        methods.add_method("delete", |lua, this, ()| {
+        // DSL: Tasks:delete() -> DeleteBuilder (`:where(...):exec()` runs it). Given an argument,
+        // the caller almost certainly meant `destroy(id)`: building a delete that never runs would
+        // silently remove nothing, so that is an error.
+        methods.add_method("delete", |lua, this, args: mlua::Variadic<Value>| {
+            if !args.is_empty() {
+                return Err(mlua::Error::RuntimeError(
+                    "delete() takes no arguments and only builds a query: use `destroy(id)` to remove a row, or `delete():where(...):exec()`"
+                        .into(),
+                ));
+            }
             lua.create_userdata(DeleteBuilder {
                 state: Arc::new(Mutex::new(DeleteState {
                     db: this.db.clone(),

@@ -4,39 +4,38 @@ Anything scheduled for removal still works, prints a warning once per process, a
 replacement:
 
 ```text
-deprecated: router.rate_limit option `window_secs` will be removed in 2.0, use `window` (for example `window = "1m"`)
+deprecated: <what> will be removed in 2.0, use <replacement>
 ```
 
 Removal happens only in a major release, after at least one minor release of warnings. Set
 `ORBITA_NO_DEPRECATIONS=1` to silence the warnings (for example in a CI log you are not ready to
 clean up). TypeLua libraries can raise the same warning with `ob.deprecate(what, instead)`.
 
-Nothing is removed before 2.0, and every item below is deprecated, not broken.
+Nothing is deprecated right now: the four items that were (the `window_secs` rate-limit option, the
+`expires_in` option of `jwt_sign`, the `loader` export of a route file and `ob_sha256$` password hashes)
+were removed before 1.0, as the compatibility policy allows for 0.x. What each one does now is below.
 
 | Deprecated | Use instead | Since | Removed in |
 | :--- | :--- | :--- | :--- |
-| `router.rate_limit` option `window_secs` | `window` (for example `window = "1m"`) | 0.8.0 | 2.0 |
-| `ob:auth` `jwt_sign` option `expires_in` | `ttl` (for example `{ ttl = "24h" }`) | 0.9.0 | 2.0 |
-| The `loader` export of a route file | `load` | 0.9.0 | 2.0 |
-| Password hashes in the legacy `ob_sha256$` format | `crypto.hash_password` (Argon2id) | 0.9.0 | 2.0 |
 
-## Migrating
+## Removed in 0.9.15
 
-**`window_secs`** is the old name of the rate-limit window. It is read as seconds; `window` also
-takes a duration string:
+Each of these now raises an error that names the replacement, so an application that still uses one
+fails loudly instead of changing behaviour.
+
+**`window_secs`** (`router.rate_limit`): use `window`, which takes seconds or a duration string:
 
 ```lua
 router.rate_limit({ max = 100, window = "1m" })
 ```
 
-**`expires_in`** in `jwt_sign` options was an undocumented alias. `ttl` takes seconds or a duration
-string:
+**`expires_in`** (`jwt_sign` options): use `ttl`, seconds or a duration string:
 
 ```lua
 local token = auth.jwt_sign({ sub = user.id }, nil, { ttl = "24h" })
 ```
 
-**`loader`** is the old name of the function that loads a page's data. Rename it:
+**`loader`** (a route file's data function): rename it to `load`:
 
 ```lua
 return {
@@ -46,16 +45,7 @@ return {
 }
 ```
 
-**Legacy password hashes** keep verifying, so nobody is locked out, but they are iterated SHA-256
-and fast to brute-force. Upgrade each one on the user's next successful login:
-
-```lua
-if crypto.verify_password(password, user.password_hash) then
-    if crypto.needs_rehash(user.password_hash) then
-        user.password_hash = crypto.hash_password(password)
-        user:save()
-    end
-end
-```
-
-See [Versioning policy](../index.md) for what is frozen at 1.0.
+**`ob_sha256$` password hashes** no longer verify: `crypto.verify_password` returns `false` for them and
+prints one line on stderr. They were iterated SHA-256 and fast to brute-force. Affected users must set a
+new password (a reset e-mail, an admin action); `crypto.hash_password` writes Argon2id. `crypto.needs_rehash`
+still returns `true` for any hash that is not Argon2.

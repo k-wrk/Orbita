@@ -22,8 +22,8 @@ local hash = crypto.hash_password(password)             -- Argon2id; store this
 local ok = crypto.verify_password(password, user.password_hash)
 ```
 
-Never store the password. If you inherited `ob_sha256$` hashes, they still verify; re-hash on the
-next login (see [Deprecations](deprecations.md)).
+Never store the password. Old `ob_sha256$` hashes do not verify any more: the user must set a new
+password, which `crypto.hash_password` stores as Argon2id (see [Deprecations](deprecations.md)).
 
 ## 2. Issue a token
 

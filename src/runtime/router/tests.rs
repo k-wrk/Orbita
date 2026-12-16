@@ -387,7 +387,7 @@ async fn security_middlewares_and_multipart_upload() {
         local app = router.new()
             :use(router.security_headers({ csp = "default-src 'self'" }))
             :use(router.cors({ origin = "https://orbita.dev", credentials = true }))
-            :use(router.rate_limit({ max = 2, window_secs = 60, path_prefix = "/limited" }))
+            :use(router.rate_limit({ max = 2, window = 60, path_prefix = "/limited" }))
             :get("/limited", function(ctx) return ctx:text("ok") end)
             :post("/upload", function(ctx)
                 local form = ctx:form()

@@ -489,8 +489,8 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     .and_then(|v| v.parse::<usize>().ok())
                     .unwrap_or(1)
                     .max(1);
-                let (tls_acceptor, acme_dir) =
-                    crate::runtime::stdlib::http::tls::resolve_server_tls_and_acme(
+                let tls_acceptor =
+                    crate::runtime::stdlib::http::tls::resolve_server_tls(
                         &opts,
                         &app_cfg.server,
                         &project_dir,
@@ -623,7 +623,6 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     let ws_conn = ws_handler.clone();
                     let served_conn = served.clone();
                     let remote_ip = peer_addr.ip().to_string();
-                    let acme_conn = acme_dir.clone();
 
                     let service = service_fn(move |req: Request<Incoming>| {
                         let lua_req = lua_conn.clone();
@@ -631,21 +630,8 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                         let ws_req = ws_conn.clone();
                         let served_req = served_conn.clone();
                         let ip = remote_ip.clone();
-                        let acme_req = acme_conn.clone();
                         async move {
                             served_req.fetch_add(1, Ordering::Relaxed);
-                            if let Some(ref dir) = acme_req
-                                && let Some(tok) =
-                                    crate::runtime::stdlib::http::tls::resolve_acme_challenge(
-                                        dir,
-                                        req.uri().path(),
-                                    )
-                            {
-                                return Ok::<_, std::convert::Infallible>(plain_error_response(
-                                    200,
-                                    &tok,
-                                ));
-                            }
                             if let Some(ws_fn) = ws_req
                                 && hyper_tungstenite::is_upgrade_request(&req) {
                                     return Ok::<_, std::convert::Infallible>(

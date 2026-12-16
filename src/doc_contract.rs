@@ -20,7 +20,7 @@ mod tests {
         ),
         (
             "rate_limit",
-            &["max", "window", "window_secs", "path_prefix", "trust_proxy"],
+            &["max", "window", "path_prefix", "trust_proxy"],
         ),
         ("csrf", &["exempt"]),
         ("security_headers", &["csp", "hsts", "frame_options"]),

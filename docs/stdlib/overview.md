@@ -10,6 +10,20 @@ Instead of hunting through dozens of third-party packages for routing, SQL pools
 
 ## Complete Module Catalog
 
+## Stability
+
+Every module is **stable** unless the table below says otherwise. From 1.0, a stable module's functions, methods and
+options follow [semantic versioning](https://semver.org/): they can be added to in a minor release and are only removed
+or changed in a major one. An **experimental** module may change in a minor release and is outside that promise.
+Names that start with `_` are private to the runtime and are not part of it either.
+
+| Module | Status | Note |
+| :--- | :--- | :--- |
+| `ob:feature` (inside `ob:context`) | experimental | Feature flags: the rule syntax may still change |
+| `ob:workflow` | experimental | Durable workflows: the step and signal API may still change |
+| `ob:admin` | stable | The admin UI mounted by `ob:admin`; its `resources/*.toml` keys are stable |
+| every other `ob:*` module | stable | Including `ob:sqlite`, the low-level driver under `ob:db` |
+
 ### Web, HTTP & Realtime
 | Module | Purpose | Required Permission |
 | :--- | :--- | :--- |

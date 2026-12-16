@@ -56,9 +56,6 @@ host           = "${HOST:127.0.0.1}"
 port           = 3000
 tls_cert       = ""                      # optional PEM certificate chain for native HTTPS
 tls_key        = ""                      # optional PEM private key for native HTTPS
-acme_domain    = ""                      # optional domain for /.well-known/acme-challenge/*
-acme_email     = ""                      # optional contact email for ACME automation
-acme_cache_dir = ""                      # directory serving ACME HTTP-01 challenge files
 
 [admin]
 theme  = "auto"                          # auto | silk | sunset

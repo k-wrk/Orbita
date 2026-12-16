@@ -9,23 +9,19 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                 .as_ref()
                 .and_then(|o| o.get::<usize>("max").ok())
                 .unwrap_or(100);
-            // `window` is the documented name; `window_secs` is kept as an
-            // alias. Previously only `window_secs` was read, so the `window`
-            // used by the scaffold and the guides was silently ignored.
+            // `window_secs` was removed in 0.9.15: an app that still sets it must not silently get the
+            // default window, so it is an error that names the replacement.
+            if let Some(o) = opts.as_ref()
+                && !matches!(o.get::<Value>("window_secs"), Ok(Value::Nil) | Err(_))
+            {
+                return Err(mlua::Error::RuntimeError(
+                    "router.rate_limit: `window_secs` was removed in 0.9.15, use `window` (for example `window = \"1m\"`)"
+                        .into(),
+                ));
+            }
             let window_secs = opts
                 .as_ref()
-                .and_then(|o| match o.get::<Value>("window") {
-                    Ok(Value::Nil) | Err(_) => {
-                        let legacy = o.get::<Value>("window_secs").ok()?;
-                        if !matches!(legacy, Value::Nil) {
-                            crate::deprecation::warn_known(
-                                "router.rate_limit option `window_secs`",
-                            );
-                        }
-                        Some(legacy)
-                    }
-                    Ok(v) => Some(v),
-                })
+                .and_then(|o| o.get::<Value>("window").ok())
                 .and_then(|v| match v {
                     Value::Integer(n) if n > 0 => Some(n as u64),
                     Value::Number(n) if n > 0.0 => Some(n as u64),

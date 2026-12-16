@@ -19,30 +19,9 @@ pub struct Item {
     pub since: &'static str,
 }
 
-/// Every deprecated item in the runtime. `docs/guides/deprecations.md` lists the same items (a
+/// Every deprecated item in the runtime (none since 0.9.15: the four that existed were removed before 1.0). `docs/guides/deprecations.md` lists the same items (a
 /// test keeps the two in step), and each one warns through [`warn_known`].
-pub const ITEMS: &[Item] = &[
-    Item {
-        what: "router.rate_limit option `window_secs`",
-        instead: "`window` (for example `window = \"1m\"`)",
-        since: "0.8.0",
-    },
-    Item {
-        what: "ob:auth jwt_sign option `expires_in`",
-        instead: "`ttl` (for example `{ ttl = \"24h\" }`)",
-        since: "0.9.0",
-    },
-    Item {
-        what: "the `loader` export of a route file",
-        instead: "`load`",
-        since: "0.9.0",
-    },
-    Item {
-        what: "password hashes in the legacy `ob_sha256$` format",
-        instead: "`crypto.hash_password` (Argon2id); re-hash on login when `crypto.needs_rehash(stored)` is true",
-        since: "0.9.0",
-    },
-];
+pub const ITEMS: &[Item] = &[];
 
 /// Warns about a registered item by its `what`. An unknown name is a bug in the caller.
 pub fn warn_known(what: &str) -> bool {

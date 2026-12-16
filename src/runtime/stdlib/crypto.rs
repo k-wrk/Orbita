@@ -46,17 +46,8 @@ pub(super) fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
 
     // Whether a stored hash should be upgraded.
     //
-    // Legacy `ob_sha256$…` hashes are iterated SHA-256: fast to brute-force on
-    // a GPU. They are still accepted for verification (removing them would
-    // lock out every existing user), but applications should re-hash the
-    // password on the next successful login:
-    //
-    //     if crypto.verify_password(pw, user.password_hash) then
-    //         if crypto.needs_rehash(user.password_hash) then
-    //             user.password_hash = crypto.hash_password(pw)
-    //             user:save()
-    //         end
-    //     end
+    // True for any stored hash that is not Argon2 (for example a stale one): the password must be
+    // set again. Legacy `ob_sha256$` hashes no longer verify at all since 0.9.15.
     t.set(
         "needs_rehash",
         lua.create_function(|_, stored: String| {
@@ -77,32 +68,19 @@ pub(super) fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
                     .is_ok());
             }
 
-            // Backward compatibility with legacy hashes `ob_sha256$...`
+            // `ob_sha256$` hashes (iterated SHA-256) stopped verifying in 0.9.15: they were fast to
+            // brute-force, and the deprecation warning had been out since 0.9.0. Say so once, so a
+            // failed login is not a mystery, and never accept them.
             if stored.starts_with("ob_sha256$") {
-                crate::deprecation::warn_known("password hashes in the legacy `ob_sha256$` format");
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                ONCE.call_once(|| {
+                    eprintln!(
+                        "ob:crypto: a legacy `ob_sha256$` password hash was rejected; it stopped verifying in 0.9.15. \
+                         The user must reset the password (`crypto.hash_password` writes Argon2id)."
+                    );
+                });
             }
-            let parts: Vec<&str> = stored.split('$').collect();
-            if parts.len() != 4 || parts[0] != "ob_sha256" {
-                return Ok(false);
-            }
-            let Ok(rounds) = parts[1].parse::<u32>() else {
-                return Ok(false);
-            };
-            let Ok(salt) = hex::decode(parts[2]) else {
-                return Ok(false);
-            };
-            let Ok(expected) = hex::decode(parts[3]) else {
-                return Ok(false);
-            };
-            let actual = derive_password_hash(password.as_bytes(), &salt, rounds);
-            if actual.len() != expected.len() {
-                return Ok(false);
-            }
-            let mut diff = 0u8;
-            for (a, b) in actual.iter().zip(expected.iter()) {
-                diff |= a ^ b;
-            }
-            Ok(diff == 0)
+            Ok(false)
         })?,
     )?;
 
@@ -144,20 +122,4 @@ pub(crate) fn generate_random_bytes(len: usize) -> Vec<u8> {
     }
     out.truncate(len);
     out
-}
-
-pub(super) fn derive_password_hash(password: &[u8], salt: &[u8], rounds: u32) -> [u8; 32] {
-    let mut digest = [0u8; 32];
-    let mut h = Sha256::new();
-    h.update(salt);
-    h.update(password);
-    digest.copy_from_slice(&h.finalize());
-    for _ in 1..rounds {
-        let mut r = Sha256::new();
-        r.update(digest);
-        r.update(salt);
-        r.update(password);
-        digest.copy_from_slice(&r.finalize());
-    }
-    digest
 }

@@ -76,7 +76,10 @@ fn modules_section() -> Vec<String> {
         local lines = {{}}
         local function sorted(t)
             local k = {{}}
-            for n in pairs(t) do k[#k + 1] = tostring(n) end
+            -- A name that starts with `_` is private by convention: not part of the surface.
+            for n in pairs(t) do
+                if tostring(n):sub(1, 1) ~= "_" then k[#k + 1] = tostring(n) end
+            end
             table.sort(k)
             return k
         end
@@ -116,6 +119,27 @@ fn ctx_section() -> Vec<String> {
         app:handle({ method = "GET", path = "/x", headers = {}, query = {} })
         table.sort(seen)
         return table.concat(seen, "\n")
+    "#,
+    );
+    out.lines().map(str::to_string).collect()
+}
+
+/// The keys of a problem+json document (RFC 7807): the standard members plus `code`, which
+/// `ctx:problem` and the framework errors add. Extension members are the application's.
+fn problem_section() -> Vec<String> {
+    let out = run_lua(
+        r#"
+        local router = require("ob:router")
+        local json = require("ob:json")
+        local app = router.new():get("/api/x", function(ctx)
+            return ctx:problem(422, "bad", { code = "validation_failed" })
+        end)
+        local res = app:handle({ method = "GET", path = "/api/x", query = {}, headers = {}, remote_addr = "10.1.1.1" })
+        local doc = json.decode(res.body)
+        local seen = {}
+        for k, v in pairs(doc) do seen[#seen + 1] = "problem." .. tostring(k) .. " " .. type(v) end
+        table.sort(seen)
+        return "content-type " .. tostring(res.headers["Content-Type"]) .. "\n" .. table.concat(seen, "\n")
     "#,
     );
     out.lines().map(str::to_string).collect()
@@ -199,7 +223,8 @@ fn cli_section() -> Vec<String> {
 }
 
 const HEADER: &str = "# Frozen surface. Regenerate with: UPDATE_SURFACE=1 cargo test --test surface\n\
-# Sections [modules] [ctx] [config] [cli] are generated; [userdata] is maintained by hand.\n";
+# Sections [modules] [ctx] [problem] [config] [cli] are generated; [userdata] is maintained by hand.\n\
+# A module member whose name starts with `_` is private and is not listed.\n";
 
 fn split_sections(text: &str) -> Vec<(String, Vec<String>)> {
     let mut out: Vec<(String, Vec<String>)> = Vec::new();
@@ -247,6 +272,7 @@ fn the_public_surface_matches_the_snapshot() {
     let generated = vec![
         ("modules", modules_section()),
         ("ctx", ctx_section()),
+        ("problem", problem_section()),
         ("config", config_section()),
         ("cli", cli_section()),
     ];

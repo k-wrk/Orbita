@@ -1,13 +1,16 @@
 use super::*;
 
-/// The data loader of a route table: `load`, or the deprecated name `loader`.
+/// The data loader of a route table: the `load` export. The old name `loader` was removed in 0.9.15.
 pub(super) fn route_load_fn(tbl: &Table) -> LuaResult<Function> {
     match tbl.get::<Function>("load") {
         Ok(f) => Ok(f),
-        Err(_) => {
-            let f = tbl.get::<Function>("loader")?;
-            crate::deprecation::warn_known("the `loader` export of a route file");
-            Ok(f)
+        Err(e) => {
+            if tbl.get::<Function>("loader").is_ok() {
+                return Err(mlua::Error::RuntimeError(
+                    "a route file exports `loader`, which was removed in 0.9.15: rename it to `load`".into(),
+                ));
+            }
+            Err(e)
         }
     }
 }

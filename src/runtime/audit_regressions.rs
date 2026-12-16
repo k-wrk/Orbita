@@ -8,19 +8,19 @@ fn rt() -> OrbRuntime {
     OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap()
 }
 
-/// M-01: the documented `window = "1m"` is honoured, and `window_secs` stays an alias.
+/// M-01: the documented `window = "1m"` is honoured; the old `window_secs` is an error since 0.9.15.
 #[tokio::test]
 async fn m01_rate_limit_window_option_is_read() {
     rt().eval_source(
         r#"
         local router = require("ob:router")
-        for _, opts in ipairs({ { max = 1, window = "1m" }, { max = 1, window_secs = 60 } }) do
+        for _, opts in ipairs({ { max = 1, window = "1m" }, { max = 1, window = 60 } }) do
             local app = router.new()
                 :use(router.rate_limit(opts))
                 :get("/x", function(ctx) return ctx:text("ok") end)
             local req = { method = "GET", path = "/x", remote_addr = "10.9.9.9", query = {} }
             assert(app:handle(req).status == 200)
-            assert(app:handle(req).status == 429, "limit not applied for " .. tostring(opts.window or opts.window_secs))
+            assert(app:handle(req).status == 429, "limit not applied for " .. tostring(opts.window))
         end
     "#,
         "@m01",
@@ -29,14 +29,13 @@ async fn m01_rate_limit_window_option_is_read() {
     .unwrap();
 }
 
-/// The legacy `window_secs` alias really sets the window (it used to be ignored, so the default
-/// window applied whatever the value).
+/// The window really sets `Retry-After`, and the removed `window_secs` is an error that names `window`.
 #[tokio::test]
-async fn rate_limit_window_secs_alias_sets_the_window() {
+async fn rate_limit_window_sets_the_window_and_window_secs_is_an_error() {
     rt().eval_source(
         r#"
         local router = require("ob:router")
-        for _, case in ipairs({ { { max = 1, window_secs = 7 }, "7" }, { { max = 1, window = "9s" }, "9" } }) do
+        for _, case in ipairs({ { { max = 1, window = 7 }, "7" }, { { max = 1, window = "9s" }, "9" } }) do
             local app = router.new()
                 :use(router.rate_limit(case[1]))
                 :get("/x", function(ctx) return ctx:text("ok") end)
@@ -46,6 +45,8 @@ async fn rate_limit_window_secs_alias_sets_the_window() {
             assert(res.status == 429)
             assert(res.headers["Retry-After"] == case[2], "Retry-After was " .. tostring(res.headers["Retry-After"]))
         end
+        local ok, err = pcall(router.rate_limit, { max = 1, window_secs = 7 })
+        assert(not ok and tostring(err):find("window_secs", 1, true) and tostring(err):find("`window`", 1, true), tostring(err))
     "#,
         "@window_alias",
     )
@@ -75,7 +76,7 @@ async fn m11_cors_vary_and_path_prefix() {
     .unwrap();
 }
 
-/// M-08: legacy password hashes are flagged for a transparent re-hash.
+/// M-08: legacy `ob_sha256$` hashes are flagged for re-hash and, since 0.9.15, never verify.
 #[tokio::test]
 async fn m08_legacy_hashes_need_rehash() {
     rt().eval_source(
@@ -86,6 +87,7 @@ async fn m08_legacy_hashes_need_rehash() {
         assert(crypto.needs_rehash(fresh) == false)
         assert(crypto.verify_password("s3cret", fresh) == true)
         assert(crypto.verify_password("wrong", fresh) == false)
+        assert(crypto.verify_password("pw", "ob_sha256$1000$abcd$ef01") == false)
     "#,
         "@m08",
     )
@@ -282,8 +284,9 @@ mod deprecation_regressions {
             assert(day.exp - day.iat == 86400, "wrong lifetime: " .. tostring(day.exp - day.iat))
             assert(claims({ ttl = 90 }).exp - claims({ ttl = 90 }).iat == 90)
             assert(claims({ ttl = "15m" }).exp - claims({ ttl = "15m" }).iat == 900)
-            -- the deprecated alias still works
-            assert(claims({ expires_in = 60 }).exp)
+            -- the old alias was removed in 0.9.15: an error that names `ttl`
+            local gone, gone_err = pcall(auth.jwt_sign, { sub = "1" }, secret, { expires_in = 60 })
+            assert(not gone and tostring(gone_err):find("ttl", 1, true), tostring(gone_err))
             -- no option: no expiry, as before
             assert(claims(nil).exp == nil)
 
@@ -300,7 +303,7 @@ mod deprecation_regressions {
     }
 
     #[test]
-    fn a_route_file_may_export_load_or_the_deprecated_loader() {
+    fn a_route_file_exports_load_and_the_old_loader_name_is_an_error() {
         use crate::runtime::router::route_load_fn_for_tests as route_load_fn;
         let lua = mlua::Lua::new();
         let load: mlua::Table = lua.load("return { load = function() end }").eval().unwrap();
@@ -310,7 +313,8 @@ mod deprecation_regressions {
             .unwrap();
         let none: mlua::Table = lua.load("return { page = function() end }").eval().unwrap();
         assert!(route_load_fn(&load).is_ok());
-        assert!(route_load_fn(&old).is_ok());
+        let err = route_load_fn(&old).unwrap_err().to_string();
+        assert!(err.contains("loader") && err.contains("`load`"), "{err}");
         assert!(route_load_fn(&none).is_err());
     }
 }

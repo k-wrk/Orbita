@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: 79ff68476756f9ca -->
+<!-- surface-hash: 5a95039995c1615b -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -37,6 +37,46 @@ ob test
 `ob doctor` reports configuration problems, pending migrations and dependency drift, so it
 is the fastest way to find out whether an upgrade affected you. `ob lint` and
 `ob fmt --check` catch syntax and layout drift.
+
+---
+
+## 0.9.15
+
+### 🔴 `ob_sha256$` password hashes no longer verify
+
+`crypto.verify_password` returns `false` for a hash in the old `ob_sha256$…` format (iterated SHA-256) and prints one
+line on stderr. Nobody with such a hash can log in until the password is set again.
+**What to do:** find them (`SELECT COUNT(*) FROM users WHERE password_hash LIKE 'ob_sha256$%'`) and send those
+users a password reset; `crypto.hash_password` stores Argon2id.
+
+### 🟡 Three deprecated names are now errors
+
+Each raises an error that names the replacement, so a test or the first request finds it:
+
+| Removed | Use |
+| :--- | :--- |
+| `router.rate_limit({ window_secs = 60 })` | `window = 60` or `window = "1m"` |
+| `auth.jwt_sign(claims, secret, { expires_in = 3600 })` | `ttl = 3600` or `ttl = "1h"` |
+| a route file that exports `loader` | export `load` |
+
+### 🟡 ACME challenge serving is gone
+
+`[server] acme_domain`, `acme_email` and `acme_cache_dir` no longer exist (an unknown key is a config error), and
+Orbita no longer answers `/.well-known/acme-challenge/*`. **What to do:** let the reverse proxy, certbot or Caddy
+handle the challenge and point `tls_cert` / `tls_key` at the certificate files they write.
+
+### 🟡 `Model:delete(id)` is an error
+
+`delete()` builds a query (`Model:delete():where(...):exec()`); given an argument it used to build a query that never
+ran, so nothing was removed. It now raises an error that points at `destroy(id)`.
+
+### 🟢 Contract changes
+
+- `tests/snapshots/surface.txt` has a `[problem]` section (the keys of a problem+json document) and no longer lists
+  names that start with `_` (private by convention): `ob:admin._config`, `_css`, `_css_etag` and `_resources`.
+- `query:where_in` is listed in the frozen surface.
+- The standard library overview marks each module stable or experimental (`ob:feature` and `ob:workflow` are experimental).
+- Orbita is not published on crates.io: install with `cargo install --git`, the installers or a package manager.
 
 ---
 
