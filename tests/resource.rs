@@ -348,7 +348,7 @@ fn references_scope_timestamps_enums_and_registration() {
     let p = Project { dir };
     p.ok(&["init", "--web"]);
     // The web scaffold ships a test that passes.
-    assert!(p.ok(&["test"]).contains("3 passed"));
+    assert!(p.ok(&["test"]).contains("4 passed"));
     assert!(
         p.read("src/apps/home/routes/_404.html")
             .contains("lang=\"en\"")

@@ -1,0 +1,21 @@
+<h1>Pages that update</h1>
+<p>Add a note: only the list below is replaced, with no reload.</p>
+
+<form method="post" action="/live" data-live-form="notes">
+  <input type="hidden" name="_csrf" value="{{ ctx.csrf_token }}">
+  <input name="text" placeholder="A note" required maxlength="80">
+  <button>Add</button>
+  <p data-live-error hidden>Could not save. Try again.</p>
+</form>
+
+<div data-live="notes">
+  <p>{{ count }} note(s)</p>
+  <ul>
+    @for (note in notes) {
+      <li>{{ note }}</li>
+    } @empty {
+      <li>Nothing yet.</li>
+    }
+  </ul>
+</div>
+<script src="/_orbita/live.js" defer></script>

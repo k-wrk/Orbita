@@ -7,6 +7,13 @@ describe("home", function()
         expect(res.body:find("<html", 1, true) ~= nil).to_be(true)
     end)
 
+    test("the live page answers with only its block when asked", function()
+        local res = create_app():handle({ method = "GET", path = "/live", query = { partial = "notes" }, headers = {} })
+        expect(res.status).to_be(200)
+        expect(res.body:find("data-live=\"notes\"", 1, true) ~= nil).to_be(true)
+        expect(res.body:find("<html", 1, true)).to_be(nil)
+    end)
+
     test("an unknown path renders the 404 page", function()
         local res = create_app():handle({ method = "GET", path = "/nope", headers = {} })
         expect(res.status).to_be(404)

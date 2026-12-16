@@ -153,6 +153,19 @@ include = ["public/**"]
         &mut created,
     )?;
 
+    for ext in ["tyl", "html"] {
+        let body = if ext == "tyl" {
+            include_str!("../../templates/init_web_project/src/apps/home/routes/live.tyl")
+        } else {
+            include_str!("../../templates/init_web_project/src/apps/home/routes/live.html")
+        };
+        write_if_missing(
+            &project_dir.join(format!("src/apps/home/routes/live.{ext}")),
+            body,
+            &mut created,
+        )?;
+    }
+
     write_if_missing(
         &project_dir.join("src/apps/home/home_test.tyl"),
         include_str!("../../templates/init_web_project/src/apps/home/home_test.tyl"),

@@ -42,6 +42,7 @@ This release also carries the work planned as 0.9.18 (validation, seeds, databas
 
 ### Added
 
+- **`ob init --web` writes a `/live` example page** that updates one block without a reload, with a test.
 - **A development panel for `ob run dev`** (a terminal UI, like `php artisan dev`): tabs for the server, the queue
   worker (only with `[queue]`) and the file watch, scrollable history, and a clean terminal on exit. `--no-tui` (or
   `ORBITA_NO_TUI=1`, or output that is not a terminal) keeps the plain output. It is the default Cargo feature `tui`

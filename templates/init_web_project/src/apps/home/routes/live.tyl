@@ -1,0 +1,17 @@
+-- A page that updates one block without a reload (see `ob docs guides/live-blocks`).
+-- Replace the in-memory list with a model when you keep the data.
+local notes = {}
+
+return {
+    load = function(ctx)
+        return { notes = notes, count = #notes }
+    end,
+
+    action = function(ctx)
+        local data, errs = ctx:validate({ text = "required|max:80" })
+        if not errs then
+            table.insert(notes, data.text)
+        end
+        return ctx:redirect("/live", 303)
+    end,
+}

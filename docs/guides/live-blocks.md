@@ -3,6 +3,8 @@
 A screen that changes one region without a reload needs three things: a way to ask the server for just that
 region, a form that sends with `fetch`, and a swap that does not lose the reader's place. Orbita ships all three.
 
+`ob init --web` writes a working example at `/live` (`routes/live.tyl` and `live.html`): copy it.
+
 ## Mark the block
 
 Put `data-live="name"` on the element that changes. The name is the block's name on that page.
