@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`ob g icon <name> [--solid]`** copies a Heroicons (MIT) icon into `public/icons/` and adds a CSS class
+  (`.icon-<name>`, a mask that takes the text colour) to `public/icons/icons.css`. Idempotent; a missing name lists
+  the near matches; the licence text is copied with the first icon and ships with the 360 KB icon table embedded in the binary.
 - **Testing realtime.** `broadcast.connect(request?)` is a test client for WebSocket delivery (`subscribe` through
   the real authorizers, `wait`, `received`, `close`) and `broadcast.collect_sse(response, opts)` reads a streaming
   SSE route without a network. `ob test` gives each test file its own copy of the migrated database, so two files

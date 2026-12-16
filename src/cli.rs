@@ -521,6 +521,14 @@ pub enum GenerateKind {
         /// Language tag (e.g. pt-BR, es, fr); `en` and `pt-BR` ship translated
         language: String,
     },
+    /// Copy a Heroicons icon into public/icons/ and add its CSS class: `ob g icon bell`
+    Icon {
+        /// Icon name (e.g. bell, arrow-up, check-circle)
+        name: String,
+        /// The solid style instead of the outline one
+        #[arg(long)]
+        solid: bool,
+    },
     /// Generate a custom project command in src/commands/<name>.tyl (Artisan style)
     Command {
         /// Command name (e.g. users:prune or report_daily)

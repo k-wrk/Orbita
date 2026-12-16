@@ -15,6 +15,7 @@ follows Orbita's project layout and never overwrites existing hand-written files
 | `ob g resource <name> [fields...]` | Declarative `resources/<name>.toml` + model, CRUD routes, validation, migration, and test |
 | `ob g auth` | Complete Argon2id authentication module (login, register, logout, signed session middleware) |
 | `ob g migration <name>` | Sequential `migrations/NNN_<name>.sql` with `-- +migrate Up` and `-- +migrate Down` |
+| `ob g icon <name>` | One [Heroicons](https://heroicons.com) icon in `public/icons/` and its CSS class |
 | `ob g locale <lang>` | Message catalogue in `locales/<lang>.toml` for `ob:i18n` |
 | `ob g command <name>` | Custom Artisan-style CLI command in `src/commands/<name>.tyl` (`ob cmd <name>`) |
 
@@ -185,6 +186,26 @@ ob g locale es
 ready for translation.
 
 ---
+
+## Icon (`ob g icon`)
+
+```bash
+ob g icon bell              # outline style
+ob g icon bell --solid      # solid style: icon-bell-solid
+```
+
+Copies the icon to `public/icons/bell.svg`, adds `.icon-bell` to `public/icons/icons.css` (created on the first
+run) and prints how to use it:
+
+```html
+<link rel="stylesheet" href="{{ asset('icons/icons.css') }}" />
+<span class="icon icon-bell"></span>
+```
+
+The icon takes the text colour and a size of `1.25em`; set `font-size` or `width`/`height` to change it. Running the
+command again changes nothing. A name that does not exist lists the nearest ones. The set is
+[Heroicons](https://github.com/tailwindlabs/heroicons) 2.2.0 (324 icons, 24 px, outline and solid), MIT licensed; the
+licence text is copied to `public/icons/LICENSE-heroicons` with the first icon.
 
 ## Custom CLI Command (`ob g command`)
 

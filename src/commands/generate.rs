@@ -83,6 +83,25 @@ pub fn generate(cwd: &Path, kind: GenerateKind) -> Result<()> {
             }
             println!("\nTurn it on in config.toml:\n  [app]\n  locale = \"{language}\"");
         }
+        GenerateKind::Icon { name, solid } => {
+            let r = generator::generate_icon(cwd, &name, solid)?;
+            let rel = |p: &Path| p.strip_prefix(cwd).unwrap_or(p).display().to_string();
+            if !r.svg_written && !r.css_added {
+                println!("{} is already in the project; nothing changed.", r.class);
+            } else {
+                println!("Icon:");
+                if r.svg_written {
+                    println!("  + {}", rel(&r.svg));
+                }
+                if r.css_added {
+                    println!("  ~ {}", rel(&r.css));
+                }
+            }
+            println!(
+                "\nLink the stylesheet once, then use the class:\n  <link rel=\"stylesheet\" href=\"{{{{ asset('icons/icons.css') }}}}\" />\n  <span class=\"icon {}\"></span>",
+                r.class
+            );
+        }
         GenerateKind::Command { name } => {
             let path = generator::generate_command(cwd, &name)?;
             let rel = path.strip_prefix(cwd).unwrap_or(&path);

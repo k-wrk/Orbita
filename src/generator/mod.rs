@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 
 mod generate;
 mod helpers;
+mod icons;
 mod kit;
 mod locale;
 mod model;
@@ -18,6 +19,7 @@ mod resource_rules;
 
 pub use generate::*;
 use helpers::*;
+pub use icons::*;
 pub use locale::*;
 pub use model::*;
 pub use projects::*;

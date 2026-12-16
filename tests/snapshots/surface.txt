@@ -423,6 +423,8 @@ ob generate app
 ob generate auth
 ob generate command
 ob generate component
+ob generate icon
+ob generate icon --solid
 ob generate locale
 ob generate migration
 ob generate model

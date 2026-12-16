@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: 1cb88a7a4c74a0f8 -->
+<!-- surface-hash: 9dc0e82d952cf6cf -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -77,6 +77,10 @@ that relied on rows left by an earlier file must create them itself.
 ### 🟢 Testing realtime
 
 `broadcast.connect` and `broadcast.collect_sse` are new. See the [testing guide](docs/guides/testing.md).
+
+### 🟢 `ob g icon`
+
+A new generator; nothing existing changes.
 
 ---
 
