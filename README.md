@@ -208,7 +208,7 @@ Orbita is heading to **v1.0.0**. Every release is summarised in
 | **0.9.12** | Admin UI graduated — store-agnostic `admin.sources` (SQL, Mongo, memory), resource auto-config, offline themes, FK dropdowns, and `/admin/queue` |
 | **0.9.13** | Toolchain & Windows — `install.ps1` PowerShell installer, `ob upgrade`, `ob self prune`, and `ob.lock` Orbita version locking |
 | **0.9.14** | Production operations — shared Redis rate limiting, native TLS + ACME HTTP-01, Windows ARM64 & Linux musl binaries, and optional Cargo features per backend |
-| **0.9.16** | Distribution — `orbita-cli` crates.io packaging, `cargo-binstall` musl/Win-ARM64 targets, and Homebrew/Scoop/Winget manifest generator |
+| **0.9.16** | Distribution — the `orbita-cli` package name (Orbita is not published on crates.io), musl/Win-ARM64 targets, and Homebrew/Scoop/Winget manifest generator |
 | **0.9.17** | Surface audit — deprecated names and ACME serving removed, `ob_sha256$` hashes no longer verify, `problem+json` shape and module stability frozen, `UPGRADE.md` tied to the surface |
 | **0.9.19** | Everyday work — pages that update (`data-live`), validation with typed values, safer `ob db` commands, uploads, `ob:time`, Heroicons, a terminal panel for `ob run dev`, `--json` on `ob test`/`ob lint`/`ob db status`, `AGENTS.md` by default |
 | **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |
