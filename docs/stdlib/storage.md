@@ -68,6 +68,53 @@ local download_url = s3:signed_url("invoices/2026-04.pdf", {
 
 ---
 
+## Uploads: check, store, show
+
+`ctx:upload(field, opts)` takes the file from a multipart form and checks it. It returns `file, nil`, or
+`nil, response`, where `response` is a problem+json answer you return as it is.
+
+```lua
+local storage = require("ob:storage")
+
+return {
+    action = function(ctx)
+        local file, refusal = ctx:upload("avatar", {
+            max_size = "2mb",           -- bytes, or "500kb" / "2mb"
+            types = { "image/*" },      -- see the table below
+        })
+        if refusal then return refusal end
+
+        local key = "avatars/" .. ctx.user.id .. "." .. file.type:match("/(%w+)")
+        storage.disk():put(key, file.data, { content_type = file.type })
+        return ctx:redirect("/profile")
+    end,
+}
+```
+
+| Refusal | Status | `code` |
+|---|---|---|
+| No such file in the form (unless `required = false`) | 422 | `upload_missing` |
+| Larger than `max_size` | 413 | `upload_too_large` |
+| Content is not one of `types` | 415 | `upload_type_not_allowed` |
+
+**The type comes from the bytes**, not from the file name or the `Content-Type` the browser sent: a script
+renamed `photo.png` is refused. `file.type` is the type found; `file.content_type` is what the client claimed.
+`image/*` means PNG, JPEG, GIF and WebP only. SVG can carry script, so it passes only when you list
+`image/svg+xml` yourself. `text/csv`, `text/markdown` and `application/json` accept text content.
+
+To show a stored image in the page, `storage.inline(bytes)` answers with the image, `X-Content-Type-Options:
+nosniff` and a private cache. It serves raster images only and returns `nil, reason` for anything else (SVG
+included):
+
+```lua
+GET = function(ctx)
+    local resp, why = storage.inline(storage.disk():get("avatars/" .. ctx.params.name))
+    return resp or ctx:not_found()
+end
+```
+
+---
+
 ## Testing with `storage.fake()`
 
 ```lua

@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: 8e4f31b4d9dc5d14 -->
+<!-- surface-hash: e10852eeb6bf1f43 -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -56,6 +56,12 @@ meaning gets the block instead of the page: rename your parameter if you had one
 Outside production `public/` is sent with `Cache-Control: no-cache` (it was one hour unless `--watch` was on), so a
 browser asks again and gets a `304` when nothing changed. Replace a hand-written `?v=3` with `{{ asset('app.css') }}`;
 `ob lint` now warns on the old form (`W004`). Nothing to do if you already used `asset()`.
+
+### 🟢 Uploads
+
+`ctx:upload` and `storage.inline` are new. Code that reads `ctx:files()` and checks `content_type` itself keeps
+working, but that value is the client's claim: switch to `ctx:upload` for anything that matters. See
+[Storage](docs/stdlib/storage.md).
 
 ---
 

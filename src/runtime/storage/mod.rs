@@ -128,6 +128,34 @@ pub fn build_storage_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> 
         })?,
     )?;
 
+    // storage.inline(bytes) -> response | nil, reason
+    // Serves an image in the page: only raster types, a private cache and no content sniffing.
+    // SVG is refused because it can carry script.
+    t.set(
+        "inline",
+        lua.create_function(|lua, bytes: Option<mlua::String>| {
+            let Some(bytes) = bytes else {
+                return Ok((Value::Nil, Some("no such file".to_string())));
+            };
+            let data = bytes.as_bytes();
+            let mime = crate::runtime::upload::sniff(&data);
+            if !crate::runtime::upload::is_raster(mime) {
+                return Ok((Value::Nil, Some(format!("{mime} is not served inline"))));
+            }
+            let resp = lua.create_table()?;
+            resp.set("__orb_response", true)?;
+            resp.set("status", 200)?;
+            let h = lua.create_table()?;
+            h.set("Content-Type", mime)?;
+            h.set("X-Content-Type-Options", "nosniff")?;
+            h.set("Cache-Control", "private, max-age=3600")?;
+            h.set("Content-Disposition", "inline")?;
+            resp.set("headers", h)?;
+            resp.set("body", lua.create_string(&*data)?)?;
+            Ok((Value::Table(resp), None))
+        })?,
+    )?;
+
     Ok(t)
 }
 

@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Upload helpers.** `ctx:upload(field, { max_size, types })` returns the file or a problem+json answer (413, 415,
+  422), judging the type from the file's bytes rather than its name; `image/*` never includes SVG.
+  `storage.inline(bytes)` serves a raster image with `nosniff` and a private cache and refuses everything else.
 - **Static files are revalidated outside production** (`Cache-Control: no-cache`, with the `ETag`), not only under
   `--watch`, so an edit to `public/` shows at once; production keeps `immutable` for a hashed `?v=` URL and one hour
   for the rest. `asset("name")` re-hashes a file when its modification time changes (it used to keep the first hash

@@ -238,6 +238,7 @@ ob:storage
 ob:storage.configure function
 ob:storage.disk function
 ob:storage.fake function
+ob:storage.inline function
 ob:storage.restore function
 ob:workflow
 ob:workflow.configure function
@@ -265,6 +266,7 @@ ctx:set_cookie
 ctx:sse
 ctx:status
 ctx:text
+ctx:upload
 ctx:validate
 
 [problem]

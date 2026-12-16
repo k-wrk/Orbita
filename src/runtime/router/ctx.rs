@@ -18,6 +18,7 @@ pub(super) fn get_or_init_ctx_metatable(lua: &Lua) -> LuaResult<Table> {
     add_body_methods(lua, &methods)?;
     add_response_methods(lua, &methods)?;
     add_partial_method(lua, &methods)?;
+    upload::add_upload_method(lua, &methods)?;
 
     let mt = lua.create_table_with_capacity(0, 1)?;
     mt.raw_set("__index", methods)?;

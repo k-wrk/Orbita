@@ -31,6 +31,9 @@ mod static_files;
 #[cfg(test)]
 mod tests;
 mod trie;
+mod upload;
+#[cfg(test)]
+mod upload_tests;
 mod validation;
 #[cfg(test)]
 mod validation_tests;

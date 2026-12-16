@@ -24,6 +24,7 @@ pub mod stdlib;
 #[cfg(test)]
 mod stdlib_tests;
 pub mod storage;
+pub mod upload;
 pub(crate) mod validation_messages;
 pub(crate) mod validation_rules;
 pub mod workflow;
