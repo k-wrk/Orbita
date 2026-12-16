@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Lint rules for sharp edges**: `W005` (`Model:delete(...)` that removes nothing), `W006` (a template loop
+  variable named like a global), `W007` (a table key written twice) and `W008` (`form.submit()`). Each is a warning;
+  the web scaffold lints clean. `{{{ raw }}}` without the `ob:trusted-html` marker was already `W001`.
 - **`ob g icon <name> [--solid]`** copies a Heroicons (MIT) icon into `public/icons/` and adds a CSS class
   (`.icon-<name>`, a mask that takes the text colour) to `public/icons/icons.css`. Idempotent; a missing name lists
   the near matches; the licence text is copied with the first icon and ships with the 360 KB icon table embedded in the binary.

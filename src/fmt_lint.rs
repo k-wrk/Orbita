@@ -497,10 +497,15 @@ pub fn lint_source(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
         }
         diags.extend(lint_raw_interpolation(filename, raw));
         diags.extend(lint_hand_written_version(filename, raw));
+        diags.extend(crate::lint_rules::lint_loop_shadow(filename, raw));
+        diags.extend(crate::lint_rules::lint_form_submit(filename, raw));
         return diags;
     }
 
     diags.extend(lint_inline_secret(filename, raw));
+    diags.extend(crate::lint_rules::lint_delete(filename, raw));
+    diags.extend(crate::lint_rules::lint_duplicate_keys(filename, raw));
+    diags.extend(crate::lint_rules::lint_form_submit(filename, raw));
 
     // 1b. Components that return markup as a string are escaped by the
     //     renderer, which is often a surprise. The warning points to

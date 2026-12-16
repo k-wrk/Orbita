@@ -39,6 +39,16 @@ Warnings you may see: `W001` raw `{{{ }}}` interpolation (not escaped), `W002` a
 markup as a plain string (escaped when rendered), `W003` a signing secret written as a string
 literal in code (use `APP_SECRET`).
 
+The sharp-edge rules catch code that looks right, runs, and does something else:
+
+| Code | Finds | Use instead |
+|---|---|---|
+| `W004` | a hand-written `?v=` on a local `href`/`src` | `{{ asset('name') }}` |
+| `W005` | `Model:delete(id)`, or `:delete()` with no `:where(...):exec()` after it | `Model:destroy(id)` for one row |
+| `W006` | `@for (t of items)` where the loop variable is also a template global (`t`, `ctx`, `asset`, `flash`...) | another name |
+| `W007` | the same key twice in one table: the later value wins and the first is lost | one key |
+| `W008` | `form.submit()` in a script: it skips the `submit` event | `form.requestSubmit()` |
+
 ---
 
 ## Built-In Language Server (`ob lsp`)

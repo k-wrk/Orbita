@@ -82,6 +82,11 @@ that relied on rows left by an earlier file must create them itself.
 
 A new generator; nothing existing changes.
 
+### 🟢 New lint warnings
+
+`ob lint` reports `W005` to `W008` (see [Editor & quality](docs/tooling/editor-and-quality.md)). They are warnings:
+`ob lint` still exits 0 when it finds only warnings.
+
 ---
 
 ## 0.9.18

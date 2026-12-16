@@ -29,6 +29,7 @@ pub mod fmt_lint;
 pub mod fuzzing;
 pub mod generator;
 pub mod js_compiler;
+pub mod lint_rules;
 pub mod lockfile;
 pub mod lsp;
 pub mod luax;
