@@ -1,6 +1,7 @@
 use super::*;
 
 mod client;
+mod conn_errors;
 mod server;
 mod sse;
 pub(crate) mod tls;

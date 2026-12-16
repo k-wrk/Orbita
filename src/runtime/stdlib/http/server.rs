@@ -684,9 +684,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                         tokio::spawn(async move {
                             let _permit = conn_permit;
                             if let Err(e) = watched.await
-                                && !e
-                                    .to_string()
-                                    .contains("connection closed before message completed")
+                                && !conn_errors::is_routine(&e.to_string())
                             {
                                 eprintln!("HTTP connection error: {e}");
                             }

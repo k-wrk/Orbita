@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`ob run` no longer prints `HTTP connection error: read header from client timeout`** for a connection that sat
+  idle (a browser opens one ahead of time). A malformed request or any other protocol error is still reported. A
+  client that sent part of a header and stalled is also quiet: the server cannot tell the two apart.
 - **`--json` on `ob test`, `ob lint` and `ob db status`**, with one document on stdout (`{ ok, items: [{ name,
   status, message }] }`; `ob test` adds `passed`, `failed`, `skipped`) and an unchanged exit code. Every document
   carries `summary.verified` and `summary.not_verified`, and the text output of `ob test` and `ob lint` ends with the
