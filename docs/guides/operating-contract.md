@@ -69,7 +69,7 @@ still be found by its id. In production (or with `LOG_FORMAT=json`) it is JSON:
 {"ts":1765554987000,"level":"info","msg":"request","fields":{"method":"GET","path":"/items","status":200,"duration_ms":3.42,"request_id":"01J9Z3K8M2Q4R6T8V0W2X4Y6Z8"}}
 ```
 
-and otherwise `[info] [01J9Z3K8M2Q4R6T8V0W2X4Y6Z8] GET    /items 200 3.4ms`, colored on a terminal (status:
+and otherwise ` info  01J9Z3K8M2Q4R6T8V0W2X4Y6Z8  GET    /items      200       3.4ms` (the whole id when piped; on a terminal an ellipsis and its last 8 characters), colored on a terminal (status:
 green, cyan, yellow, red; a request over 500ms in yellow) and plain when piped, see
 [colors](../tooling/doctor-and-routes.md#colors). The health, readiness and metrics probes under
 `/_orbita/` and the dev live-reload client under `/__orbita/` are left out, and `ORBITA_ACCESS_LOG=off` turns the log off (for example when

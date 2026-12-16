@@ -29,6 +29,13 @@ pub async fn run_target(
             cwd.join(target_path)
         };
         let permissions = perms.resolve_with_manifest(cwd);
+        // On a terminal, say what is running; a script piped to a file stays clean.
+        if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+            println!(
+                "{}",
+                crate::style::run_banner(&crate::style::Style::stdout(), cwd)
+            );
+        }
         if watch {
             watch::run_watch(cwd, &entry, permissions, args).await?;
         } else {

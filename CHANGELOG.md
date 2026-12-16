@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and one with `boolean` as a boolean; every other field stays text. A handler that compared a validated value with
   a string, or called `tonumber` on it, must change (see `UPGRADE.md`).
 
+### Changed
+
+- **Terminal output of `ob run`.** The request log has fixed columns (level, id, method, path, status, duration);
+  on a terminal the id is shortened to its last 8 characters and a long path is cut, in a pipe or CI both stay whole.
+  The JSON log format is unchanged. `[watch]` and "server listening" lines use the same level column
+  (` info  server listening on ...`), and on a terminal `ob run` first prints `ob <version> · <env> · <config file>`.
+
 ### Added
 
 - **`ob run` no longer prints `HTTP connection error: read header from client timeout`** for a connection that sat

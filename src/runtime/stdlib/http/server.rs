@@ -585,9 +585,23 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     .unwrap_or_else(|_| bind_addr.clone());
                 let scheme = if tls_acceptor.is_some() { "https" } else { "http" };
                 if let Ok(wid) = std::env::var("ORBITA_WORKER_ID") {
-                    println!("Orbita worker #{wid} listening on {scheme}://{local_addr}");
+                    println!(
+                        "{}",
+                        crate::style::log_line(
+                            &crate::style::Style::stdout(),
+                            crate::style::Level::Info,
+                            format!("worker #{wid} listening on {scheme}://{local_addr}")
+                        )
+                    );
                 } else {
-                    println!("Orbita HTTP server listening on {scheme}://{local_addr}");
+                    println!(
+                        "{}",
+                        crate::style::log_line(
+                            &crate::style::Style::stdout(),
+                            crate::style::Level::Info,
+                            format!("server listening on {scheme}://{local_addr}")
+                        )
+                    );
                 }
 
                 let graceful = GracefulShutdown::new();

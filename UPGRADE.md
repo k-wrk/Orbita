@@ -96,6 +96,12 @@ The text output of `ob test` and `ob lint` gained a last line ("Not verified:" /
 
 See the [testing guide](docs/guides/testing.md).
 
+### 🟡 The text request log and `ob run` messages changed
+
+` info  <id>  GET    /path      200   3.4ms` replaces `[info] [<id>] GET    /path 200 3.4ms`, and `[watch] ...` became
+` info  watch: ...`. A script that parses the text log should read the JSON format (`LOG_FORMAT=json`), which did not
+change. `Orbita HTTP server listening on` is now `server listening on`.
+
 ---
 
 ## 0.9.18

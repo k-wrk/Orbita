@@ -566,6 +566,17 @@ impl AppConfig {
         merged
     }
 
+    /// The environment name in force and the `config.<profile>.toml` that supplies it, if one exists.
+    pub fn active_profile(project_dir: &Path) -> (String, Option<String>) {
+        let root = resolve_config_root(project_dir);
+        let env = Self::load(project_dir).app.env;
+        let file = profile_candidates(&env)
+            .into_iter()
+            .map(|c| format!("config.{c}.toml"))
+            .find(|f| root.join(f).is_file());
+        (env, file)
+    }
+
     pub fn load(project_dir: &Path) -> Self {
         let root = resolve_config_root(project_dir);
         let dotenv = load_dotenv_map(&root);

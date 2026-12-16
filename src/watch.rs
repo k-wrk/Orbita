@@ -7,6 +7,7 @@ use anyhow::Result;
 
 use crate::permissions::Permissions;
 use crate::runtime::OrbRuntime;
+use crate::style::{Level, Style, log_line};
 
 /// 0 outside `--watch`; increments (1, 2, 3...) on every restart in `--watch` mode.
 static WATCH_BOOT_ID: AtomicU64 = AtomicU64::new(0);
@@ -57,8 +58,15 @@ pub async fn run_watch(
     script_args: Vec<String>,
 ) -> Result<()> {
     println!(
-        "[watch] Watching for changes in '{}' (Ctrl+C to stop)...",
-        project_dir.display()
+        "{}",
+        log_line(
+            &Style::stdout(),
+            Level::Info,
+            format!(
+                "watch: watching for changes in '{}' (Ctrl+C to stop)",
+                project_dir.display()
+            )
+        )
     );
 
     let mut snapshot = take_snapshot(project_dir);
@@ -68,7 +76,14 @@ pub async fn run_watch(
         if let Ok(n) = crate::js_compiler::compile_project_islands(project_dir)
             && n > 0
         {
-            println!("[watch] Compiled {n} island module(s) to public/islands/");
+            println!(
+                "{}",
+                log_line(
+                    &Style::stdout(),
+                    Level::Info,
+                    format!("watch: compiled {n} island module(s) to public/islands/")
+                )
+            );
         }
         WATCH_BOOT_ID.fetch_add(1, Ordering::Relaxed);
         let mut run_fut = std::pin::pin!(execute_once(
@@ -88,7 +103,14 @@ pub async fn run_watch(
                     // Ctrl+C ends the watch. A server got the same signal and is finishing its open
                     // requests: let it, but not for long, and a second Ctrl+C ends it at once.
                     if !finished {
-                        println!("[watch] Stopping (Ctrl+C again to force)...");
+                        println!(
+                            "{}",
+                            log_line(
+                                &Style::stdout(),
+                                Level::Info,
+                                "watch: stopping (Ctrl+C again to force)"
+                            )
+                        );
                         tokio::select! {
                             _ = &mut run_fut => {}
                             _ = tokio::time::sleep(STOP_GRACE) => {}
@@ -101,7 +123,14 @@ pub async fn run_watch(
                     let next = take_snapshot(project_dir);
                     if next != snapshot {
                         snapshot = next;
-                        println!("\n[watch] Change detected, restarting...");
+                        println!(
+                            "{}",
+                            log_line(
+                                &Style::stdout(),
+                                Level::Info,
+                                "watch: change detected, restarting"
+                            )
+                        );
                         break;
                     }
                 }
@@ -121,11 +150,21 @@ async fn execute_once(
     match OrbRuntime::new(project_dir.to_path_buf(), permissions, None, script_args) {
         Ok(rt) => {
             if let Err(err) = rt.run_file(entry_file).await {
-                eprintln!("[watch] error: {err:#}");
+                eprintln!(
+                    "{}",
+                    log_line(&Style::stderr(), Level::Error, format!("watch: {err:#}"))
+                );
             }
         }
         Err(err) => {
-            eprintln!("[watch] failed to initialize runtime: {err:#}");
+            eprintln!(
+                "{}",
+                log_line(
+                    &Style::stderr(),
+                    Level::Error,
+                    format!("watch: failed to initialize runtime: {err:#}")
+                )
+            );
         }
     }
 }

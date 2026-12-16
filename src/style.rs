@@ -134,6 +134,32 @@ impl Style {
     }
 }
 
+/// The level of a status line printed by `ob run` and the other long-running commands.
+#[derive(Debug, Clone, Copy)]
+pub enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
+/// One status line in the same columns as the request log: the level in a fixed 5-character
+/// column, then the text. ` info  server listening on http://127.0.0.1:3000`.
+pub fn log_line(st: &Style, level: Level, text: impl Display) -> String {
+    let label = match level {
+        Level::Info => st.bold_green(" info"),
+        Level::Warn => st.bold_yellow(" warn"),
+        Level::Error => st.bold_red("error"),
+    };
+    format!("{label}  {text}")
+}
+
+/// `ob 0.9.17 · dev · config.dev.toml`: the first line of `ob run` on a terminal.
+pub fn run_banner(st: &Style, project_dir: &std::path::Path) -> String {
+    let (env, file) = crate::config::AppConfig::active_profile(project_dir);
+    let file = file.unwrap_or_else(|| "config.toml".to_string());
+    st.dim(format!("ob {} · {env} · {file}", env!("CARGO_PKG_VERSION")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +196,18 @@ mod tests {
             e.is_tty = true;
             e.dumb_term = true;
         })));
+    }
+
+    #[test]
+    fn status_lines_share_the_level_column() {
+        let p = Style::plain();
+        assert_eq!(log_line(&p, Level::Info, "hi"), " info  hi");
+        assert_eq!(log_line(&p, Level::Warn, "hi"), " warn  hi");
+        assert_eq!(log_line(&p, Level::Error, "hi"), "error  hi");
+        assert_eq!(
+            log_line(&Style::colored(), Level::Info, "x"),
+            "\x1b[1;32m info\x1b[0m  x"
+        );
     }
 
     #[test]
