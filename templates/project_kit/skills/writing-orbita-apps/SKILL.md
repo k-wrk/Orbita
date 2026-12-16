@@ -35,13 +35,19 @@ app:get("/api/v1/items/:id", function(ctx)
 end)
 ```
 
-- Validate every input. `ctx:validate` returns `(data, errs)`: `data` holds only the declared
-  fields, `errs` maps field names to messages (and `data` is `nil` when it fails).
+- Validate every input. `ctx:validate` returns `(data, errs, codes)`: `data` holds only the declared
+  fields, `errs` maps field names to messages and `codes` to the rule that failed (`data` is `nil` when it fails).
+  A field with `integer`, `number` or `boolean` comes back as that type, not as text.
 
   ```lua
-  local data, errs = ctx:validate({ name = "required|string|min:2|max:120" })
-  if errs then return ctx:problem(422, "invalid body", { code = "validation_failed", errors = errs }) end
+  local data, errs, codes = ctx:validate({ name = "required|min:2|max:120", seats = "integer|min_value:1" })
+  if errs then
+      return ctx:problem(422, "invalid body", { code = "validation_failed", errors = errs, codes = codes })
+  end
   ```
+
+  Rules: `required`, `required_if:other,value`, `min`, `max`, `min_value`, `max_value`, `number`, `integer`, `boolean`,
+  `in:a,b`, `email`, `url`, `uuid`, `date`, `datetime`, `slug`, `phone`, `pattern:regex`, `same:other`, `after:other`.
 
   Never trust `ctx.body` or `ctx.query` directly.
 - HTML forms need CSRF: keep `router.csrf()` enabled. Passwords: `ob:crypto` (Argon2id).
