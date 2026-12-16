@@ -9,13 +9,13 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                 .as_ref()
                 .and_then(|o| o.get::<usize>("max").ok())
                 .unwrap_or(100);
-            // `window_secs` was removed in 0.9.15: an app that still sets it must not silently get the
+            // `window_secs` was removed in 0.9.17: an app that still sets it must not silently get the
             // default window, so it is an error that names the replacement.
             if let Some(o) = opts.as_ref()
                 && !matches!(o.get::<Value>("window_secs"), Ok(Value::Nil) | Err(_))
             {
                 return Err(mlua::Error::RuntimeError(
-                    "router.rate_limit: `window_secs` was removed in 0.9.15, use `window` (for example `window = \"1m\"`)"
+                    "router.rate_limit: `window_secs` was removed in 0.9.17, use `window` (for example `window = \"1m\"`)"
                         .into(),
                 ));
             }

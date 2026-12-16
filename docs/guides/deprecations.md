@@ -18,7 +18,7 @@ were removed before 1.0, as the compatibility policy allows for 0.x. What each o
 | Deprecated | Use instead | Since | Removed in |
 | :--- | :--- | :--- | :--- |
 
-## Removed in 0.9.15
+## Removed in 0.9.17
 
 Each of these now raises an error that names the replacement, so an application that still uses one
 fails loudly instead of changing behaviour.

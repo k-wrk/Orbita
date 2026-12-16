@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.17] - 2026-12-16
+
 ### Changed (BREAKING)
 
 - **`ob_sha256$` password hashes no longer verify.** `crypto.verify_password` returns `false` and prints one line.
@@ -37,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `query:where_in` is listed in the frozen surface (it was missing from the hand-written `[userdata]` section).
 - Orbita is not published on crates.io: the `cargo-binstall` metadata was removed from `Cargo.toml` and the
   README, the install page and `UPGRADE.md` recommend `cargo install --git`.
-- The compare links at the bottom of this file cover 0.9.8 to 0.9.16.
+- The compare links at the bottom of this file cover 0.9.8 to 0.9.17. There is no 0.9.15: its audit shipped as 0.9.17.
 
 ### Fixed
 
@@ -860,7 +862,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.16...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.17...HEAD
+[0.9.17]: https://github.com/k-wrk/Orbita/compare/v0.9.16...v0.9.17
 [0.9.16]: https://github.com/k-wrk/Orbita/compare/v0.9.14...v0.9.16
 [0.9.14]: https://github.com/k-wrk/Orbita/compare/v0.9.13...v0.9.14
 [0.9.13]: https://github.com/k-wrk/Orbita/compare/v0.9.12...v0.9.13

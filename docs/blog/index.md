@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.17: Surface audit and removals](v0.9.17.md)** *(2026-12-16)*
+  The deprecated names are gone, ACME serving is removed, the `problem+json` shape and each module's stability are frozen, and `UPGRADE.md` now follows the surface.
 - **[Orbita v0.9.16: Distribution packaging and `orbita-cli`](v0.9.16.md)** *(2026-12-13)*
   `orbita-cli` crates.io packaging, `cargo-binstall` overrides for Linux musl and Windows ARM64, and Homebrew/Scoop/Winget manifest generation.
 - **[Orbita v0.9.14: Production ops, native TLS, and Cargo backend features](v0.9.14.md)** *(2026-12-13)*

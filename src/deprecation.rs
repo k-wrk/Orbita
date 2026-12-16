@@ -19,7 +19,7 @@ pub struct Item {
     pub since: &'static str,
 }
 
-/// Every deprecated item in the runtime (none since 0.9.15: the four that existed were removed before 1.0). `docs/guides/deprecations.md` lists the same items (a
+/// Every deprecated item in the runtime (none since 0.9.17: the four that existed were removed before 1.0). `docs/guides/deprecations.md` lists the same items (a
 /// test keeps the two in step), and each one warns through [`warn_known`].
 pub const ITEMS: &[Item] = &[];
 

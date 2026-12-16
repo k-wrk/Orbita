@@ -40,7 +40,7 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
-## 0.9.15
+## 0.9.17
 
 ### 🔴 `ob_sha256$` password hashes no longer verify
 

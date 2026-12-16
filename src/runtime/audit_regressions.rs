@@ -8,7 +8,7 @@ fn rt() -> OrbRuntime {
     OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap()
 }
 
-/// M-01: the documented `window = "1m"` is honoured; the old `window_secs` is an error since 0.9.15.
+/// M-01: the documented `window = "1m"` is honoured; the old `window_secs` is an error since 0.9.17.
 #[tokio::test]
 async fn m01_rate_limit_window_option_is_read() {
     rt().eval_source(
@@ -76,7 +76,7 @@ async fn m11_cors_vary_and_path_prefix() {
     .unwrap();
 }
 
-/// M-08: legacy `ob_sha256$` hashes are flagged for re-hash and, since 0.9.15, never verify.
+/// M-08: legacy `ob_sha256$` hashes are flagged for re-hash and, since 0.9.17, never verify.
 #[tokio::test]
 async fn m08_legacy_hashes_need_rehash() {
     rt().eval_source(
@@ -284,7 +284,7 @@ mod deprecation_regressions {
             assert(day.exp - day.iat == 86400, "wrong lifetime: " .. tostring(day.exp - day.iat))
             assert(claims({ ttl = 90 }).exp - claims({ ttl = 90 }).iat == 90)
             assert(claims({ ttl = "15m" }).exp - claims({ ttl = "15m" }).iat == 900)
-            -- the old alias was removed in 0.9.15: an error that names `ttl`
+            -- the old alias was removed in 0.9.17: an error that names `ttl`
             local gone, gone_err = pcall(auth.jwt_sign, { sub = "1" }, secret, { expires_in = 60 })
             assert(not gone and tostring(gone_err):find("ttl", 1, true), tostring(gone_err))
             -- no option: no expiry, as before

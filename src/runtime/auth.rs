@@ -12,11 +12,11 @@ type HmacSha256 = Hmac<Sha256>;
 ///
 /// A value that is present but cannot be read is an **error**: it used to be dropped, which issued
 /// a token with no `exp` that never expired, despite the documented `{ ttl = "24h" }`.
-/// `expires_in` (the old, undocumented name) was removed in 0.9.15 and is an error.
+/// `expires_in` (the old, undocumented name) was removed in 0.9.17 and is an error.
 fn jwt_ttl(opts: &Table) -> LuaResult<Option<u64>> {
     if !matches!(opts.get::<Value>("expires_in")?, Value::Nil) {
         return Err(mlua::Error::RuntimeError(
-            "ob:auth jwt_sign: `expires_in` was removed in 0.9.15, use `ttl` (for example `{ ttl = \"24h\" }`)".into(),
+            "ob:auth jwt_sign: `expires_in` was removed in 0.9.17, use `ttl` (for example `{ ttl = \"24h\" }`)".into(),
         ));
     }
     let (key, value) = match opts.get::<Value>("ttl")? {

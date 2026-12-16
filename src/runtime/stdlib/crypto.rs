@@ -47,7 +47,7 @@ pub(super) fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
     // Whether a stored hash should be upgraded.
     //
     // True for any stored hash that is not Argon2 (for example a stale one): the password must be
-    // set again. Legacy `ob_sha256$` hashes no longer verify at all since 0.9.15.
+    // set again. Legacy `ob_sha256$` hashes no longer verify at all since 0.9.17.
     t.set(
         "needs_rehash",
         lua.create_function(|_, stored: String| {
@@ -68,14 +68,14 @@ pub(super) fn build_crypto_module(lua: &Lua) -> LuaResult<Table> {
                     .is_ok());
             }
 
-            // `ob_sha256$` hashes (iterated SHA-256) stopped verifying in 0.9.15: they were fast to
+            // `ob_sha256$` hashes (iterated SHA-256) stopped verifying in 0.9.17: they were fast to
             // brute-force, and the deprecation warning had been out since 0.9.0. Say so once, so a
             // failed login is not a mystery, and never accept them.
             if stored.starts_with("ob_sha256$") {
                 static ONCE: std::sync::Once = std::sync::Once::new();
                 ONCE.call_once(|| {
                     eprintln!(
-                        "ob:crypto: a legacy `ob_sha256$` password hash was rejected; it stopped verifying in 0.9.15. \
+                        "ob:crypto: a legacy `ob_sha256$` password hash was rejected; it stopped verifying in 0.9.17. \
                          The user must reset the password (`crypto.hash_password` writes Argon2id)."
                     );
                 });
