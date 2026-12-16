@@ -417,6 +417,12 @@ pub enum Commands {
         yes: bool,
     },
 
+    /// Work with the AI agent files of the project
+    Agent {
+        #[command(subcommand)]
+        command: AgentCommands,
+    },
+
     /// Manage the global package cache
     Cache {
         #[command(subcommand)]
@@ -671,6 +677,20 @@ pub enum SelfCommands {
 
         /// Do not ask for confirmation
         #[arg(long, short = 'y')]
+        yes: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AgentCommands {
+    /// Compare the project's agent skills with the ones this `ob` carries; `--update` replaces them
+    Skills {
+        /// Replace the skills that differ (a changed one is kept as SKILL.md.bak)
+        #[arg(long)]
+        update: bool,
+
+        /// Do not ask before replacing
+        #[arg(long)]
         yes: bool,
     },
 }

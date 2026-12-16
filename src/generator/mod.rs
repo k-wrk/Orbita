@@ -7,6 +7,11 @@ mod generate;
 mod helpers;
 mod icons;
 mod kit;
+
+/// The agent skills this `ob` carries, as (name, text).
+pub fn agent_skills() -> &'static [(&'static str, &'static str)] {
+    kit::AGENT_SKILLS
+}
 mod locale;
 mod model;
 mod projects;

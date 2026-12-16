@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: 8c1b809b605e2a36 -->
+<!-- surface-hash: 6375dc69b9ed6896 -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -159,6 +159,11 @@ change. `Orbita HTTP server listening on` is now `server listening on`.
 
 A new project now gets `AGENTS.md` unless you pass `--no-agent`; existing projects are untouched. Replace
 `ob init --agent-init` with `ob init --agent` in scripts; an `AGENTS.md` that already exists is never overwritten (the old spelling warns and works until 2.0).
+
+### 🟢 `ob agent skills`
+
+After `ob upgrade`, run `ob agent skills` to see how your agent skills differ from the new ones. Nothing is replaced
+without `--update` and a yes. Skills written by older versions have no `orbita-version:` line and show as changed once.
 
 ### 🟡 `ob run dev` on a terminal opens a panel
 

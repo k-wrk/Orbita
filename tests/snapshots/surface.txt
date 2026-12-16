@@ -358,6 +358,10 @@ storage.root
 
 [cli]
 ob add
+ob agent
+ob agent skills
+ob agent skills --update
+ob agent skills --yes
 ob build
 ob build --compile
 ob cache

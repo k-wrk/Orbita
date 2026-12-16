@@ -87,3 +87,44 @@ fn an_existing_agents_md_is_never_overwritten() {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+#[test]
+fn agent_skills_shows_the_difference_and_replaces_only_after_update() {
+    let dir = empty("skills");
+    assert!(ob(&dir, &["init", "--web"]).0);
+    let (ok, text) = ob(&dir, &["agent", "skills"]);
+    assert!(ok && text.contains("up to date"), "{text}");
+
+    let skill = dir.join(".agents/skills/testing-orbita/SKILL.md");
+    let original = std::fs::read_to_string(&skill).unwrap();
+    assert!(
+        original.contains("orbita-version: "),
+        "the skill carries the version"
+    );
+    std::fs::write(&skill, original.replace("## Habits", "## My habits")).unwrap();
+    std::fs::remove_file(dir.join(".agents/skills/building-orbita-ui/SKILL.md")).unwrap();
+
+    let (ok, text) = ob(&dir, &["agent", "skills"]);
+    assert!(ok, "{text}");
+    assert!(
+        text.contains("changed  testing-orbita") && text.contains("- ## My habits"),
+        "{text}"
+    );
+    assert!(text.contains("missing  building-orbita-ui"), "{text}");
+    assert!(
+        std::fs::read_to_string(&skill)
+            .unwrap()
+            .contains("My habits"),
+        "showing changes nothing"
+    );
+
+    let (ok, text) = ob(&dir, &["agent", "skills", "--update", "--yes"]);
+    assert!(ok, "{text}");
+    assert_eq!(std::fs::read_to_string(&skill).unwrap(), original);
+    assert!(skill.with_extension("md.bak").exists(), "your copy is kept");
+    assert!(
+        dir.join(".agents/skills/building-orbita-ui/SKILL.md")
+            .exists()
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

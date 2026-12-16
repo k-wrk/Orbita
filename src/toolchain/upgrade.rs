@@ -178,7 +178,9 @@ pub async fn upgrade(cwd: &Path, to: Option<String>, check: bool, yes: bool) -> 
     }
     install(&target, true).await?;
     update_project(cwd, &target)?;
-    println!("\nNext: run `ob doctor` and `ob test`, and read UPGRADE.md for {target}.");
+    println!(
+        "\nNext: run `ob doctor` and `ob test`, read UPGRADE.md for {target}, and run `ob agent skills` to see how the agent skills of this project differ from the new ones."
+    );
     Ok(())
 }
 

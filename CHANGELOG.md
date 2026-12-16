@@ -42,6 +42,9 @@ This release also carries the work planned as 0.9.18 (validation, seeds, databas
 
 ### Added
 
+- **`ob agent skills [--update] [--yes]`** compares the project's agent skills with the ones this `ob` carries, shows the
+  line differences, and replaces them only with `--update` and a yes (your copy is kept as `SKILL.md.bak`). Skills
+  now record `orbita-version:`. `ob upgrade` points to it.
 - **`ob init --web` writes a `/live` example page** that updates one block without a reload, with a test.
 - **A development panel for `ob run dev`** (a terminal UI, like `php artisan dev`): tabs for the server, the queue
   worker (only with `[queue]`) and the file watch, scrollable history, and a clean terminal on exit. `--no-tui` (or

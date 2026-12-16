@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Context, Result};
 use clap::Parser;
 
-use orbita::cli::{CacheCommands, Cli, Commands, SelfCommands};
+use orbita::cli::{AgentCommands, CacheCommands, Cli, Commands, SelfCommands};
 use orbita::commands::{
     build, cache, config, db, deps, doctor, exec, generate, init, queue, resource, routes, tasks,
     toolchain,
@@ -244,6 +244,9 @@ async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
             SelfCommands::Prune { dry_run, keep, yes } => {
                 orbita::toolchain::prune::prune(dry_run, keep, yes)?
             }
+        },
+        Commands::Agent { command } => match command {
+            AgentCommands::Skills { update, yes } => orbita::agent_skills::run(&cwd, update, yes)?,
         },
         Commands::Cache { command } => match command {
             CacheCommands::Clean { dry_run } => cache::cmd_cache_clean(dry_run)?,

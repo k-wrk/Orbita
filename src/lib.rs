@@ -13,6 +13,7 @@
     clippy::unnecessary_sort_by
 )]
 
+pub mod agent_skills;
 pub mod bundler;
 pub mod cli;
 pub mod commands;

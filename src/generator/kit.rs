@@ -126,7 +126,7 @@ pub(super) fn write_project_kit(
     for (name, body) in AGENT_SKILLS {
         write_if_missing(
             &project_dir.join(format!(".agents/skills/{name}/SKILL.md")),
-            body,
+            &crate::agent_skills::stamped(body),
             created,
         )?;
     }

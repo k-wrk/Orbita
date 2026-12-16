@@ -26,6 +26,16 @@ ob init --agent
 - `ob:config` Spring Boot-style TOML profiles (`config.toml`, `config.local.toml`) and `[permissions]` in `ob.toml`.
 - `@src/` and `[paths]` aliases, `ob g` generators, `ob db migrate`, and `ob test`.
 
+### Keep the skills in step with `ob`
+
+The skills in `.agents/skills/` are yours to edit, and each records the Orbita version that wrote it
+(`orbita-version:`). After `ob upgrade`:
+
+```bash
+ob agent skills            # shows which skills differ and how (- yours, + this ob's); changes nothing
+ob agent skills --update   # asks, then replaces them; your copy is kept as SKILL.md.bak
+```
+
 ---
 
 ## 2. Offline CLI Documentation (`ob docs` & `ob search`)
