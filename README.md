@@ -62,8 +62,6 @@ put `ob.exe` in a folder on your `PATH`, or use Cargo below, or WSL with the ins
 ### Via Cargo (macOS, Linux & Windows — Rust 1.94.1+)
 
 ```bash
-cargo binstall orbita-cli   # downloads the prebuilt release binary
-# or compile from source:
 cargo install --git https://github.com/k-wrk/Orbita.git
 ob --version
 ```

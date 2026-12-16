@@ -39,8 +39,8 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 ### 🟢 Cargo package renamed to `orbita-cli`
 
 The crate name in `Cargo.toml` is now `orbita-cli` (the library crate remains `orbita` and the
-installed binary remains `ob`). Prebuilt binaries work with `cargo binstall orbita-cli`, and
-Homebrew/Scoop/Winget manifests are generated from release `SHA256SUMS`.
+installed binary remains `ob`). Orbita is not published on crates.io: install with `cargo install --git`, the
+installers or a package manager. Homebrew/Scoop/Winget manifests are generated from release `SHA256SUMS`.
 
 ---
 
