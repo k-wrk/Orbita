@@ -17,6 +17,7 @@ Reference pages tell you what a function does. These tell you **what to do next*
 | Run more than one instance, or know what Orbita leaves to the platform | [The Operating Contract](operating-contract.md) |
 | Run background jobs with a worker, in production | [Background Jobs in Production](background-jobs.md) |
 | Keep jobs in a system Orbita has no driver for | [Writing a Queue Driver](queue-drivers.md) |
+| Validate input | [Validation](validation.md) |
 | Return consistent errors | [Error Responses](error-responses.md) |
 | Pin the Orbita version a project needs, and install it | [One Orbita version per project](versions.md) |
 | Handle a deprecation warning | [Deprecations](deprecations.md) |

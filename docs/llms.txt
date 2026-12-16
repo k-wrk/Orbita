@@ -20,6 +20,7 @@
 - [Writing a Queue Driver (queue.register_driver, ob queue check-driver)](https://k-wrk.github.io/Orbita/guides/queue-drivers/)
 - [Multi-Core Scaling & Performance Tuning](https://k-wrk.github.io/Orbita/guides/scaling-and-performance/)
 - [Modular Monolith & Layered Architecture](https://k-wrk.github.io/Orbita/guides/modular-architecture/)
+- [Validation: ctx:validate rules, codes, typed values and messages](https://k-wrk.github.io/Orbita/guides/validation/)
 - [Error Responses: Problem Details (RFC 7807) and ctx:problem](https://k-wrk.github.io/Orbita/guides/error-responses/)
 - [Problem Types](https://k-wrk.github.io/Orbita/problems/)
 - [One Orbita version per project ([project] orbita, ob install, ob self list)](https://k-wrk.github.io/Orbita/guides/versions/)

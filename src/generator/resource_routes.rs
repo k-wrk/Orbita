@@ -16,11 +16,11 @@ fn rule(f: &Field, creating: bool) -> String {
     match f.kind {
         Kind::Integer => parts.push("integer".into()),
         Kind::Real => parts.push("number".into()),
-        Kind::Boolean => parts.push("in:true,false".into()),
+        Kind::Boolean => parts.push("boolean".into()),
         Kind::String | Kind::Datetime => {}
     }
-    if f.format == Some(Format::Email) {
-        parts.push("email".into());
+    if let Some(fmt) = f.format {
+        parts.push(fmt.rule().into());
     }
     if let Some(n) = f.min_length {
         parts.push(format!("min:{n}"));
@@ -31,7 +31,49 @@ fn rule(f: &Field, creating: bool) -> String {
     if !f.one_of.is_empty() {
         parts.push(format!("in:{}", f.one_of.join(",")));
     }
+    if let Some(n) = f.min_value {
+        parts.push(format!("min_value:{n}"));
+    }
+    if let Some(n) = f.max_value {
+        parts.push(format!("max_value:{n}"));
+    }
+    if let Some(p) = &f.pattern {
+        // `|` separates rules, so a bar inside the regex is written `\|`.
+        parts.push(format!("pattern:{}", p.replace('|', "\\|")));
+    }
+    if let Some(other) = &f.same {
+        parts.push(format!("same:{other}"));
+    }
+    if let Some(other) = &f.after {
+        parts.push(format!("after:{other}"));
+    }
+    if let Some(r) = &f.required_if
+        && creating
+    {
+        parts.push(format!("required_if:{},{}", r.field, r.value));
+    }
     parts.join("|")
+}
+
+/// The `messages` argument of `ctx:validate`: only the fields that set their own texts.
+fn messages_table(fields: &[&Field]) -> String {
+    let rows: Vec<String> = fields
+        .iter()
+        .filter(|f| !f.messages.is_empty())
+        .map(|f| {
+            let inner: Vec<String> = f
+                .messages
+                .iter()
+                .map(|(k, v)| format!("{k} = {}", lua_str(v)))
+                .collect();
+            format!("            {} = {{ {} }},\n", f.name, inner.join(", "))
+        })
+        .collect();
+    if rows.is_empty() {
+        String::new()
+    } else {
+        format!(", {{\n{}        }}", rows.concat())
+    }
 }
 
 /// The fields a client may send: excludes the scope (comes from the session),
@@ -164,7 +206,7 @@ pub fn render_routes(r: &Resource) -> String {
     let mut o = header(&r.name);
     o.push_str(&format!("local {class} = require(\"./model\")\n\n"));
     o.push_str(
-        "local function to_number(v)\n    if v == nil then\n        return nil\n    end\n    return tonumber(v)\nend\n\nlocal function to_bool(v)\n    if v == nil then\n        return nil\n    end\n    return v == \"true\"\nend\n\n",
+        "local function to_number(v)\n    if v == nil then\n        return nil\n    end\n    return tonumber(v)\nend\n\nlocal function to_bool(v)\n    if v == nil then\n        return nil\n    end\n    return v == true or v == \"true\" or v == \"1\" or v == 1\nend\n\n",
     );
     // What `index` lets a client sort and filter by.
     let mut sortable: Vec<String> =
@@ -257,7 +299,7 @@ pub fn render_routes(r: &Resource) -> String {
         ));
     }
     o.push_str(&format!(
-        "local function not_found(ctx, id)\n    return ctx:problem(404, \"{class} \" .. tostring(id) .. \" not found\")\nend\n\nlocal function invalid(ctx, errs)\n    return ctx:problem(422, \"The request body is invalid\", {{\n        code = \"validation_failed\",\n        errors = errs,\n    }})\nend\n\n"
+        "local function not_found(ctx, id)\n    return ctx:problem(404, \"{class} \" .. tostring(id) .. \" not found\")\nend\n\nlocal function invalid(ctx, errs, codes)\n    return ctx:problem(422, \"The request body is invalid\", {{\n        code = \"validation_failed\",\n        errors = errs,\n        codes = codes,\n    }})\nend\n\n"
     ));
     if guarded {
         o.push_str(
@@ -312,9 +354,10 @@ pub fn render_routes(r: &Resource) -> String {
             format!("        local record = {class}:create({{\n{assigns}        }})\n")
         };
         blocks.push(format!(
-            "    app:post({}, function(ctx)\n{uid_check}        local data, errs = ctx:validate({{\n{}        }})\n        if errs then\n            return invalid(ctx, errs)\n        end\n{parent_check}{create}        return ctx:json({{ {key} = present(record) }}, 201)\n    end)\n",
+            "    app:post({}, function(ctx)\n{uid_check}        local data, errs, codes = ctx:validate({{\n{}        }}{})\n        if errs then\n            return invalid(ctx, errs, codes)\n        end\n{parent_check}{create}        return ctx:json({{ {key} = present(record) }}, 201)\n    end)\n",
             lua_str(&base),
             rules_table(r, true),
+            messages_table(&input_fields(r, true)),
         ));
     }
     if r.has(Action::Update) {
@@ -362,10 +405,11 @@ pub fn render_routes(r: &Resource) -> String {
             format!("            {class}:update(ctx.params.id, changes)\n")
         };
         blocks.push(format!(
-            "    app:put({path}, function(ctx)\n{uid_check}{look}        local data, errs = ctx:validate({{\n{rules}        }})\n        if errs then\n            return invalid(ctx, errs)\n        end\n        local changes = {{}}\n{body_line}{sets}{clears}        if next(changes) ~= nil then\n{touch}{write}        end\n        return ctx:json({{ {key} = present(find(ctx, ctx.params.id)) }})\n    end)\n",
+            "    app:put({path}, function(ctx)\n{uid_check}{look}        local data, errs, codes = ctx:validate({{\n{rules}        }}{messages})\n        if errs then\n            return invalid(ctx, errs, codes)\n        end\n        local changes = {{}}\n{body_line}{sets}{clears}        if next(changes) ~= nil then\n{touch}{write}        end\n        return ctx:json({{ {key} = present(find(ctx, ctx.params.id)) }})\n    end)\n",
             path = lua_str(&format!("{base}/:id")),
             look = lookup(r, "write", false),
             rules = rules_table(r, false),
+            messages = messages_table(&input_fields(r, false)),
         ));
     }
     if r.has(Action::Delete) {

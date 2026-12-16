@@ -121,10 +121,8 @@ fn check(rule: &str, value: &str, input: &Table) -> LuaResult<Option<Failure>> {
         if !valid {
             return Ok(fail("email", vec![]));
         }
-    } else if let Some((code, ok)) = rules_impl::format_rule(rule, value) {
-        if !ok {
-            return Ok(fail(code, vec![]));
-        }
+    } else if let Some((code, false)) = rules_impl::format_rule(rule, value) {
+        return Ok(fail(code, vec![]));
     }
     Ok(None)
 }

@@ -214,6 +214,39 @@ fn cli_walk(path: &[String], lines: &mut Vec<String>) {
     }
 }
 
+/// The rule names `ctx:validate` reports: the keys of `[validation]` in the built-in English catalogue.
+fn validation_section() -> Vec<String> {
+    let text = fs::read_to_string(root().join("templates/locales/en.toml")).unwrap();
+    let doc: toml::Value = toml::from_str(&text).unwrap();
+    let mut rules: Vec<String> = doc["validation"]
+        .as_table()
+        .unwrap()
+        .iter()
+        .filter(|(_, v)| v.is_str())
+        .map(|(k, _)| k.clone())
+        .collect();
+    rules.sort();
+    rules
+}
+
+/// Every rule has a message in each language the project ships.
+#[test]
+fn every_rule_has_a_message_in_each_shipped_language() {
+    for file in ["en", "pt-BR"] {
+        let text =
+            fs::read_to_string(root().join(format!("templates/locales/{file}.toml"))).unwrap();
+        let doc: toml::Value = toml::from_str(&text).unwrap();
+        for rule in validation_section() {
+            assert!(
+                doc["validation"]
+                    .get(&rule)
+                    .is_some_and(toml::Value::is_str),
+                "{file}.toml has no validation.{rule}"
+            );
+        }
+    }
+}
+
 fn cli_section() -> Vec<String> {
     let mut lines = Vec::new();
     cli_walk(&["ob".to_string()], &mut lines);
@@ -223,7 +256,7 @@ fn cli_section() -> Vec<String> {
 }
 
 const HEADER: &str = "# Frozen surface. Regenerate with: UPDATE_SURFACE=1 cargo test --test surface\n\
-# Sections [modules] [ctx] [problem] [config] [cli] are generated; [userdata] is maintained by hand.\n\
+# Sections [modules] [ctx] [problem] [validation] [config] [cli] are generated; [userdata] is maintained by hand.\n\
 # A module member whose name starts with `_` is private and is not listed.\n";
 
 fn split_sections(text: &str) -> Vec<(String, Vec<String>)> {
@@ -273,6 +306,7 @@ fn the_public_surface_matches_the_snapshot() {
         ("modules", modules_section()),
         ("ctx", ctx_section()),
         ("problem", problem_section()),
+        ("validation", validation_section()),
         ("config", config_section()),
         ("cli", cli_section()),
     ];

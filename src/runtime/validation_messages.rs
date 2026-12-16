@@ -119,7 +119,6 @@ pub(crate) fn message_for(
 }
 
 /// Every rule code `ctx:validate` can report; each has an English and a pt-BR message.
-#[cfg(test)]
 pub(crate) const RULES: [&str; 20] = [
     "required",
     "min",

@@ -1,5 +1,5 @@
 # Frozen surface. Regenerate with: UPDATE_SURFACE=1 cargo test --test surface
-# Sections [modules] [ctx] [problem] [config] [cli] are generated; [userdata] is maintained by hand.
+# Sections [modules] [ctx] [problem] [validation] [config] [cli] are generated; [userdata] is maintained by hand.
 # A module member whose name starts with `_` is private and is not listed.
 
 [modules]
@@ -275,6 +275,28 @@ problem.request_id string
 problem.status number
 problem.title string
 problem.type string
+
+[validation]
+after
+boolean
+date
+datetime
+email
+in
+integer
+max
+max_value
+min
+min_value
+number
+pattern
+phone
+required
+required_if
+same
+slug
+url
+uuid
 
 [config]
 admin.accent

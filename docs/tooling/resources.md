@@ -104,7 +104,10 @@ per_page = 50
 | `required` | The create endpoint rejects a body without it (a field with a `default` is not demanded) |
 | `unique` | A `UNIQUE` column (SQL) or unique index (Mongo); a duplicate answers `409` |
 | `default` | The value when the body has none; must match the type |
-| `min_length`, `max_length`, `one_of`, `format = "email"` | Validation of string fields |
+| `min_length`, `max_length`, `one_of`, `format`, `pattern` | Validation of string fields; see [Validation options](#validation-options) |
+| `min_value`, `max_value` | Lowest and highest value of an `integer` or `real` field |
+| `same`, `after`, `required_if` | Rules that look at another field; see [Validation options](#validation-options) |
+| `messages`, `example` | Your own text for a failed rule; a passing value for the generated tests |
 | `label`, `readonly` | Read by an admin screen |
 | `hidden` | Left out of every API response |
 | `expires_in = "1h"` | `datetime` field, SQL only, one per resource: when a row is created without a value it is set to now plus this long (`30s`, `15m`, `1h`, `7d`). The model gets `expired()` (a query) and `prune_expired()` (deletes the rows and returns how many) |
@@ -113,6 +116,45 @@ per_page = 50
 The file is checked before anything is written: an unknown key, a reserved or repeated name, a default
 of the wrong type, `min_length` above `max_length` or an `[admin]` list naming a missing field is
 refused with the reason, and no file is touched.
+
+## Validation options
+
+```toml
+[[fields]]
+name = "seats"
+type = "integer"
+required = true
+min_value = 1
+max_value = 500
+
+[[fields]]
+name = "code"
+type = "string"
+pattern = "[A-Z]{3}-[0-9]+"        # the whole value must match
+example = "ABC-1"                  # a value that matches: the generated tests send it
+messages = { pattern = "Use the form ABC-123" }
+
+[[fields]]
+name = "ends"
+type = "string"
+format = "date"
+after = "starts"                   # later than the field `starts`
+```
+
+| Key | Applies to | Rule written into the route |
+| :--- | :--- | :--- |
+| `format` | string: `email`, `url`, `uuid`, `date`, `datetime`, `slug`, `phone` | the format name |
+| `min_value`, `max_value` | integer, real | `min_value:N`, `max_value:N` |
+| `pattern` | string | `pattern:<regex>` (`regex` syntax: no lookahead or backreference) |
+| `same = "other"` | any field of the same type as `other` | `same:other` |
+| `after = "other"` | both fields are `datetime`, or text with `format = "date"` / `"datetime"` | `after:other` |
+| `required_if = { field = "other", value = "x" }` | any | `required_if:other,x` on create |
+| `messages = { rule = "text" }` | any | the second argument of `ctx:validate` |
+| `example` | string | sent by the generated tests; required with `pattern` on a required field |
+
+A boolean field is checked with the `boolean` rule and reaches the model as a boolean. A failure is a `422` problem
+document with `errors` (a message per field) and `codes` (the name of the rule that failed, per field). The rules
+are listed in the [Validation guide](../guides/validation.md).
 
 ## The endpoints
 

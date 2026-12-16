@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: 5a95039995c1615b -->
+<!-- surface-hash: c763139faf684a9b -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -37,6 +37,39 @@ ob test
 `ob doctor` reports configuration problems, pending migrations and dependency drift, so it
 is the fastest way to find out whether an upgrade affected you. `ob lint` and
 `ob fmt --check` catch syntax and layout drift.
+
+---
+
+## 0.9.18
+
+### 🔴 `ctx:validate` returns typed values
+
+A field whose rules include `integer` or `number` is now a Lua number, and one with `boolean` is a boolean. Before,
+every value was text. There is no switch to keep the old behaviour.
+
+```lua
+-- before
+local data = ctx:validate({ qty = "integer" })
+local qty = tonumber(data.qty)        -- text in, number out
+if data.qty == "0" then ... end        -- compares text
+
+-- after
+local qty = data.qty                   -- already a number
+if data.qty == 0 then ... end
+```
+
+`tonumber(data.qty)` still works. A comparison against a string silently becomes false: search your handlers for
+`data.<field> ==` on fields declared `integer`, `number` or `boolean`. Fields with no typed rule are unchanged.
+Generated resource routes keep working: boolean fields are now checked with the `boolean` rule, and the generated
+code accepts both a boolean and the old text.
+
+### 🟢 More rules, rule codes and per-field messages
+
+New rules: `min_value`, `max_value`, `boolean`, `url`, `uuid`, `date`, `datetime`, `slug`, `phone`, `pattern`, `same`,
+`after`, `required_if`. `ctx:validate` returns a third value, `codes`, and takes an optional second argument with your
+own messages. In `resources/<name>.toml`: `min_value`, `max_value`, `pattern`, `example`, `same`, `after`,
+`required_if`, `messages` and more formats. A project that uses only the seven old rules behaves as before, apart
+from the typed values above. See the [Validation guide](docs/guides/validation.md).
 
 ---
 

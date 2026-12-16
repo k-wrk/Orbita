@@ -14,6 +14,7 @@ mod resource;
 mod resource_apply;
 mod resource_render;
 mod resource_routes;
+mod resource_rules;
 
 pub use generate::*;
 use helpers::*;

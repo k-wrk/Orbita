@@ -14,8 +14,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (BREAKING)
+
+- **`ctx:validate` returns typed values.** A field whose rules include `integer` or `number` comes back as a number,
+  and one with `boolean` as a boolean; every other field stays text. A handler that compared a validated value with
+  a string, or called `tonumber` on it, must change (see `UPGRADE.md`).
+
 ### Added
 
+- **More validation rules:** `min_value` and `max_value` (compare the number), `boolean`, `url`, `uuid`, `date`,
+  `datetime`, `slug`, `phone`, `pattern` (the `regex` crate, no backtracking), `same:other`, `after:other` and
+  `required_if:other,value`. Every rule has an English and a `pt-BR` message.
+- **`ctx:validate` returns a third value, `codes`:** the name of the rule that failed, per field. The generated
+  routes put it in the `422` problem document next to `errors`.
+- **Per-field messages:** `ctx:validate(rules, { field = { rule = "text" } })`, or `validation.fields.<field>.<rule>`
+  in the locale file.
+- **`resources/<name>.toml`:** `min_value`, `max_value`, `pattern`, `example`, `same`, `after`, `required_if`,
+  `messages`, and the formats `url`, `uuid`, `date`, `datetime`, `slug`, `phone`. A rule that does not fit the
+  field type is refused with the reason before any file is written.
+- A [Validation guide](docs/guides/validation.md) and a `[validation]` section in the frozen surface.
 - **`http.fetch(url, { allow_private = true })`** reaches a loopback or private-network service (a sidecar, a local
   API) on purpose. The `--allow-net` host list still applies, only `http`/`https` are accepted, and redirects are
   not followed for that call. The default is unchanged: such destinations are refused.

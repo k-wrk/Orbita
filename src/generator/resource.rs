@@ -67,6 +67,35 @@ impl Kind {
 #[serde(rename_all = "lowercase")]
 pub enum Format {
     Email,
+    Url,
+    Uuid,
+    Date,
+    Datetime,
+    Slug,
+    Phone,
+}
+
+impl Format {
+    /// The `ctx:validate` rule of the same name.
+    pub fn rule(self) -> &'static str {
+        match self {
+            Self::Email => "email",
+            Self::Url => "url",
+            Self::Uuid => "uuid",
+            Self::Date => "date",
+            Self::Datetime => "datetime",
+            Self::Slug => "slug",
+            Self::Phone => "phone",
+        }
+    }
+}
+
+/// `required_if = { field = "kind", value = "other" }`: required when that field has that value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RequiredIf {
+    pub field: String,
+    pub value: String,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -93,6 +122,28 @@ pub struct Field {
     pub one_of: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<Format>,
+    /// The lowest and highest value an `integer` or `real` field accepts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_value: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_value: Option<f64>,
+    /// A regular expression the whole text must match (Rust `regex` syntax: no lookahead or backreference).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    /// A value that passes this field's rules, sent by the generated tests. Needed with `pattern`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub example: Option<String>,
+    /// Must equal this other field (a password confirmation).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same: Option<String>,
+    /// A date or datetime that must come after this other field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_if: Option<RequiredIf>,
+    /// The text of a failed rule for this field, by rule name (`min`, `pattern`, ...).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub messages: std::collections::BTreeMap<String, String>,
     /// The name an admin screen shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
@@ -344,13 +395,15 @@ impl Resource {
             let text_only = f.min_length.is_some()
                 || f.max_length.is_some()
                 || !f.one_of.is_empty()
-                || f.format.is_some();
+                || f.format.is_some()
+                || f.pattern.is_some();
             if text_only && f.kind != Kind::String {
                 return Err(err(format!(
-                    "field '{}': min_length, max_length, one_of and format apply to string fields",
+                    "field '{}': min_length, max_length, one_of, format and pattern apply to string fields",
                     f.name
                 )));
             }
+            self.validate_rules(f).map_err(err)?;
             if f.one_of.iter().any(|v| v.contains(',') || v.contains('|')) {
                 return Err(err(format!(
                     "field '{}': a one_of value cannot contain ',' or '|'",
@@ -542,6 +595,14 @@ impl Resource {
                 max_length: None,
                 one_of: s.one_of.clone(),
                 format: None,
+                min_value: None,
+                max_value: None,
+                pattern: None,
+                example: None,
+                same: None,
+                after: None,
+                required_if: None,
+                messages: Default::default(),
                 label: None,
                 hidden: false,
                 readonly: false,

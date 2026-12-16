@@ -573,3 +573,110 @@ fn membership_is_checked() {
         "at least one role",
     );
 }
+
+#[test]
+fn the_new_validation_options_generate_routes_that_pass_and_refuse() {
+    let p = Project::new("rules");
+    std::fs::create_dir_all(p.dir.join("resources")).unwrap();
+    std::fs::write(
+        p.dir.join("resources/event.toml"),
+        r#"[[fields]]
+name = "title"
+type = "string"
+required = true
+min_length = 3
+
+[[fields]]
+name = "seats"
+type = "integer"
+required = true
+min_value = 1
+max_value = 500
+
+[[fields]]
+name = "site"
+type = "string"
+format = "url"
+
+[[fields]]
+name = "slug"
+type = "string"
+format = "slug"
+unique = true
+
+[[fields]]
+name = "code"
+type = "string"
+pattern = "[A-Z]{3}-[0-9]+"
+example = "ABC-1"
+messages = { pattern = "Use the form ABC-123" }
+
+[[fields]]
+name = "starts"
+type = "string"
+format = "date"
+
+[[fields]]
+name = "ends"
+type = "string"
+format = "date"
+after = "starts"
+
+[[fields]]
+name = "open"
+type = "boolean"
+"#,
+    )
+    .unwrap();
+    p.ok(&["resource", "apply", "event"]);
+    p.register("event");
+    p.ok(&["db", "migrate"]);
+    let tests = p.ok(&["test"]);
+    assert!(tests.contains("0 failed"), "{tests}");
+
+    // A request that breaks several rules is a 422 with one message and one code per field.
+    std::fs::write(
+        p.dir.join("src/apps/event/rules_test.tyl"),
+        r#"local json = require("ob:json")
+local router = require("ob:router")
+
+describe("event rules", function()
+    test("reports the rule that failed", function()
+        local app = router.new()
+        require("./routes")(app)
+        local res = app:handle({ method = "POST", path = "/api/v1/events", query = {},
+            headers = { ["content-type"] = "application/json" },
+            body = json.encode({ title = "ok", seats = 0, site = "x", slug = "Bad Slug",
+                code = "abc", starts = "2026-05-02", ends = "2026-05-01" }) })
+        expect(res.status).to_be(422)
+        local body = json.decode(res.body)
+        expect(body.codes.title).to_be("min")
+        expect(body.codes.seats).to_be("min_value")
+        expect(body.codes.site).to_be("url")
+        expect(body.codes.slug).to_be("slug")
+        expect(body.codes.code).to_be("pattern")
+        expect(body.errors.code).to_be("Use the form ABC-123")
+        expect(body.codes.ends).to_be("after")
+    end)
+
+    test("a valid event keeps its numbers and booleans typed", function()
+        local app = router.new()
+        require("./routes")(app)
+        local res = app:handle({ method = "POST", path = "/api/v1/events", query = {},
+            headers = { ["content-type"] = "application/json" },
+            body = json.encode({ title = "Launch", seats = "40", slug = "launch", open = "true",
+                code = "ABC-12", starts = "2026-05-01", ends = "2026-05-02" }) })
+        expect(res.status).to_be(201)
+        local event = json.decode(res.body).event
+        expect(event.seats).to_be(40)
+        -- SQLite stores a boolean as 0 or 1.
+        expect(event.open == true or event.open == 1).to_be(true)
+    end)
+end)
+"#,
+    )
+    .unwrap();
+    let again = p.ok(&["test"]);
+    assert!(again.contains("0 failed"), "{again}");
+    assert!(again.contains("reports the rule that failed"), "{again}");
+}

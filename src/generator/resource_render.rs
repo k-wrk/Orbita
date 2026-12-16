@@ -196,16 +196,41 @@ pub fn render_user_routes(r: &Resource) -> String {
 
 /// A Lua expression for a value the generated test can send for `f`; a unique field gets a
 /// different value every time (`n` counts the payloads).
-fn sample(f: &Field) -> String {
+fn sample(r: &Resource, f: &Field) -> String {
+    if let Some(other) = f
+        .same
+        .as_deref()
+        .and_then(|o| r.fields.iter().find(|g| g.name == o))
+    {
+        return sample(r, other);
+    }
+    let later = f.after.is_some();
+    if let Some(ex) = &f.example {
+        return lua_str(ex);
+    }
     if f.unique {
-        match f.kind {
-            Kind::Integer => return "n".into(),
-            Kind::Real => return "n + 0.5".into(),
-            Kind::Datetime => return "string.format(\"2026-01-01 00:00:%02d\", n % 60)".into(),
-            Kind::String if f.format == Some(Format::Email) => {
+        match (f.kind, f.format) {
+            (Kind::Integer, _) => return "n".into(),
+            (Kind::Real, _) => return "n + 0.5".into(),
+            (Kind::Datetime, _) => {
+                return "string.format(\"2026-01-01 00:00:%02d\", n % 60)".into();
+            }
+            (Kind::String, Some(Format::Email)) => {
                 return "\"user\" .. n .. \"@example.com\"".into();
             }
-            Kind::String if f.one_of.is_empty() => {
+            (Kind::String, Some(Format::Url)) => return "\"https://example.com/\" .. n".into(),
+            (Kind::String, Some(Format::Uuid)) => {
+                return "string.format(\"123e4567-e89b-12d3-a456-%012d\", n)".into();
+            }
+            (Kind::String, Some(Format::Slug)) => return "\"sample-\" .. n".into(),
+            (Kind::String, Some(Format::Phone)) => return "\"+5511\" .. (900000000 + n)".into(),
+            (Kind::String, Some(Format::Date)) => {
+                return "string.format(\"2026-01-%02d\", n % 28 + 1)".into();
+            }
+            (Kind::String, Some(Format::Datetime)) => {
+                return "string.format(\"2026-01-01T00:00:%02dZ\", n % 60)".into();
+            }
+            (Kind::String, None) if f.one_of.is_empty() => {
                 let pad = f.min_length.unwrap_or(0);
                 let tail = f
                     .max_length
@@ -215,17 +240,33 @@ fn sample(f: &Field) -> String {
             _ => {}
         }
     }
+    let clamp = |v: f64| -> f64 {
+        let v = f.min_value.map_or(v, |m| v.max(m));
+        f.max_value.map_or(v, |m| v.min(m))
+    };
     match f.kind {
-        Kind::Integer => "1".into(),
-        Kind::Real => "1.5".into(),
+        Kind::Integer => format!("{}", clamp(1.0).ceil())
+            .trim_end_matches(".0")
+            .to_string(),
+        Kind::Real => format!("{}", clamp(1.5)),
         Kind::Boolean => "true".into(),
+        Kind::Datetime if later => "\"2026-12-31 00:00:00\"".into(),
         Kind::Datetime => "\"2026-01-01 00:00:00\"".into(),
         Kind::String => {
             if let Some(v) = f.one_of.first() {
                 return lua_str(v);
             }
-            if f.format == Some(Format::Email) {
-                return "\"user@example.com\"".into();
+            match f.format {
+                Some(Format::Email) => return "\"user@example.com\"".into(),
+                Some(Format::Url) => return "\"https://example.com\"".into(),
+                Some(Format::Uuid) => return "\"123e4567-e89b-12d3-a456-426614174000\"".into(),
+                Some(Format::Slug) => return "\"sample\"".into(),
+                Some(Format::Phone) => return "\"+5511912345678\"".into(),
+                Some(Format::Date) if later => return "\"2026-12-31\"".into(),
+                Some(Format::Date) => return "\"2026-01-01\"".into(),
+                Some(Format::Datetime) if later => return "\"2026-12-31T00:00:00Z\"".into(),
+                Some(Format::Datetime) => return "\"2026-01-01T00:00:00Z\"".into(),
+                None => {}
             }
             let want = f.min_length.unwrap_or(0).max(6) as usize;
             let want = f.max_length.map_or(want, |m| want.min(m as usize)).max(1);
@@ -243,7 +284,7 @@ pub fn render_test(r: &Resource) -> String {
         .iter()
         .filter(|f| r.scope.as_deref() != Some(f.name.as_str()))
         .filter(|f| f.required || !f.has_default())
-        .map(|f| format!("{} = {}", f.name, sample(f)))
+        .map(|f| format!("{} = {}", f.name, sample(r, f)))
         .collect();
     let body = "payload()".to_string();
     let payload = format!("{{ {} }}", body_fields.join(", "));
@@ -350,7 +391,7 @@ pub fn render_test(r: &Resource) -> String {
                     "        local filtered = request(a, \"GET\", {p}, nil, {{ {n} = tostring({v}) }})\n        expect(filtered.status).to_be(200)\n        expect(json.decode(filtered.body).total >= 1).to_be(true)\n",
                     p = lua_str(&base),
                     n = f.name,
-                    v = sample(f)
+                    v = sample(r, f)
                 )
             })
             .unwrap_or_default();
@@ -425,6 +466,124 @@ mod tests {
         assert!(
             routes.matches("title = \"min:2|max:80\"").count() == 1,
             "{routes}"
+        );
+    }
+
+    #[test]
+    fn the_new_options_become_rules_messages_and_codes() {
+        let r = resource(
+            r#"
+[[fields]]
+name = "qty"
+type = "integer"
+required = true
+min_value = 1
+max_value = 10
+
+[[fields]]
+name = "site"
+type = "string"
+format = "url"
+
+[[fields]]
+name = "code"
+type = "string"
+pattern = "[A-Z]{3}|none"
+example = "ABC"
+messages = { pattern = "Use three capitals", min = "short" }
+
+[[fields]]
+name = "start"
+type = "string"
+format = "date"
+
+[[fields]]
+name = "stop"
+type = "string"
+format = "date"
+after = "start"
+
+[[fields]]
+name = "pw"
+type = "string"
+
+[[fields]]
+name = "pw2"
+type = "string"
+same = "pw"
+required_if = { field = "pw", value = "x" }
+
+[[fields]]
+name = "ok"
+type = "boolean"
+"#,
+        );
+        let routes = render_routes(&r);
+        for want in [
+            "qty = \"required|integer|min_value:1|max_value:10\"",
+            "site = \"url\"",
+            "code = \"pattern:[A-Z]{3}\\\\|none\"",
+            "stop = \"date|after:start\"",
+            "pw2 = \"same:pw|required_if:pw,x\"",
+            "ok = \"boolean\"",
+            "local data, errs, codes = ctx:validate(",
+            "code = { min = \"short\", pattern = \"Use three capitals\" }",
+            "codes = codes",
+        ] {
+            assert!(routes.contains(want), "missing {want}\n{routes}");
+        }
+        // Update never demands a field, so `required_if` stays out of it.
+        assert!(routes.contains("pw2 = \"same:pw\""), "{routes}");
+        let tests = render_test(&r);
+        assert!(
+            tests.contains("code = \"ABC\"") && tests.contains("qty = 1"),
+            "{tests}"
+        );
+        assert!(
+            tests.contains("stop = \"2026-12-31\"") && tests.contains("pw2 = "),
+            "{tests}"
+        );
+    }
+
+    #[test]
+    fn a_rule_that_does_not_fit_the_field_is_refused_with_the_reason() {
+        let bad = |fields: &str, why: &str| {
+            let e = Resource::parse("post", fields).unwrap_err().to_string();
+            assert!(e.contains(why), "{e}");
+        };
+        let f = |extra: &str, kind: &str| {
+            format!(
+                "[[fields]]\nname = \"a\"\ntype = \"{kind}\"\n{extra}\n[[fields]]\nname = \"b\"\ntype = \"string\"\n"
+            )
+        };
+        bad(
+            &f("min_value = 1", "string"),
+            "min_value and max_value apply to integer",
+        );
+        bad(
+            &f("min_value = 5\nmax_value = 2", "integer"),
+            "above max_value",
+        );
+        bad(&f("pattern = \"[a\"", "string"), "not valid");
+        bad(
+            &f("pattern = \"a\"\nrequired = true", "string"),
+            "needs an example",
+        );
+        bad(
+            &f("pattern = \"a+\"\nexample = \"b\"", "string"),
+            "does not match the pattern",
+        );
+        bad(
+            &f("same = \"zzz\"", "string"),
+            "not a field of this resource",
+        );
+        bad(&f("same = \"a\"", "string"), "itself");
+        bad(&f("after = \"b\"", "string"), "datetime fields");
+        bad(&f("messages = { nope = \"x\" }", "string"), "not a rule");
+        bad(&f("format = \"url\"", "integer"), "apply to string fields");
+        bad(
+            &f("required_if = { field = \"zzz\", value = \"1\" }", "string"),
+            "not a field",
         );
     }
 
