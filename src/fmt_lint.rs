@@ -368,6 +368,33 @@ fn lint_raw_interpolation(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
     diags
 }
 
+/// Flags a local `href`/`src` with a hand-written `?v=`: the version is stale the day the file
+/// changes. `{{ asset("file") }}` computes it from the content.
+fn lint_hand_written_version(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
+    let mut diags = Vec::new();
+    for (idx, line) in raw.lines().enumerate() {
+        let hand_written = ["href=\"/", "src=\"/", "href='/", "src='/"]
+            .iter()
+            .filter_map(|a| line.find(a).map(|p| &line[p..]))
+            .any(|rest| {
+                let url_end = rest[6..].find(['"', '\'']).map_or(rest.len(), |e| e + 6);
+                rest[..url_end].contains("?v=")
+            });
+        if hand_written {
+            diags.push(LintDiagnostic {
+                file: filename.to_string(),
+                line: idx + 1,
+                severity: "warning",
+                code: "W004",
+                message:
+                    "hand-written ?v= goes stale when the file changes: use {{ asset('name') }}"
+                        .to_string(),
+            });
+        }
+    }
+    diags
+}
+
 /// Splits the arguments of a call at top level (commas inside parentheses, braces or strings do not
 /// count). `text` starts right after the opening parenthesis; the call ends at its closing one.
 fn top_level_args(text: &str) -> Vec<String> {
@@ -469,6 +496,7 @@ pub fn lint_source(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
             });
         }
         diags.extend(lint_raw_interpolation(filename, raw));
+        diags.extend(lint_hand_written_version(filename, raw));
         return diags;
     }
 
@@ -650,6 +678,16 @@ mod tests {
             assert_eq!(format_lua_source(&once, 4), once);
             assert_eq!(once, src, "scaffold is not `ob fmt` clean");
         }
+    }
+
+    #[test]
+    fn a_hand_written_version_query_is_flagged_and_asset_is_not() {
+        let codes = |src: &str| -> Vec<&'static str> {
+            lint_source("a.html", src).iter().map(|d| d.code).collect()
+        };
+        assert!(codes(r#"<link href="/public/a.css?v=3">"#).contains(&"W004"));
+        assert!(codes("<script src='/public/a.js?v=abc'></script>").contains(&"W004"));
+        assert!(!codes(r#"<link href="{{ asset('a.css') }}">"#).contains(&"W004"));
     }
 
     #[test]

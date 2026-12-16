@@ -51,6 +51,12 @@ Nothing breaks. Everything in this version is additive.
 meaning gets the block instead of the page: rename your parameter if you had one. See the
 [Pages that update guide](docs/guides/live-blocks.md).
 
+### 🟢 Static files and `asset()`
+
+Outside production `public/` is sent with `Cache-Control: no-cache` (it was one hour unless `--watch` was on), so a
+browser asks again and gets a `304` when nothing changed. Replace a hand-written `?v=3` with `{{ asset('app.css') }}`;
+`ob lint` now warns on the old form (`W004`). Nothing to do if you already used `asset()`.
+
 ---
 
 ## 0.9.18

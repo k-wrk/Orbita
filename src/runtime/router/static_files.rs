@@ -104,13 +104,7 @@ impl OrbRouter {
                 .split_once('?')
                 .map(|(_, q)| q.split('&').any(|p| p.starts_with("v=")))
                 .unwrap_or(false);
-        let cache_control = if is_watch {
-            "no-cache"
-        } else if is_versioned {
-            "public, max-age=31536000, immutable"
-        } else {
-            "public, max-age=3600"
-        };
+        let cache_control = static_cache_control(is_watch || !self.is_prod(), is_versioned);
 
         for (prefix, dir) in mounts {
             let norm_prefix = format!("/{}", prefix.trim_matches('/'));
@@ -193,5 +187,34 @@ impl OrbRouter {
         }
 
         Ok(None)
+    }
+}
+
+/// `Cache-Control` for a static file. Outside production every file is revalidated (`no-cache`) so
+/// an edit shows up at once; in production a hashed URL (`?v=`) is immutable for a year and any
+/// other is cached for an hour.
+pub(super) fn static_cache_control(development: bool, versioned: bool) -> &'static str {
+    if development {
+        "no-cache"
+    } else if versioned {
+        "public, max-age=31536000, immutable"
+    } else {
+        "public, max-age=3600"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::static_cache_control;
+
+    #[test]
+    fn caching_follows_the_environment_and_the_hash() {
+        assert_eq!(static_cache_control(true, true), "no-cache");
+        assert_eq!(static_cache_control(true, false), "no-cache");
+        assert_eq!(
+            static_cache_control(false, true),
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(static_cache_control(false, false), "public, max-age=3600");
     }
 }

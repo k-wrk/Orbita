@@ -109,7 +109,7 @@ include = ["public/**"]
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content="{{{{ ctx.csrf_token }}}}" />
     <title>{pkg_name}</title>
-    <link rel="stylesheet" href="/public/styles.css" />
+    <link rel="stylesheet" href="{{{{ asset('styles.css') }}}}" />
   </head>
   <body>
     <main class="container">

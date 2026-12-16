@@ -121,7 +121,9 @@ async fn end_to_end_three_layer_cache_in_runtime() {
         assert(s1.status == 200)
         local etag = s1.headers["ETag"]
         assert(etag ~= nil and #etag > 4)
-        assert(s1.headers["Cache-Control"] == "public, max-age=31536000, immutable")
+        -- This project is not in production, so the file is revalidated; `immutable` for a hashed
+        -- URL in production is covered by `static_cache_control`'s unit test.
+        assert(s1.headers["Cache-Control"] == "no-cache")
 
         local s2 = app:handle({
             method = "GET",

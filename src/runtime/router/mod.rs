@@ -21,6 +21,8 @@ mod inspect;
 mod middleware;
 mod module;
 mod partial;
+#[cfg(test)]
+mod partial_tests;
 mod problem;
 mod render;
 mod response;

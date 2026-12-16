@@ -55,11 +55,9 @@ pub fn cached_asset_etag(
     mtime: Option<SystemTime>,
     bytes: &[u8],
 ) -> (String, String) {
-    let is_watch = crate::watch::watch_boot_id() > 0;
-
     if let Ok(guard) = asset_meta_cache().lock()
         && let Some(meta) = guard.get(cache_key)
-        && (!is_watch || (mtime.is_some() && meta.mtime == mtime))
+        && meta.mtime == mtime
     {
         return (meta.etag.clone(), meta.hash8.clone());
     }
@@ -137,8 +135,6 @@ pub fn resolve_asset_url(ctx: &RuntimeContext, input: &str) -> String {
         }
     }
 
-    let is_watch = crate::watch::watch_boot_id() > 0;
-
     for (prefix, dir, rel) in &candidates {
         if rel.contains("..") {
             continue;
@@ -177,7 +173,7 @@ pub fn resolve_asset_url(ctx: &RuntimeContext, input: &str) -> String {
 
         if let Ok(guard) = asset_meta_cache().lock()
             && let Some(meta) = guard.get(&cache_key)
-            && (!is_watch || (mtime.is_some() && meta.mtime == mtime))
+            && meta.mtime == mtime
         {
             return format!("{base_url}?v={}", meta.hash8);
         }
@@ -188,7 +184,8 @@ pub fn resolve_asset_url(ctx: &RuntimeContext, input: &str) -> String {
         }
     }
 
-    // Fallback when asset does not exist yet
+    // Fallback when asset does not exist: a link with no hash, and a warning (once per name).
+    warn_missing_asset(trimmed);
     if let Some((prefix, _, rel)) = candidates.first() {
         if prefix == "/" {
             format!("/{rel}")
@@ -197,5 +194,66 @@ pub fn resolve_asset_url(ctx: &RuntimeContext, input: &str) -> String {
         }
     } else {
         trimmed.to_string()
+    }
+}
+
+/// Says once per name that `asset("name")` found no file, so a broken link is noticed at the first
+/// render rather than as a 404 in a browser.
+fn warn_missing_asset(name: &str) {
+    static SEEN: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
+    if let Ok(mut set) = seen.lock()
+        && set.insert(name.to_string())
+    {
+        eprintln!(
+            "[warn] asset(\"{name}\"): no such file in the static folders, the link is left without a hash"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::permissions::Permissions;
+
+    #[test]
+    fn the_asset_url_changes_when_the_file_changes_and_a_missing_file_keeps_a_plain_link() {
+        let dir = std::env::temp_dir().join(format!("orb-asset-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("assets_t1")).unwrap();
+        let file = dir.join("assets_t1/app.css");
+        std::fs::write(&file, "a{color:red}").unwrap();
+        register_static_mount("/assets_t1", "assets_t1");
+        let ctx = RuntimeContext {
+            project_dir: dir.clone(),
+            permissions: Arc::new(Permissions::default()),
+            embedded_files: None,
+            script_args: Arc::new(Vec::new()),
+        };
+
+        let first = resolve_asset_url(&ctx, "app.css");
+        assert!(first.starts_with("/assets_t1/app.css?v="), "{first}");
+        assert_eq!(
+            resolve_asset_url(&ctx, "app.css"),
+            first,
+            "stable while unchanged"
+        );
+
+        std::fs::write(&file, "a{color:blue}").unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        let second = resolve_asset_url(&ctx, "app.css");
+        assert_ne!(second, first, "a changed file gets a new hash");
+
+        assert_eq!(
+            resolve_asset_url(&ctx, "https://cdn.test/x.js"),
+            "https://cdn.test/x.js"
+        );
+        assert!(!resolve_asset_url(&ctx, "missing_t1.css").contains("?v="));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

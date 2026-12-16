@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Static files are revalidated outside production** (`Cache-Control: no-cache`, with the `ETag`), not only under
+  `--watch`, so an edit to `public/` shows at once; production keeps `immutable` for a hashed `?v=` URL and one hour
+  for the rest. `asset("name")` re-hashes a file when its modification time changes (it used to keep the first hash
+  in production), and a name with no file prints one warning and links without a hash. The web scaffold links
+  `styles.css` through `asset()`, and `ob lint` reports `W004` for a hand-written `?v=`.
 - **Partial responses and live blocks.** `?partial=name` (or `ctx:render_partial("name")`) answers with only the
   element marked `data-live="name"`, without the layout; a missing block is a 404. `/_orbita/live.js`, embedded in
   the binary, sends a `data-live-form` with `fetch`, swaps the block, keeps open `<details>` and never submits a
