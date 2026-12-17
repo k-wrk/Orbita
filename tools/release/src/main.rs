@@ -419,7 +419,7 @@ fn wait_for_run(i: usize, name: &str, branch: &str, sha: &str, tx: &Sender<Event
             "--limit",
             "10",
             "--json",
-            "databaseId,name,status,conclusion,headSha",
+            "name,status,conclusion,headSha",
         ]);
         match list {
             Err(e) => {
@@ -511,7 +511,7 @@ fn verify(i: usize, tag: &str, tx: &Sender<Event>) {
 
 enum Msg {
     Data(Vec<status::Release>, Vec<status::RunInfo>, Option<String>),
-    Detail(Vec<String>),
+    Detail(String, Vec<String>),
 }
 
 /// Fetches releases and runs in the background, so the screen never waits for `gh`.
@@ -538,7 +538,7 @@ fn spawn_refresh(tx: &Sender<Msg>) {
             "--limit",
             "20",
             "--json",
-            "databaseId,name,status,conclusion,headBranch,headSha",
+            "name,status,conclusion,headBranch,headSha",
         ]);
         let mut error = None;
         let releases = match rel {
@@ -577,37 +577,7 @@ fn spawn_release_detail(tag: String, tx: &Sender<Msg>) {
             Ok(t) => t.lines().map(str::to_string).collect(),
             Err(e) => vec![e],
         };
-        let _ = tx.send(Msg::Detail(lines));
-    });
-}
-
-fn spawn_run_detail(id: u64, tx: &Sender<Msg>) {
-    let tx = tx.clone();
-    std::thread::spawn(move || {
-        let lines = match out(&[
-            "gh",
-            "run",
-            "view",
-            &id.to_string(),
-            "--repo",
-            REPO,
-            "--json",
-            "jobs",
-        ]) {
-            Ok(j) => model::jobs_summary(&j)
-                .into_iter()
-                .map(|(n, o)| {
-                    let m = match o {
-                        Outcome::Success => "✓",
-                        Outcome::Failure => "✗",
-                        Outcome::Waiting => "…",
-                    };
-                    format!("{m} {n}")
-                })
-                .collect(),
-            Err(e) => vec![e],
-        };
-        let _ = tx.send(Msg::Detail(lines));
+        let _ = tx.send(Msg::Detail(tag, lines));
     });
 }
 
@@ -646,36 +616,23 @@ fn show_status(reason: String) -> ! {
         while let Ok(m) = rx.try_recv() {
             match m {
                 Msg::Data(r, runs, e) => st.set_data(r, runs, e),
-                Msg::Detail(lines) => {
-                    if let Some(d) = st.detail.as_mut() {
-                        d.lines = lines;
-                        d.loading = false;
-                    }
-                }
+                Msg::Detail(tag, lines) => st.set_detail(tag, lines),
             }
         }
         if terminal.draw(|f| st.draw(f, tick)).is_err() {
             break;
         }
         tick += 1;
+        if let Some(tag) = st.wanted_detail() {
+            spawn_release_detail(tag, &tx);
+        }
         if event::poll(Duration::from_millis(80)).unwrap_or(false)
             && let Ok(Term::Key(k)) = event::read()
             && k.kind != KeyEventKind::Release
         {
             match k.code {
-                KeyCode::Char('q') => break,
-                KeyCode::Esc => {
-                    if st.detail.is_some() {
-                        st.detail = None;
-                    } else {
-                        break;
-                    }
-                }
+                KeyCode::Char('q') | KeyCode::Esc => break,
                 KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => break,
-                KeyCode::Tab | KeyCode::Left | KeyCode::Right => {
-                    st.switch_focus();
-                    st.detail = None;
-                }
                 KeyCode::Up => st.move_selection(-1),
                 KeyCode::Down => st.move_selection(1),
                 KeyCode::Char('r') if !st.loading => {
@@ -683,31 +640,6 @@ fn show_status(reason: String) -> ! {
                     spawn_refresh(&tx);
                     last = std::time::Instant::now();
                 }
-                KeyCode::Enter => match st.focus {
-                    status::Focus::Releases => {
-                        if let Some(r) = st.selected_release() {
-                            let tag = r.tag.clone();
-                            st.detail = Some(status::Detail {
-                                title: tag.clone(),
-                                lines: Vec::new(),
-                                loading: true,
-                            });
-                            spawn_release_detail(tag, &tx);
-                        }
-                    }
-                    status::Focus::Runs => {
-                        if let Some(r) = st.selected_run() {
-                            let (id, title) =
-                                (r.id, format!("{} · {} {}", r.name, r.branch, r.sha));
-                            st.detail = Some(status::Detail {
-                                title,
-                                lines: Vec::new(),
-                                loading: true,
-                            });
-                            spawn_run_detail(id, &tx);
-                        }
-                    }
-                },
                 _ => {}
             }
         }

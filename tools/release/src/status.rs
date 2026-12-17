@@ -1,6 +1,7 @@
 //! The read-only view the panel opens outside a release branch (for example on `main`): which
 //! releases are published and which workflows are running, refreshed every few seconds.
 
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use ratatui::Frame;
@@ -23,7 +24,6 @@ pub struct Release {
 }
 
 pub struct RunInfo {
-    pub id: u64,
     pub name: String,
     pub branch: String,
     pub sha: String,
@@ -67,7 +67,6 @@ pub fn parse_runs(json: &str) -> Vec<RunInfo> {
                     let status = r["status"].as_str().unwrap_or("").to_string();
                     let conclusion = r["conclusion"].as_str().unwrap_or("").to_string();
                     RunInfo {
-                        id: r["databaseId"].as_u64().unwrap_or(0),
                         name: r["name"].as_str().unwrap_or("?").to_string(),
                         branch: r["headBranch"].as_str().unwrap_or("").to_string(),
                         sha: r["headSha"]
@@ -86,17 +85,11 @@ pub fn parse_runs(json: &str) -> Vec<RunInfo> {
         .unwrap_or_default()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Focus {
-    Releases,
-    Runs,
-}
-
-/// What `Enter` opened: the lines of a release or of a run, filled in when the fetch ends.
-pub struct Detail {
-    pub title: String,
-    pub lines: Vec<String>,
-    pub loading: bool,
+/// What the selected row of the left column stands for.
+pub enum Selected<'a> {
+    /// The first row: what is running now.
+    Running,
+    Release(&'a Release),
 }
 
 pub struct Status {
@@ -107,11 +100,12 @@ pub struct Status {
     pub releases: Vec<Release>,
     pub runs: Vec<RunInfo>,
     pub error: Option<String>,
-    pub focus: Focus,
-    pub rel_state: ListState,
-    pub run_state: ListState,
+    /// Row 0 is "running now"; rows 1.. are the releases.
+    pub state: ListState,
     pub loading: bool,
-    pub detail: Option<Detail>,
+    /// Lines of each release already fetched (url, file count, file names), by tag.
+    details: HashMap<String, Vec<String>>,
+    requested: HashSet<String>,
 }
 
 impl Status {
@@ -122,11 +116,10 @@ impl Status {
             releases: Vec::new(),
             runs: Vec::new(),
             error: None,
-            focus: Focus::Releases,
-            rel_state: ListState::default().with_selected(Some(0)),
-            run_state: ListState::default().with_selected(Some(0)),
+            state: ListState::default().with_selected(Some(0)),
             loading: true,
-            detail: None,
+            details: HashMap::new(),
+            requested: HashSet::new(),
         }
     }
 
@@ -143,64 +136,155 @@ impl Status {
         self.runs.iter().filter(|r| r.outcome == Outcome::Waiting)
     }
 
-    /// Running workflows first, then the finished ones, newest first inside each group.
-    pub fn ordered_runs(&self) -> Vec<&RunInfo> {
-        let mut v: Vec<&RunInfo> = self.runs.iter().collect();
-        v.sort_by_key(|r| r.outcome != Outcome::Waiting);
-        v
-    }
-
-    pub fn selected_release(&self) -> Option<&Release> {
-        self.releases.get(self.rel_state.selected()?)
-    }
-
-    pub fn selected_run(&self) -> Option<&RunInfo> {
-        self.ordered_runs().get(self.run_state.selected()?).copied()
-    }
-
-    pub fn switch_focus(&mut self) {
-        self.focus = match self.focus {
-            Focus::Releases => Focus::Runs,
-            Focus::Runs => Focus::Releases,
-        };
-    }
-
-    /// Moves the selection of the focused panel by `delta`, staying inside the list.
-    pub fn move_selection(&mut self, delta: i32) {
-        let (state, len) = match self.focus {
-            Focus::Releases => (&mut self.rel_state, self.releases.len()),
-            Focus::Runs => (&mut self.run_state, self.runs.len()),
-        };
-        if len == 0 {
-            return;
+    pub fn selected(&self) -> Selected<'_> {
+        match self.state.selected().unwrap_or(0) {
+            0 => Selected::Running,
+            n => self
+                .releases
+                .get(n - 1)
+                .map_or(Selected::Running, Selected::Release),
         }
-        let now = state.selected().unwrap_or(0) as i32;
-        state.select(Some((now + delta).clamp(0, len as i32 - 1) as usize));
-        self.detail = None;
     }
 
-    /// Replaces the data after a refresh, keeping the selections inside the new lists.
+    /// Moves the selection by `delta`, staying inside the list.
+    pub fn move_selection(&mut self, delta: i32) {
+        let last = self.releases.len() as i32;
+        let now = self.state.selected().unwrap_or(0) as i32;
+        self.state
+            .select(Some((now + delta).clamp(0, last) as usize));
+    }
+
+    /// Replaces the data after a refresh, keeping the selection inside the new list.
     pub fn set_data(&mut self, releases: Vec<Release>, runs: Vec<RunInfo>, error: Option<String>) {
         self.releases = releases;
         self.runs = runs;
         self.error = error;
         self.loading = false;
-        for (state, len) in [
-            (&mut self.rel_state, self.releases.len()),
-            (&mut self.run_state, self.runs.len()),
-        ] {
-            let sel = state.selected().unwrap_or(0).min(len.saturating_sub(1));
-            state.select(if len == 0 { None } else { Some(sel) });
+        let sel = self.state.selected().unwrap_or(0).min(self.releases.len());
+        self.state.select(Some(sel));
+    }
+
+    /// The tag whose files still have to be fetched: the selected release, once.
+    pub fn wanted_detail(&mut self) -> Option<String> {
+        let Selected::Release(r) = self.selected() else {
+            return None;
+        };
+        let tag = r.tag.clone();
+        if self.details.contains_key(&tag) || !self.requested.insert(tag.clone()) {
+            return None;
+        }
+        Some(tag)
+    }
+
+    pub fn set_detail(&mut self, tag: String, lines: Vec<String>) {
+        self.details.insert(tag, lines);
+    }
+
+    fn running_row(&self, tick: u64) -> ListItem<'static> {
+        let n = self.running().count();
+        if n == 0 {
+            ListItem::new(Line::styled(
+                "· nothing running",
+                Style::default().fg(Color::DarkGray),
+            ))
+        } else {
+            ListItem::new(Line::styled(
+                format!("{} {n} running now", ui::spin(tick)),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ))
+        }
+    }
+
+    fn run_line(r: &RunInfo, tick: u64) -> Line<'static> {
+        let (glyph, color) = match r.outcome {
+            Outcome::Waiting => (ui::spin(tick), Color::Yellow),
+            Outcome::Success => ("✓", Color::Green),
+            Outcome::Failure => ("✗", Color::Red),
+        };
+        let note = match r.outcome {
+            Outcome::Waiting => format!(" {}", r.status),
+            Outcome::Failure => format!(" {}", r.conclusion),
+            Outcome::Success => String::new(),
+        };
+        Line::from(vec![
+            Span::styled(format!("{glyph} "), Style::default().fg(color)),
+            Span::raw(format!("{:<20} {:<9} {}{}", r.name, r.branch, r.sha, note)),
+        ])
+    }
+
+    /// The right panel: a title and the lines of whatever the left column has selected.
+    fn detail(&self, tick: u64) -> (String, Vec<Line<'static>>) {
+        let dim = Style::default().fg(Color::DarkGray);
+        match self.selected() {
+            Selected::Running => {
+                let mut lines = Vec::new();
+                let running: Vec<&RunInfo> = self.running().collect();
+                if running.is_empty() {
+                    lines.push(Line::styled("Nothing is running.", dim));
+                }
+                lines.extend(running.iter().map(|r| Self::run_line(r, tick)));
+                let done: Vec<&RunInfo> = self
+                    .runs
+                    .iter()
+                    .filter(|r| r.outcome != Outcome::Waiting)
+                    .take(10)
+                    .collect();
+                if !done.is_empty() {
+                    lines.push(Line::raw(""));
+                    lines.push(Line::styled("Recently finished", dim));
+                    lines.extend(done.iter().map(|r| Self::run_line(r, tick)));
+                }
+                (format!("Running now · {}", running.len()), lines)
+            }
+            Selected::Release(r) => {
+                let mut lines = vec![Line::from(vec![
+                    Span::styled("published ", dim),
+                    Span::raw(r.date.clone()),
+                ])];
+                let flags: Vec<&str> = [
+                    (r.latest, "latest"),
+                    (r.draft, "draft"),
+                    (r.pre, "pre-release"),
+                ]
+                .iter()
+                .filter(|(on, _)| *on)
+                .map(|(_, n)| *n)
+                .collect();
+                if !flags.is_empty() {
+                    lines.push(Line::styled(
+                        flags.join(" · "),
+                        Style::default().fg(ui::ACCENT),
+                    ));
+                }
+                lines.push(Line::raw(""));
+                match self.details.get(&r.tag) {
+                    None => lines.push(Line::styled(
+                        format!("{} loading files…", ui::spin(tick)),
+                        Style::default().fg(Color::Yellow),
+                    )),
+                    Some(d) => {
+                        for (i, l) in d.iter().enumerate() {
+                            let st = match i {
+                                0 => Style::default().fg(Color::Blue),
+                                1 => dim,
+                                _ => Style::default(),
+                            };
+                            lines.push(Line::styled(l.clone(), st));
+                        }
+                    }
+                }
+                (r.tag.clone(), lines)
+            }
         }
     }
 
     pub fn draw(&self, f: &mut Frame, tick: u64) {
-        let detail_h = if self.detail.is_some() { 9 } else { 0 };
         let rows = Layout::vertical([
             Constraint::Length(3),
             Constraint::Length(3),
             Constraint::Min(4),
-            Constraint::Length(detail_h),
             Constraint::Length(1),
         ])
         .split(f.area());
@@ -228,118 +312,42 @@ impl Status {
         }
         f.render_widget(Paragraph::new(head).wrap(Wrap { trim: true }), rows[1]);
 
-        let cols = Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)])
+        let cols = Layout::horizontal([Constraint::Percentage(38), Constraint::Percentage(62)])
             .split(rows[2]);
-        let hi = Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD);
 
-        let items: Vec<ListItem> = self
-            .releases
-            .iter()
-            .map(|r| {
-                let mut tags = String::new();
-                if r.latest {
-                    tags.push_str("  latest");
-                }
-                if r.draft {
-                    tags.push_str("  draft");
-                }
-                if r.pre {
-                    tags.push_str("  pre-release");
-                }
-                ListItem::new(format!("{:<10} {}{}", r.tag, r.date, tags))
-            })
-            .collect();
-        let focused = self.focus == Focus::Releases;
-        let mut rel_state = self.rel_state.clone();
-        let list = if items.is_empty() {
-            List::new(vec![ListItem::new(if self.loading {
+        let mut items = vec![self.running_row(tick)];
+        if self.releases.is_empty() {
+            items.push(ListItem::new(if self.loading {
                 format!("{} loading…", ui::spin(tick))
             } else {
-                "(none, or gh could not list them)".to_string()
-            })])
-        } else {
-            List::new(items)
-                .highlight_style(if focused {
-                    hi
-                } else {
-                    Style::default().add_modifier(Modifier::BOLD)
-                })
-                .highlight_symbol("▸ ")
-        };
-        f.render_stateful_widget(
-            list.block(ui::panel("Published", focused)),
-            cols[0],
-            &mut rel_state,
-        );
-
-        let ordered = self.ordered_runs();
-        let items: Vec<ListItem> = ordered
-            .iter()
-            .map(|r| {
-                let (glyph, color) = match r.outcome {
-                    Outcome::Waiting => (ui::spin(tick), Color::Yellow),
-                    Outcome::Success => ("✓", Color::Green),
-                    Outcome::Failure => ("✗", Color::Red),
-                };
-                let note = match r.outcome {
-                    Outcome::Waiting => format!(" ({})", r.status),
-                    Outcome::Failure => format!(" {}", r.conclusion),
-                    Outcome::Success => String::new(),
-                };
-                ListItem::new(Line::from(vec![
-                    Span::styled(format!("{glyph} "), Style::default().fg(color)),
-                    Span::raw(format!("{:<20} {:<9} {}{}", r.name, r.branch, r.sha, note)),
-                ]))
-            })
-            .collect();
-        let focused = self.focus == Focus::Runs;
-        let mut run_state = self.run_state.clone();
-        let list = if items.is_empty() {
-            List::new(vec![ListItem::new(if self.loading {
-                format!("{} loading…", ui::spin(tick))
-            } else {
-                "nothing running".to_string()
-            })])
-        } else {
-            List::new(items)
-                .highlight_style(if focused { hi } else { Style::default() })
-                .highlight_symbol("▸ ")
-        };
-        let running = self.running().count();
-        let title = if running > 0 {
-            format!("Workflows · {running} running")
-        } else {
-            "Workflows".to_string()
-        };
-        f.render_stateful_widget(
-            list.block(ui::panel(title, focused)),
-            cols[1],
-            &mut run_state,
-        );
-
-        if let Some(d) = &self.detail {
-            let mut lines: Vec<Line> = Vec::new();
-            if d.loading {
-                lines.push(Line::styled(
-                    format!("{} loading…", ui::spin(tick)),
-                    Style::default().fg(Color::Yellow),
-                ));
-            }
-            lines.extend(d.lines.iter().map(|l| Line::raw(l.clone())));
-            f.render_widget(
-                Paragraph::new(lines)
-                    .wrap(Wrap { trim: false })
-                    .block(ui::panel(d.title.clone(), true)),
-                rows[3],
-            );
+                "(no releases, or gh could not list them)".to_string()
+            }));
         }
+        items.extend(self.releases.iter().map(|r| {
+            let mark = if r.latest { "  latest" } else { "" };
+            ListItem::new(format!("{:<10} {}{}", r.tag, r.date, mark))
+        }));
+        let list = List::new(items)
+            .highlight_style(Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD))
+            .highlight_symbol("▸ ")
+            .block(ui::panel("Published", true));
+        let mut state = self.state.clone();
+        f.render_stateful_widget(list, cols[0], &mut state);
+
+        let (title, lines) = self.detail(tick);
+        f.render_widget(
+            Paragraph::new(lines)
+                .wrap(Wrap { trim: false })
+                .block(ui::panel(title, false)),
+            cols[1],
+        );
 
         f.render_widget(
             Paragraph::new(Line::styled(
-                " Tab switch panel · ↑/↓ select · Enter details · Esc close · r refresh · q quit",
+                " ↑/↓ select · r refresh · q quit",
                 Style::default().fg(Color::DarkGray),
             )),
-            rows[4],
+            rows[3],
         );
     }
 }
@@ -404,74 +412,90 @@ mod tests {
     }
 
     #[test]
-    fn the_screen_lists_published_releases_and_what_is_running() {
-        let s = screen(&status("0.9.20"));
+    fn the_left_column_lists_releases_with_a_running_row_and_the_right_shows_the_selection() {
+        let mut s = status("0.9.20");
+        let out = screen(&s);
         for needle in [
             "nothing to publish from here",
             "Cargo.toml says 0.9.20",
             "not published yet",
+            "1 running now",
             "v0.9.19",
             "latest",
             "v0.9.17",
-            "Workflows · 1 running",
+            "Running now · 1",
             "in_progress",
-            "Tab switch panel",
+            "Recently finished",
+            "select",
         ] {
-            assert!(s.contains(needle), "{needle}\n{s}");
+            assert!(out.contains(needle), "{needle}\n{out}");
         }
+        s.move_selection(1);
+        let out = screen(&s);
+        assert!(
+            out.contains("published 2026-12-17") && out.contains("loading files"),
+            "{out}"
+        );
+        s.set_detail(
+            "v0.9.19".into(),
+            vec![
+                "https://example.test/v0.9.19".into(),
+                "15 files".into(),
+                "ob-linux.tar.gz".into(),
+            ],
+        );
+        let out = screen(&s);
+        assert!(
+            out.contains("15 files")
+                && out.contains("ob-linux.tar.gz")
+                && !out.contains("loading files"),
+            "{out}"
+        );
         assert!(screen(&status("0.9.19")).contains("published"));
     }
 
     #[test]
-    fn the_selection_moves_inside_each_panel_and_never_leaves_the_list() {
+    fn nothing_running_is_said_in_both_columns() {
         let mut s = status("0.9.19");
-        assert_eq!(s.selected_release().unwrap().tag, "v0.9.19");
-        s.move_selection(1);
-        assert_eq!(s.selected_release().unwrap().tag, "v0.9.17");
-        s.move_selection(5);
-        assert_eq!(
-            s.selected_release().unwrap().tag,
-            "v0.9.17",
-            "stops at the last"
-        );
-        s.move_selection(-9);
-        assert_eq!(
-            s.selected_release().unwrap().tag,
-            "v0.9.19",
-            "stops at the first"
-        );
-        s.switch_focus();
-        assert_eq!(s.focus, Focus::Runs);
+        s.set_data(parse_releases(RELEASES), Vec::new(), None);
+        let out = screen(&s);
         assert!(
-            s.selected_run().unwrap().outcome == Outcome::Waiting,
-            "running first"
+            out.contains("nothing running") && out.contains("Nothing is running"),
+            "{out}"
         );
+    }
+
+    #[test]
+    fn the_selection_stays_inside_the_list() {
+        let mut s = status("0.9.19");
+        assert!(matches!(s.selected(), Selected::Running));
+        s.move_selection(-3);
+        assert!(matches!(s.selected(), Selected::Running));
         s.move_selection(1);
-        assert_eq!(s.selected_run().unwrap().name, "Deploy Orbita Docs");
+        assert!(matches!(s.selected(), Selected::Release(r) if r.tag == "v0.9.19"));
+        s.move_selection(9);
+        assert!(matches!(s.selected(), Selected::Release(r) if r.tag == "v0.9.17"));
+    }
+
+    #[test]
+    fn a_release_is_fetched_once_and_only_when_selected() {
+        let mut s = status("0.9.19");
+        assert_eq!(s.wanted_detail(), None, "the running row has no files");
+        s.move_selection(1);
+        assert_eq!(s.wanted_detail().as_deref(), Some("v0.9.19"));
+        assert_eq!(s.wanted_detail(), None, "already requested");
+        s.set_detail("v0.9.19".into(), vec![]);
+        s.move_selection(1);
+        s.move_selection(-1);
+        assert_eq!(s.wanted_detail(), None, "cached");
     }
 
     #[test]
     fn a_refresh_keeps_the_selection_inside_a_shorter_list() {
         let mut s = status("0.9.19");
-        s.move_selection(1);
-        s.set_data(parse_releases(RELEASES), Vec::new(), None);
-        assert!(s.selected_run().is_none());
+        s.move_selection(2);
         s.set_data(Vec::new(), Vec::new(), None);
-        assert!(s.selected_release().is_none());
+        assert!(matches!(s.selected(), Selected::Running));
         assert!(!s.loading);
-    }
-
-    #[test]
-    fn details_open_below_the_panels() {
-        let mut s = status("0.9.19");
-        s.detail = Some(Detail {
-            title: "v0.9.19".into(),
-            lines: vec!["16 files".into()],
-            loading: false,
-        });
-        let out = screen(&s);
-        assert!(out.contains("16 files"), "{out}");
-        s.loading = true;
-        assert!(screen(&s).contains("status"));
     }
 }

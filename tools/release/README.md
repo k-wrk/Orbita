@@ -23,9 +23,9 @@ Rules it keeps:
 
 Outside a `release-X.Y.Z` branch (for example on `main`) it does not publish anything: it opens a read-only view
 with the published releases and the workflows that are running or just finished (refreshed every 15 seconds; `r`
-refreshes now, `q` quits). It opens with a short animation (any key skips it); `Tab` switches between the
-releases and the workflows, `↑`/`↓` select, `Enter` opens the details (the assets of a release, the jobs of a run) and
-`Esc` closes them. The release panel itself has the same look, with spinners and a progress bar for the jobs of a CI wait, and says whether the version in `Cargo.toml` is already published.
+refreshes now, `q` quits). It opens with a short animation (any key skips it). The left column lists the published releases, with a first row
+that says what is running now; the right panel shows the details of the selected row (the running workflows and the
+latest finished ones, or the date and files of a release, fetched when you select it). `↑`/`↓` select. The release panel itself has the same look, with spinners and a progress bar for the jobs of a CI wait, and says whether the version in `Cargo.toml` is already published.
 
 Keys: `Enter` run the selected step, `y`/`n` answer a question, `↑`/`↓` select, `r` rerun failed jobs, `q` quit.
 
