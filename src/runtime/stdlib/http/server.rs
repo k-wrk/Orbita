@@ -569,6 +569,8 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                 }
                 let graceful = GracefulShutdown::new();
                 let served = Arc::new(AtomicUsize::new(0));
+                // Wakes the accept loop when `max_requests` requests have started.
+                let reached = Arc::new(tokio::sync::Notify::new());
                 // Limit on simultaneous connections: each one occupies a task.
                 let max_connections = std::env::var("ORBITA_MAX_CONNECTIONS")
                     .ok()
@@ -581,6 +583,10 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                 loop {
                     let accept_res = tokio::select! {
                         res = listener.accept() => res,
+                        // `max_requests` reached: stop accepting and let what is in flight finish.
+                        _ = reached.notified(), if max_requests.is_some() => {
+                            break;
+                        }
                         _ = &mut stop => {
                             println!("\nOrbita HTTP server shutting down gracefully...");
                             break;
@@ -599,6 +605,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     let handler_conn = handler.clone();
                     let ws_conn = ws_handler.clone();
                     let served_conn = served.clone();
+                    let reached_conn = reached.clone();
                     let remote_ip = peer_addr.ip().to_string();
 
                     let service = service_fn(move |req: Request<Incoming>| {
@@ -606,9 +613,13 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                         let handler_req = handler_conn.clone();
                         let ws_req = ws_conn.clone();
                         let served_req = served_conn.clone();
+                        let reached_req = reached_conn.clone();
                         let ip = remote_ip.clone();
                         async move {
-                            served_req.fetch_add(1, Ordering::Relaxed);
+                            let n = served_req.fetch_add(1, Ordering::Relaxed) + 1;
+                            if max_requests.is_some_and(|limit| n >= limit) {
+                                reached_req.notify_one();
+                            }
                             if let Some(ws_fn) = ws_req
                                 && hyper_tungstenite::is_upgrade_request(&req) {
                                     return Ok::<_, std::convert::Infallible>(
@@ -637,7 +648,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                             break;
                         }
                     };
-                    let handle = if let Some(ref acceptor) = tls_acceptor {
+                    let _handle = if let Some(ref acceptor) = tls_acceptor {
                         let acceptor = acceptor.clone();
                         tokio::spawn(async move {
                             let _permit = conn_permit;
@@ -668,12 +679,6 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                         })
                     };
 
-                    if let Some(limit) = max_requests {
-                        let _ = handle.await;
-                        if served.load(Ordering::Relaxed) >= limit {
-                            break;
-                        }
-                    }
                 }
 
                 // Drains in-flight connections for up to 5 seconds on shutdown; a second Ctrl+C

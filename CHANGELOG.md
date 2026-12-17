@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/store_conformance.rs`: one scenario (create, list, sort, filter, page, unique, validation, update, delete, unknown ids) that SQLite, PostgreSQL, MySQL and MongoDB must answer the same way; the stores beyond SQLite run when `ORBITA_TEST_PG_URL`, `ORBITA_TEST_MYSQL_URL` and `ORBITA_TEST_MONGO_URL` name a server, as in CI.
 
 ### Fixed
+- With `max_requests` set, a keep-alive connection that stayed open no longer holds up every other connection of that worker: the server accepts connections as usual, and once the limit is reached it stops accepting and lets the requests in flight finish.
 - `cargo install --git https://github.com/k-wrk/Orbita.git` failed ("multiple packages with binaries found") because the repository holds more than one package with a binary. The README, the install pages, `UPGRADE.md`, the production guide and the installer fallbacks now name the package: `cargo install --git https://github.com/k-wrk/Orbita.git orbita-cli`.
 - `Model:find(id)` on PostgreSQL returns `nil` for an id that cannot be the key (`/items/abc` on an integer key) instead of raising a query error, so a generated route answers 404 like it does on SQLite and MySQL.
 - `ob` ends quietly (status 141, like any Unix tool) when its output goes to a pipe that closes early, as in `ob docs | head`; it used to print a panic message.
