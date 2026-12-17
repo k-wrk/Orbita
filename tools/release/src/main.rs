@@ -510,7 +510,12 @@ fn verify(i: usize, tag: &str, tx: &Sender<Event>) {
 }
 
 enum Msg {
-    Data(Vec<status::Release>, Vec<status::RunInfo>, Option<String>),
+    Data(
+        Vec<status::Release>,
+        Vec<status::RunInfo>,
+        Option<String>,
+        String,
+    ),
     Detail(String, Vec<String>),
     Version(String, String),
 }
@@ -556,7 +561,8 @@ fn spawn_refresh(tx: &Sender<Msg>) {
                 Vec::new()
             }
         };
-        let _ = tx.send(Msg::Data(releases, runs, error));
+        let stamp = out(&["date", "+%d/%m %H:%M:%S"]).unwrap_or_default();
+        let _ = tx.send(Msg::Data(releases, runs, error, stamp.trim().to_string()));
     });
 }
 
@@ -621,11 +627,11 @@ fn run_splash(terminal: &mut ratatui::DefaultTerminal, subtitle: &str) {
 }
 
 /// Outside a release branch: a read-only, interactive view of what is published and what is running.
-fn show_status(reason: String) -> ! {
+fn show_status(reason: String, interval: Duration) -> ! {
     let version = std::fs::read_to_string("Cargo.toml")
         .ok()
         .and_then(|t| model::package_version(&t));
-    let mut st = status::Status::new(reason, version);
+    let mut st = status::Status::new(reason, version, interval);
     let (tx, rx): (Sender<Msg>, Receiver<Msg>) = mpsc::channel();
     let mut terminal = ratatui::init();
     spawn_refresh(&tx);
@@ -635,7 +641,7 @@ fn show_status(reason: String) -> ! {
     loop {
         while let Ok(m) = rx.try_recv() {
             match m {
-                Msg::Data(r, runs, e) => st.set_data(r, runs, e),
+                Msg::Data(r, runs, e, stamp) => st.set_data(r, runs, e, stamp),
                 Msg::Detail(tag, lines) => st.set_detail(tag, lines),
                 Msg::Version(sha, v) => st.set_version(sha, v),
             }
@@ -667,7 +673,7 @@ fn show_status(reason: String) -> ! {
                 _ => {}
             }
         }
-        if !st.loading && last.elapsed() >= status::REFRESH {
+        if !st.loading && last.elapsed() >= st.interval {
             st.loading = true;
             spawn_refresh(&tx);
             last = std::time::Instant::now();
@@ -677,11 +683,44 @@ fn show_status(reason: String) -> ! {
     std::process::exit(0);
 }
 
+const USAGE: &str = "orbita-release [--interval <time>]
+
+Publishes a release from a `release-X.Y.Z` branch; anywhere else it shows what is published and running.
+
+  --interval <time>  how often the status view asks GitHub again: 30s, 5m, 1h (default 5m, at least 5s)
+  -h, --help         this text";
+
+/// Reads the command line: only `--interval` and `--help`.
+fn read_args(args: &[String]) -> Result<Duration, String> {
+    let mut interval = model::DEFAULT_INTERVAL;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if let Some(v) = a.strip_prefix("--interval=") {
+            interval = model::parse_interval(v)?;
+        } else if a == "--interval" {
+            let v = it.next().ok_or("--interval needs a time, like 5m")?;
+            interval = model::parse_interval(v)?;
+        } else {
+            return Err(format!("unknown argument `{a}`"));
+        }
+    }
+    Ok(interval)
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        println!("{USAGE}");
+        return;
+    }
+    let interval = read_args(&args).unwrap_or_else(|e| {
+        eprintln!("{e}\n\n{USAGE}");
+        std::process::exit(2);
+    });
     let (tx, rx): (Sender<Event>, Receiver<Event>) = mpsc::channel();
     let mut app = match App::new(tx) {
         Ok(a) => a,
-        Err(reason) => show_status(reason),
+        Err(reason) => show_status(reason, interval),
     };
     let mut terminal = ratatui::init();
     run_splash(&mut terminal, &format!("release v{}", app.version));
@@ -807,5 +846,16 @@ mod tests {
         for needle in ["✓", "⠋", "3. CI on the branch", "test", "fuzz", "v0.9.20"] {
             assert!(s.contains(needle), "{needle}: {s}");
         }
+    }
+
+    #[test]
+    fn the_command_line_reads_the_interval_in_both_spellings_and_refuses_the_rest() {
+        let a = |v: &[&str]| read_args(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(a(&[]), Ok(model::DEFAULT_INTERVAL));
+        assert_eq!(a(&["--interval", "30s"]), Ok(Duration::from_secs(30)));
+        assert_eq!(a(&["--interval=2m"]), Ok(Duration::from_secs(120)));
+        assert!(a(&["--interval"]).is_err());
+        assert!(a(&["--interval", "1s"]).is_err());
+        assert!(a(&["--nope"]).is_err());
     }
 }

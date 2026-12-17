@@ -222,6 +222,43 @@ pub fn assets_ok(names: &[String]) -> Result<(), String> {
     }
 }
 
+/// How often the status view asks GitHub again, unless `--interval` says otherwise.
+pub const DEFAULT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Reads `30s`, `5m`, `1h` (a bare number is seconds). Under 5 seconds is refused, so GitHub is not hammered.
+pub fn parse_interval(text: &str) -> Result<std::time::Duration, String> {
+    let t = text.trim();
+    let (num, unit) = match t.char_indices().find(|(_, c)| !c.is_ascii_digit()) {
+        Some((i, _)) => t.split_at(i),
+        None => (t, "s"),
+    };
+    let n: u64 = num
+        .parse()
+        .map_err(|_| format!("`{text}` is not a time: use 30s, 5m or 1h"))?;
+    let secs = match unit {
+        "s" => n,
+        "m" => n * 60,
+        "h" => n * 3600,
+        _ => return Err(format!("`{text}` is not a time: use 30s, 5m or 1h")),
+    };
+    if secs < 5 {
+        return Err("the interval must be at least 5s".to_string());
+    }
+    Ok(std::time::Duration::from_secs(secs))
+}
+
+/// `300s` as `5m`, `90s` as `90s`: the shortest exact unit.
+pub fn show_interval(d: std::time::Duration) -> String {
+    let s = d.as_secs();
+    if s.is_multiple_of(3600) {
+        format!("{}h", s / 3600)
+    } else if s.is_multiple_of(60) {
+        format!("{}m", s / 60)
+    } else {
+        format!("{s}s")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,5 +361,23 @@ mod tests {
                 .unwrap_err()
                 .contains("ob-macos-arm64.tar.gz")
         );
+    }
+
+    #[test]
+    fn the_interval_is_read_with_units_and_refuses_nonsense() {
+        use std::time::Duration;
+        assert_eq!(parse_interval("30s"), Ok(Duration::from_secs(30)));
+        assert_eq!(parse_interval("5m"), Ok(Duration::from_secs(300)));
+        assert_eq!(parse_interval("1h"), Ok(Duration::from_secs(3600)));
+        assert_eq!(parse_interval("45"), Ok(Duration::from_secs(45)));
+        assert!(parse_interval("2s").is_err() && parse_interval("0m").is_err());
+        assert!(
+            parse_interval("abc").is_err()
+                && parse_interval("5x").is_err()
+                && parse_interval("").is_err()
+        );
+        assert_eq!(show_interval(DEFAULT_INTERVAL), "5m");
+        assert_eq!(show_interval(Duration::from_secs(90)), "90s");
+        assert_eq!(show_interval(Duration::from_secs(7200)), "2h");
     }
 }

@@ -27,6 +27,9 @@ refreshes now, `q` quits). It opens with a short animation (any key skips it). T
 that says what is running now; the right panel shows the details of the selected row (the running workflows and the
 latest finished ones, or the date and files of a release, fetched when you select it). `↑`/`↓` select. The release panel itself has the same look, with spinners and a progress bar for the jobs of a CI wait, and says whether the version in `Cargo.toml` is already published.
 
+The status view asks GitHub again every 5 minutes; `--interval 30s` (or `5m`, `1h`, at least 5s) changes that, and the
+top right corner shows the date and time of the last check.
+
 Keys: `Enter` run the selected step, `y`/`n` answer a question, `↑`/`↓` select, `r` rerun failed jobs, `q` quit.
 
 Needs `git` and an authenticated `gh`. Tests: `cargo test --manifest-path tools/release/Cargo.toml`.

@@ -2,7 +2,7 @@
 //! releases are published and which workflows are running, refreshed every few seconds.
 
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout};
@@ -12,8 +12,6 @@ use ratatui::widgets::{List, ListItem, ListState, Paragraph, Wrap};
 
 use crate::model::{self, Outcome};
 use crate::ui;
-
-pub const REFRESH: Duration = Duration::from_secs(15);
 
 pub struct Release {
     pub tag: String,
@@ -112,12 +110,14 @@ pub struct Status {
     /// Version in Cargo.toml at each commit (short sha), fetched once.
     versions: HashMap<String, String>,
     versions_requested: HashSet<String>,
-    /// When the data was last refreshed.
-    updated: Option<Instant>,
+    /// Date and time of the last check.
+    updated: Option<String>,
+    /// How often the data is fetched again.
+    pub interval: Duration,
 }
 
 impl Status {
-    pub fn new(reason: String, version: Option<String>) -> Self {
+    pub fn new(reason: String, version: Option<String>, interval: Duration) -> Self {
         Status {
             reason,
             version,
@@ -131,6 +131,7 @@ impl Status {
             versions: HashMap::new(),
             versions_requested: HashSet::new(),
             updated: None,
+            interval,
         }
     }
 
@@ -166,12 +167,18 @@ impl Status {
     }
 
     /// Replaces the data after a refresh, keeping the selection inside the new list.
-    pub fn set_data(&mut self, releases: Vec<Release>, runs: Vec<RunInfo>, error: Option<String>) {
+    pub fn set_data(
+        &mut self,
+        releases: Vec<Release>,
+        runs: Vec<RunInfo>,
+        error: Option<String>,
+        stamp: String,
+    ) {
         self.releases = releases;
         self.runs = runs;
         self.error = error;
         self.loading = false;
-        self.updated = Some(Instant::now());
+        self.updated = Some(stamp);
         let sel = self.state.selected().unwrap_or(0).min(self.releases.len());
         self.state.select(Some(sel));
     }
@@ -380,9 +387,10 @@ impl Status {
             Constraint::Length(1),
         ])
         .split(f.area());
-        let right = match self.updated {
+        let every = model::show_interval(self.interval);
+        let right = match &self.updated {
             None => format!("{} · loading", model::REPO),
-            Some(t) => format!("{} · updated {}s ago", model::REPO, t.elapsed().as_secs()),
+            Some(t) => format!("{} · last checked {t} · every {every}", model::REPO),
         };
         ui::header(f, rows[0], tick, &right, self.loading);
 
@@ -482,8 +490,14 @@ mod tests {
         let mut s = Status::new(
             "The branch is `main`: there is nothing to publish from here.".into(),
             Some(version.into()),
+            model::DEFAULT_INTERVAL,
         );
-        s.set_data(parse_releases(RELEASES), parse_runs(RUNS), None);
+        s.set_data(
+            parse_releases(RELEASES),
+            parse_runs(RUNS),
+            None,
+            "17/12 14:30:00".into(),
+        );
         s
     }
 
@@ -561,7 +575,7 @@ mod tests {
     #[test]
     fn nothing_running_is_said_in_both_columns() {
         let mut s = status("0.9.19");
-        s.set_data(parse_releases(RELEASES), Vec::new(), None);
+        s.set_data(parse_releases(RELEASES), Vec::new(), None, "x".into());
         let out = screen(&s);
         assert!(
             out.contains("nothing running") && out.contains("Nothing is running"),
@@ -598,7 +612,7 @@ mod tests {
     fn a_refresh_keeps_the_selection_inside_a_shorter_list() {
         let mut s = status("0.9.19");
         s.move_selection(2);
-        s.set_data(Vec::new(), Vec::new(), None);
+        s.set_data(Vec::new(), Vec::new(), None, "x".into());
         assert!(matches!(s.selected(), Selected::Running));
         assert!(!s.loading);
     }
@@ -629,5 +643,20 @@ mod tests {
                 ),
             "{out}"
         );
+    }
+
+    #[test]
+    fn the_header_shows_the_date_and_time_of_the_last_check_and_the_interval() {
+        let out = screen(&status("0.9.19"));
+        assert!(
+            out.contains("last checked 17/12 14:30:00 · every 5m"),
+            "{out}"
+        );
+        let loading = Status::new("x".into(), None, Duration::from_secs(60));
+        let mut t = Terminal::new(TestBackend::new(100, 24)).unwrap();
+        t.draw(|f| loading.draw(f, 0)).unwrap();
+        let b = t.backend().buffer().clone();
+        let top: String = (0..100).map(|x| b[(x, 1)].symbol().to_string()).collect();
+        assert!(top.contains("loading"), "{top}");
     }
 }
