@@ -318,6 +318,7 @@ fn a_migration_keeps_a_backup_of_a_sqlite_database_that_has_the_wal_rows() {
     std::thread::sleep(std::time::Duration::from_millis(1100));
     assert!(
         p.ok(&["db", "backup"])
+            .replace('\\', "/")
             .contains("Backup written to storage/backups/")
     );
     assert_eq!(
