@@ -18,7 +18,7 @@ $Repo = 'k-wrk/Orbita'
 
 $Arch = $env:PROCESSOR_ARCHITECTURE
 if ($Arch -ne 'AMD64' -and $Arch -ne 'ARM64') {
-    throw "Unsupported architecture: $Arch. Build from source with: cargo install --git https://github.com/$Repo.git"
+    throw "Unsupported architecture: $Arch. Build from source with: cargo install --git https://github.com/$Repo.git orbita-cli"
 }
 if ($Arch -eq 'ARM64') {
     # There is no native ARM64 build yet; Windows on ARM runs the x64 one through emulation.

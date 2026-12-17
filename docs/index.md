@@ -68,7 +68,7 @@ hide:
 === "Cargo"
 
     ```bash
-    cargo install --git https://github.com/k-wrk/Orbita.git
+    cargo install --git https://github.com/k-wrk/Orbita.git orbita-cli
     ob --version
     ```
 

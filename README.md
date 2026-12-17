@@ -62,7 +62,7 @@ put `ob.exe` in a folder on your `PATH`, or use Cargo below, or WSL with the ins
 ### Via Cargo (macOS, Linux & Windows — Rust 1.94.1+)
 
 ```bash
-cargo install --git https://github.com/k-wrk/Orbita.git
+cargo install --git https://github.com/k-wrk/Orbita.git orbita-cli
 ob --version
 ```
 

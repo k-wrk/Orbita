@@ -16,7 +16,7 @@ case "$OS" in
   Linux)  OS_TAG="linux" ;;
   Darwin) OS_TAG="macos" ;;
   *)
-    echo "Unsupported OS: $OS. Use 'cargo install --git https://github.com/$REPO.git' instead." >&2
+    echo "Unsupported OS: $OS. Use 'cargo install --git https://github.com/$REPO.git orbita-cli' instead." >&2
     exit 1
     ;;
 esac

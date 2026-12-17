@@ -24,7 +24,7 @@ to make to your application when you upgrade to it.
 ```bash
 # 1. Read the section below for the version you are moving to.
 # 2. Update your dependency or reinstall the binary.
-cargo install --git https://github.com/k-wrk/Orbita.git --tag v<new version>
+cargo install --git https://github.com/k-wrk/Orbita.git --tag v<new version> orbita-cli
 #    or download the archive from the release page and replace `ob`
 
 # 3. Check your project against the new version.

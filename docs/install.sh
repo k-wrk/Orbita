@@ -12,7 +12,7 @@ case "$OS" in
   Darwin) OS_NAME="macos" ;;
   Linux)  OS_NAME="linux" ;;
   *)
-    echo "Unsupported OS: $OS (build from source with: cargo install --git https://github.com/$REPO.git)" >&2
+    echo "Unsupported OS: $OS (build from source with: cargo install --git https://github.com/$REPO.git orbita-cli)" >&2
     exit 1
     ;;
 esac
@@ -48,7 +48,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 echo "Downloading Orbita ($ARCHIVE)..."
 if ! curl -fsSL --proto '=https' --tlsv1.2 "$URL" -o "$TMP_DIR/$ARCHIVE"; then
   echo "Failed to download $URL" >&2
-  echo "Fallback: cargo install --git https://github.com/$REPO.git" >&2
+  echo "Fallback: cargo install --git https://github.com/$REPO.git orbita-cli" >&2
   exit 1
 fi
 

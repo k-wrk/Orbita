@@ -64,7 +64,7 @@ Get-FileHash ob-windows-x64.zip -Algorithm SHA256
 If you have the Rust toolchain installed (`rustup`, **Rust 1.94.1 or newer**), you can compile it from Git:
 
 ```bash
-cargo install --git https://github.com/k-wrk/Orbita.git
+cargo install --git https://github.com/k-wrk/Orbita.git orbita-cli
 ob --version
 ```
 
