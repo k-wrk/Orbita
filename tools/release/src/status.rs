@@ -434,7 +434,7 @@ impl Status {
         let mut state = self.state.clone();
         f.render_stateful_widget(list, cols[0], &mut state);
 
-        let (title, lines) = self.detail(tick, cols[1].width.saturating_sub(2) as usize);
+        let (title, lines) = self.detail(tick, cols[1].width.saturating_sub(6) as usize);
         f.render_widget(
             Paragraph::new(lines)
                 .wrap(Wrap { trim: false })
