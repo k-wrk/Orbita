@@ -486,7 +486,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     .unwrap_or(true);
                 let default_workers = std::env::var("ORBITA_WORKERS")
                     .ok()
-                    .and_then(|v| v.parse::<usize>().ok())
+                    .and_then(|v| super::workers::parse_workers(&v))
                     .unwrap_or(1)
                     .max(1);
                 let tls_acceptor =
@@ -528,7 +528,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                                 .unwrap_or(10 * 1024 * 1024);
                             let comp = tbl.get::<bool>("compress").unwrap_or(default_compress);
                             let comp_min = tbl.get::<usize>("compress_min_bytes").unwrap_or(1024);
-                            let w = tbl.get::<usize>("workers").unwrap_or(default_workers).max(1);
+                            let w = super::workers::from_option(tbl.get::<Value>("workers").ok(), default_workers);
                             let ws = tbl.get::<Function>("ws").ok();
                             (h, p, max, max_body, comp, comp_min, w, ws)
                         }

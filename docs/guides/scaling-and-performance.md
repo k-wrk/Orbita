@@ -18,6 +18,21 @@ http.serve({
 }, app:handler())
 ```
 
+`workers = "auto"` (or `ORBITA_WORKERS=auto`) starts one worker per CPU the process may use; a container's CPU limit counts.
+
+A request that waits for the database holds its worker's VM until the answer arrives, so an application that spends
+its time in PostgreSQL gains from more workers even on one CPU: while one worker waits, another runs. Measured on a
+1 vCPU container with `/te/queries?queries=20`, 1 worker answered 338 requests a second, 4 workers 846.
+
+### PostgreSQL connections
+
+Each worker keeps its own pool of PostgreSQL connections, 4 by default. Change it in the URL, with `?pool=8`
+(`pool_size` also works), or for every connection with `ORBITA_DB_POOL`; the size is kept between 1 and 64. Total
+connections are workers × pool size, so keep that under the server's `max_connections`.
+
+Every connection keeps the statements it has prepared (up to 256 per connection), so a route that runs the same SQL
+again does not ask the server to prepare it again.
+
 ![Multi-Worker Scaling with SO_REUSEPORT](../assets/diagrams/multi-worker-scaling.svg)
 
 ### What Is Shared vs Isolated Across Workers

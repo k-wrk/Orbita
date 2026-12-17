@@ -5,6 +5,7 @@ mod conn_errors;
 mod server;
 mod sse;
 pub(crate) mod tls;
+mod workers;
 mod ws;
 
 use server::*;

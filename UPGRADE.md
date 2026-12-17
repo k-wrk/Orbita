@@ -52,6 +52,12 @@ It was deprecated in 0.9.19. It now fails and names `ob init --agent`; replace i
 `ob resource apply` regenerates the list route of a Mongo resource with the free-text search the SQL ones already had
 (`GET /api/v1/notes?q=text`). Nothing changes until you run it.
 
+### 🟢 PostgreSQL: prepared statements are kept, the pool size is yours, `workers = "auto"`
+
+Each PostgreSQL connection now keeps the statements it has prepared, so a route that repeats the same SQL no longer pays a
+round trip to prepare it each time. The pool (4 connections per worker) can be changed with `?pool=8` in the URL or
+`ORBITA_DB_POOL`, and `workers = "auto"` (or `ORBITA_WORKERS=auto`) starts one worker per CPU. Nothing changes until you use them.
+
 ## 0.9.19
 
 This version also carries what was planned as 0.9.18 (there is no 0.9.18 release): it comes first below, and it

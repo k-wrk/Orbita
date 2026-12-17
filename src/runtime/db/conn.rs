@@ -80,7 +80,8 @@ pub(super) fn open_orb_db(
             perms
                 .check_net(target)
                 .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
-            let driver = PgDriver::spawn(target, PG_POOL_SIZE)
+            let (url, pool_size) = split_pool_size(target);
+            let driver = PgDriver::spawn(&url, pool_size)
                 .map_err(|e| mlua::Error::RuntimeError(format!("ob:db postgres connect: {e}")))?;
             Ok(OrbDb {
                 backend: Arc::new(DbBackend::Postgres {

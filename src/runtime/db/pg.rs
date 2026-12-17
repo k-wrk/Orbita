@@ -20,8 +20,50 @@ use super::*;
 
 pub(super) type PgParams = Vec<SqlValue>;
 
-/// Number of PostgreSQL connections in the pool.
+/// Number of PostgreSQL connections in the pool when the URL and the environment do not say.
 pub(super) const PG_POOL_SIZE: usize = 4;
+
+/// The most connections one pool may open.
+pub(super) const PG_POOL_MAX: usize = 64;
+
+/// Takes the pool size out of a connection URL (`?pool=8`, or `pool_size=8`) and returns the URL without
+/// it, since the server's driver does not know the parameter. Without the parameter the size comes from
+/// `ORBITA_DB_POOL`, then from `PG_POOL_SIZE`. A size outside 1..=64 is clamped.
+pub(super) fn split_pool_size(target: &str) -> (String, usize) {
+    let from_env = std::env::var("ORBITA_DB_POOL")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok());
+    let Some((base, query)) = target.split_once('?') else {
+        return (
+            target.to_string(),
+            from_env.unwrap_or(PG_POOL_SIZE).clamp(1, PG_POOL_MAX),
+        );
+    };
+    let mut size = None;
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|kv| {
+            let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+            if k == "pool" || k == "pool_size" {
+                size = v.parse::<usize>().ok();
+                false
+            } else {
+                true
+            }
+        })
+        .collect();
+    let url = if kept.is_empty() {
+        base.to_string()
+    } else {
+        format!("{base}?{}", kept.join("&"))
+    };
+    (
+        url,
+        size.or(from_env)
+            .unwrap_or(PG_POOL_SIZE)
+            .clamp(1, PG_POOL_MAX),
+    )
+}
 
 /// How long a caller waits for the driver thread to answer.
 pub(super) const PG_QUERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -290,31 +332,27 @@ pub(super) fn pg_driver_loop(
         &[],
     );
 
+    // Statements already prepared on this connection, by SQL text: preparing is a round trip to the
+    // server, and a route runs the same few statements over and over.
+    let mut cache: StmtCache = StmtCache::new();
+
     while let Ok(cmd) = rx.recv() {
         match cmd {
             PgCmd::Execute { sql, params, reply } => {
-                let r = prepare_and_bind(&mut client, &sql, &params).and_then(|(stmt, boxed)| {
-                    let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
-                        boxed.iter().map(|b| b.as_ref()).collect();
-                    client.execute(&stmt, &refs).map_err(|e| pg_error_text(&e))
+                let r = with_stmt(&mut client, &mut cache, &sql, &params, |c, stmt, refs| {
+                    c.execute(stmt, refs)
                 });
                 let _ = reply.send(r);
             }
             PgCmd::Query { sql, params, reply } => {
-                let r = prepare_and_bind(&mut client, &sql, &params).and_then(|(stmt, boxed)| {
-                    let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
-                        boxed.iter().map(|b| b.as_ref()).collect();
-                    client.query(&stmt, &refs).map_err(|e| pg_error_text(&e))
+                let r = with_stmt(&mut client, &mut cache, &sql, &params, |c, stmt, refs| {
+                    c.query(stmt, refs)
                 });
                 let _ = reply.send(r);
             }
             PgCmd::QueryOne { sql, params, reply } => {
-                let r = prepare_and_bind(&mut client, &sql, &params).and_then(|(stmt, boxed)| {
-                    let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
-                        boxed.iter().map(|b| b.as_ref()).collect();
-                    client
-                        .query_opt(&stmt, &refs)
-                        .map_err(|e| pg_error_text(&e))
+                let r = with_stmt(&mut client, &mut cache, &sql, &params, |c, stmt, refs| {
+                    c.query_opt(stmt, refs)
                 });
                 let _ = reply.send(r);
             }
@@ -324,6 +362,57 @@ pub(super) fn pg_driver_loop(
             PgCmd::Shutdown => break,
         }
     }
+}
+
+/// The prepared statements of one connection, by SQL text.
+pub(super) type StmtCache = std::collections::HashMap<String, postgres::Statement>;
+
+/// Most statements one connection keeps prepared; past it the cache starts over, so a route that builds
+/// its SQL from user input cannot grow it without bound.
+pub(super) const PG_STMT_CACHE_MAX: usize = 256;
+
+/// Runs `run` with the prepared statement of `sql` and its bound parameters, preparing it only the first
+/// time on this connection. When the server says the cached statement no longer fits (the schema changed
+/// under it), the entry is dropped and the statement is prepared again, once.
+fn with_stmt<T>(
+    client: &mut postgres::Client,
+    cache: &mut StmtCache,
+    sql: &str,
+    params: &[SqlValue],
+    run: impl Fn(
+        &mut postgres::Client,
+        &postgres::Statement,
+        &[&(dyn postgres::types::ToSql + Sync)],
+    ) -> Result<T, postgres::Error>,
+) -> Result<T, String> {
+    for attempt in 0..2 {
+        let cached = cache.contains_key(sql);
+        if !cached {
+            if cache.len() >= PG_STMT_CACHE_MAX {
+                cache.clear();
+            }
+            let stmt = client.prepare(sql).map_err(|e| pg_error_text(&e))?;
+            cache.insert(sql.to_string(), stmt);
+        }
+        let stmt = cache[sql].clone();
+        let boxed = super::pg_coerce::bind(stmt.params(), params, pg_param_box)?;
+        let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
+            boxed.iter().map(|b| b.as_ref()).collect();
+        match run(client, &stmt, &refs) {
+            Ok(v) => return Ok(v),
+            Err(e) if attempt == 0 && cached && statement_is_stale(&e) => {
+                cache.remove(sql);
+            }
+            Err(e) => return Err(pg_error_text(&e)),
+        }
+    }
+    Err("ob:db postgres: the statement could not be prepared".to_string())
+}
+
+/// Whether the server rejected a cached statement because it changed underneath it: a cached plan whose
+/// result type moved (0A000) or a statement name the server no longer knows (26000).
+fn statement_is_stale(e: &postgres::Error) -> bool {
+    matches!(e.code().map(|c| c.code()), Some("0A000") | Some("26000"))
 }
 
 /// The message of a PostgreSQL error. The driver's `Display` for a server error is just "db error";
@@ -344,23 +433,6 @@ fn pg_param_box(v: &SqlValue) -> Box<dyn postgres::types::ToSql + Sync> {
         SqlValue::Text(s) => Box::new(s.clone()),
         SqlValue::Blob(b) => Box::new(b.clone()),
     }
-}
-
-/// Prepares `sql` and converts `params` to the types the server reports for it.
-fn prepare_and_bind(
-    client: &mut postgres::Client,
-    sql: &str,
-    params: &[SqlValue],
-) -> Result<
-    (
-        postgres::Statement,
-        Vec<Box<dyn postgres::types::ToSql + Sync>>,
-    ),
-    String,
-> {
-    let stmt = client.prepare(sql).map_err(|e| pg_error_text(&e))?;
-    let boxed = super::pg_coerce::bind(stmt.params(), params, pg_param_box)?;
-    Ok((stmt, boxed))
 }
 
 pub(super) fn pg_row_value_to_lua(lua: &Lua, row: &postgres::Row, idx: usize) -> LuaResult<Value> {
@@ -414,4 +486,28 @@ pub(super) fn pg_row_value_to_lua(lua: &Lua, row: &postgres::Row, idx: usize) ->
         },
     };
     Ok(val)
+}
+
+#[cfg(test)]
+mod pool_tests {
+    use super::*;
+
+    #[test]
+    fn the_pool_size_leaves_the_url_and_is_clamped() {
+        let (url, n) = split_pool_size("postgres://u:p@h:5432/d?pool=8&sslmode=disable");
+        assert_eq!(
+            (url.as_str(), n),
+            ("postgres://u:p@h:5432/d?sslmode=disable", 8)
+        );
+        let (url, n) = split_pool_size("postgres://u:p@h/d?pool_size=500");
+        assert_eq!((url.as_str(), n), ("postgres://u:p@h/d", PG_POOL_MAX));
+        let (_, n) = split_pool_size("postgres://u:p@h/d?pool=0");
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn a_url_without_the_parameter_is_untouched() {
+        let (url, _) = split_pool_size("postgres://u:p@h/d?sslmode=require");
+        assert_eq!(url, "postgres://u:p@h/d?sslmode=require");
+    }
 }
