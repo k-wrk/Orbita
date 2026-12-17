@@ -8,6 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Context, Result};
 use clap::Parser;
 
+#[cfg(feature = "mimalloc")]
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use orbita::cli::{AgentCommands, CacheCommands, Cli, Commands, SelfCommands};
 use orbita::commands::{
     build, cache, config, db, deps, doctor, exec, generate, init, queue, resource, routes, tasks,

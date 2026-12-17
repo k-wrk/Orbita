@@ -21,7 +21,7 @@ use super::*;
 pub(super) type PgParams = Vec<SqlValue>;
 
 /// Number of PostgreSQL connections in the pool when the URL and the environment do not say.
-pub(super) const PG_POOL_SIZE: usize = 4;
+pub(super) const PG_POOL_SIZE: usize = 16;
 
 /// The most connections one pool may open.
 pub(super) const PG_POOL_MAX: usize = 64;

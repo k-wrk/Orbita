@@ -14,7 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The PostgreSQL pool is 16 connections per worker, up from 4**, because a handler that waits on the database no longer holds the worker, and 4 connections became the limit. Total connections are workers × 16: with several workers, check the server's `max_connections` (100 by default) or set `ORBITA_DB_POOL`.
+- **The access log is written in batches when stdout is not a terminal** (a pipe, a file, a container's log driver): the server fills a buffer and writes it every 50 ms and when it stops, instead of one write per request. On a terminal each line still appears at once. `ORBITA_ACCESS_LOG_BUFFER=off` goes back to one write per line; a server killed with `SIGKILL` can lose up to 50 ms of lines.
+- A gzip response is compressed once per distinct body: static files, cached pages and answers that do not change are no longer compressed again on every request.
+- Per-request work on the HTTP path is a little smaller: header values are not copied before Lua takes them, and the query table is sized for its fields.
+
 ### Added
+- A `mimalloc` cargo feature (off by default) that replaces the allocator: `cargo build --release --features mimalloc`. It stays off until a benchmark shows the gain.
 - **Workers are supervised.** With `workers > 1` the parent starts a replacement, with the same `ORBITA_WORKER_ID`, for any worker that exits: pauses that grow while a worker keeps crashing (200 ms, doubling, up to 5 s), no pause for a clean exit, and an id that dies 5 times in 10 s is given up on without taking the cluster down. Stopping asks every worker at once and waits under one deadline (`ORBITA_SHUTDOWN_TIMEOUT`, 8 s) instead of 8 s per worker, without the external `kill` command. A worker stops when its parent is gone. `max_requests` is spread by about ±10% per worker and the parent replaces the worker that reaches it. See `docs/runtime/cluster.md`.
 - `ORBITA_HANDLER_TIME_LIMIT=<seconds>` ends a Lua handler that runs that long without awaiting (an endless loop) with a `504`; off by default.
 - PostgreSQL: connections keep their prepared statements (up to 256 each); the pool size is set with `?pool=8` in the URL or `ORBITA_DB_POOL` (1 to 64, default 4); `workers = "auto"` (or `ORBITA_WORKERS=auto`) starts one worker per CPU.

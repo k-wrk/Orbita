@@ -141,9 +141,10 @@ pub(super) async fn handle_hyper_request_inner(
         // `ctx.headers["x-token"]` would be `nil` and an auth check written
         // against it would pass empty instead of failing. Non-ASCII values
         // are now exposed with their raw bytes.
-        let val = match v.to_str() {
-            Ok(text) => text.to_string(),
-            Err(_) => String::from_utf8_lossy(v.as_bytes()).into_owned(),
+        // Borrowed in the usual case: no copy of the value until Lua takes it.
+        let val: std::borrow::Cow<'_, str> = match v.to_str() {
+            Ok(text) => std::borrow::Cow::Borrowed(text),
+            Err(_) => String::from_utf8_lossy(v.as_bytes()),
         };
         if compress && key == "accept-encoding" && val.contains("gzip") {
             accepts_gzip = true;
@@ -161,7 +162,7 @@ pub(super) async fn handle_hyper_request_inner(
             let _ = headers_tbl.raw_set(key, format!("{prev}, {val}"));
             continue;
         }
-        let _ = headers_tbl.raw_set(key, val);
+        let _ = headers_tbl.raw_set(key, val.as_ref());
     }
 
     // Reads the binary body with a size limit (protection against DoS / OOM, binary uploads stay intact)
@@ -197,7 +198,7 @@ pub(super) async fn handle_hyper_request_inner(
         }
     };
 
-    let query_tbl = match lua.create_table() {
+    let query_tbl = match lua.create_table_with_capacity(0, query_str.matches('&').count() + 1) {
         Ok(t) => t,
         Err(e) => return server_error_response(is_prod, &e.to_string()),
     };
@@ -266,15 +267,10 @@ pub(super) async fn handle_hyper_request_inner(
         && accepts_gzip
         && resp_body.len() >= compress_min_bytes
         && is_compressible_mime(&content_type)
+        && let Some(compressed) = super::gzip_cache::gzip(&resp_body)
     {
-        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
-        if encoder.write_all(&resp_body).is_ok()
-            && let Ok(compressed) = encoder.finish()
-            && compressed.len() < resp_body.len()
-        {
-            resp_body = compressed;
-            gzipped = true;
-        }
+        resp_body = compressed.as_ref().clone();
+        gzipped = true;
     }
 
     let status_code = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
@@ -687,6 +683,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     _ = tokio::time::timeout(Duration::from_secs(5), graceful.shutdown()) => {}
                     _ = tokio::signal::ctrl_c() => {}
                 }
+                crate::runtime::observability::flush_access_log();
                 Ok(())
             }
         })?,

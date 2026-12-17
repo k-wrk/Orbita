@@ -1173,6 +1173,8 @@ http.serve({{ host = "127.0.0.1", port = {port} }}, app:handler())
     assert!(hello.contains("200") && hello.contains("hi"), "{hello}");
     http_get(port, "/missing", "");
     http_get(port, "/_orbita/health", "");
+    // A pipe gets the access log in batches, every 50 ms: give the last lines time to go out.
+    std::thread::sleep(std::time::Duration::from_millis(300));
     let _ = server.kill();
     let out = server.wait_with_output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();

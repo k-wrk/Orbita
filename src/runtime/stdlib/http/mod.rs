@@ -3,6 +3,7 @@ use super::*;
 mod client;
 mod cluster;
 mod conn_errors;
+mod gzip_cache;
 mod server;
 mod sse;
 pub(crate) mod tls;

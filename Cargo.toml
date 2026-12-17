@@ -47,6 +47,8 @@ redis = ["dep:redis"]
 sqs = []
 rabbitmq = ["dep:lapin"]
 tui = ["dep:ratatui"]
+# A faster allocator for servers under load; off by default until a benchmark shows the gain.
+mimalloc = ["dep:mimalloc"]
 
 [dependencies]
 anyhow = "1"
@@ -73,6 +75,7 @@ mongodb = { version = "3", optional = true, default-features = false, features =
 mysql = { version = "25", optional = true, default-features = false, features = ["minimal-rust", "rustls-tls"] }
 postgres = { version = "0.19", optional = true }
 tokio-postgres = { version = "0.7", optional = true }
+mimalloc = { version = "0.1", optional = true, default-features = false }
 redis = { version = "0.27", optional = true, features = ["tls-rustls", "tls-rustls-webpki-roots"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots", "stream"] }
 # rustls stack for the PostgreSQL TLS connector. These crates are already in

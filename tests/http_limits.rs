@@ -138,3 +138,42 @@ fn an_open_connection_does_not_hold_up_the_others_when_max_requests_is_set() {
         std::thread::sleep(Duration::from_millis(100));
     }
 }
+
+#[test]
+fn access_lines_reach_a_redirected_stdout_within_a_moment_and_at_shutdown() {
+    let (dir, port) = project("accesslog", "");
+    let out = dir.join("out.log");
+    let mut server = Command::new(env!("CARGO_BIN_EXE_ob"))
+        .args(["run", "app.tyl", "-A"])
+        .current_dir(&dir)
+        .env("ORBITA_ACCESS_LOG", "on")
+        .env("NO_COLOR", "1")
+        .stdout(std::fs::File::create(&out).unwrap())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_up(port);
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert_eq!(get(&mut s, "/q?q=1", true), "1|nil");
+    // The buffer is emptied every 50 ms: the line is in the file well within a second.
+    let end = Instant::now() + Duration::from_secs(3);
+    while !std::fs::read_to_string(&out)
+        .unwrap_or_default()
+        .contains("/q")
+    {
+        assert!(Instant::now() < end, "no access line after 3 s");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // A request right before a stop is not lost.
+    let mut s2 = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s2.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert_eq!(get(&mut s2, "/q?q=last", true), "last|nil");
+    Command::new("kill")
+        .args(["-TERM", &server.id().to_string()])
+        .status()
+        .unwrap();
+    let _ = server.wait();
+    let log = std::fs::read_to_string(&out).unwrap();
+    assert!(log.matches("/q").count() >= 2, "{log}");
+}

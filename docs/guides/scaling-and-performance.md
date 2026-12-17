@@ -47,9 +47,9 @@ the other, so the same code works there.
 
 ### PostgreSQL connections
 
-Each worker keeps its own pool of PostgreSQL connections, 4 by default. Change it in the URL, with `?pool=8`
+Each worker keeps its own pool of PostgreSQL connections, 16 by default (4 before 0.9.20). Measured with 20 sequential queries per request on one vCPU, 4 connections gave about 1,450 requests per second and 16 gave about 1,870; 20 updates went from about 120 to about 505. Change it in the URL, with `?pool=8`
 (`pool_size` also works), or for every connection with `ORBITA_DB_POOL`; the size is kept between 1 and 64. Total
-connections are workers × pool size, so keep that under the server's `max_connections`.
+connections are workers × pool size, so keep that under the server's `max_connections` (100 by default on PostgreSQL: 8 workers at 16 already open 128, so lower `ORBITA_DB_POOL` or raise the server's limit).
 
 Every connection keeps the statements it has prepared (up to 256 per connection), so a route that runs the same SQL
 again does not ask the server to prepare it again.
@@ -121,3 +121,10 @@ app:get("/api/catalog/summary", function(ctx)
     return ctx:json_raw(raw_json, 200)
 end)
 ```
+
+## Allocator
+
+The default build uses the system allocator. `cargo build --release --features mimalloc` swaps in
+[mimalloc](https://github.com/microsoft/mimalloc), which is often faster under many small allocations (the Lua VM
+allocates through it too). It is off by default until a benchmark of Orbita itself shows the gain; measure your own
+application before you rely on it.

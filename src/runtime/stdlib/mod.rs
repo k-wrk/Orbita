@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -10,7 +9,6 @@ use argon2::{
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
 };
 use bytes::Bytes;
-use flate2::{Compression, write::GzEncoder};
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::{BodyExt, Limited};
 use hyper::body::Incoming;

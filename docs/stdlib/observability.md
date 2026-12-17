@@ -57,7 +57,7 @@ end
 `http.serve` writes one line per finished request: request id (a ULID), method, path (no query string), status
 and duration, in fixed columns, for example ` info  01J9Z3K8M2Q4R6T8V0W2X4Y6Z8  GET    /items      200       3.4ms`, colored on a terminal. On a terminal the id is shortened to an ellipsis and its last 8 characters (`…X4Y6Z8`) and a path longer than 32 characters is cut; a pipe, a file or CI keeps the whole id and path, so a request can be found by the id the client received.
 JSON in production and with `LOG_FORMAT=json`, text otherwise. Probes under `/_orbita/` and the dev
-live-reload client under `/__orbita/` are skipped; `ORBITA_ACCESS_LOG=off` disables it. See
+live-reload client under `/__orbita/` are skipped; `ORBITA_ACCESS_LOG=off` disables it. When stdout is a pipe or a file the lines are written in batches, every 50 ms and at shutdown, instead of one write per request (`ORBITA_ACCESS_LOG_BUFFER=off` writes each line at once; a server killed with `SIGKILL` can lose the last 50 ms). See
 [the operating contract](../guides/operating-contract.md#finding-a-request-in-the-logs).
 
 ## Prometheus `/metrics` (`router.metrics()`)

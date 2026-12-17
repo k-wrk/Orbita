@@ -114,9 +114,59 @@ fn emit_log(
 struct AccessLog {
     enabled: bool,
     json: bool,
+    /// Short request ids and colours: stdout is a terminal, or `ORBITA_LOG_SHORT_ID` is set. Asked once, not per request.
+    short_id: bool,
 }
 
 static ACCESS_LOG: OnceLock<AccessLog> = OnceLock::new();
+
+/// Where access lines go when stdout is not a terminal: a buffer a background thread empties every
+/// 50 ms (and `flush_access_log` empties at shutdown), so a busy server does one write for many lines
+/// instead of one per request. On a terminal the lines are written as they come.
+static ACCESS_SINK: OnceLock<std::sync::Mutex<std::io::BufWriter<std::io::Stdout>>> =
+    OnceLock::new();
+
+fn access_sink() -> Option<&'static std::sync::Mutex<std::io::BufWriter<std::io::Stdout>>> {
+    ACCESS_SINK.get()
+}
+
+/// Writes what the access log still holds. Called when the server stops.
+pub fn flush_access_log() {
+    if let Some(sink) = access_sink()
+        && let Ok(mut w) = sink.lock()
+    {
+        let _ = std::io::Write::flush(&mut *w);
+    }
+}
+
+fn start_access_sink() {
+    if std::io::IsTerminal::is_terminal(&std::io::stdout())
+        || std::env::var("ORBITA_ACCESS_LOG_BUFFER").is_ok_and(|v| {
+            matches!(
+                v.to_ascii_lowercase().as_str(),
+                "off" | "0" | "false" | "no"
+            )
+        })
+    {
+        return;
+    }
+    if ACCESS_SINK
+        .set(std::sync::Mutex::new(std::io::BufWriter::with_capacity(
+            64 * 1024,
+            std::io::stdout(),
+        )))
+        .is_ok()
+    {
+        let _ = std::thread::Builder::new()
+            .name("access-log-flush".into())
+            .spawn(|| {
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    flush_access_log();
+                }
+            });
+    }
+}
 
 /// Called when the HTTP server starts. `ORBITA_ACCESS_LOG=off` (or `0`, `false`) turns the log off.
 pub fn init_access_log(project_dir: &std::path::Path) {
@@ -127,8 +177,13 @@ pub fn init_access_log(project_dir: &std::path::Path) {
             .as_str(),
         "off" | "0" | "false" | "no"
     );
+    if enabled {
+        start_access_sink();
+    }
     let _ = ACCESS_LOG.set(AccessLog {
         enabled,
+        short_id: std::io::IsTerminal::is_terminal(&std::io::stdout())
+            || std::env::var_os("ORBITA_LOG_SHORT_ID").is_some(),
         json: is_json_log_mode(project_dir),
     });
 }
@@ -250,21 +305,26 @@ pub fn access_log(
         .chars()
         .map(|c| if c.is_control() { '?' } else { c })
         .collect();
-    println!(
-        "{}",
-        access_line(
-            cfg.json,
-            &Style::stdout(),
-            std::io::IsTerminal::is_terminal(&std::io::stdout())
-                || std::env::var_os("ORBITA_LOG_SHORT_ID").is_some(),
-            unix_ms(),
-            method,
-            &path,
-            status,
-            duration.as_secs_f64() * 1000.0,
-            request_id.unwrap_or("-"),
-        )
+    let line = access_line(
+        cfg.json,
+        &Style::stdout(),
+        cfg.short_id,
+        unix_ms(),
+        method,
+        &path,
+        status,
+        duration.as_secs_f64() * 1000.0,
+        request_id.unwrap_or("-"),
     );
+    match access_sink() {
+        Some(sink) => {
+            if let Ok(mut w) = sink.lock() {
+                let _ = std::io::Write::write_all(&mut *w, line.as_bytes());
+                let _ = std::io::Write::write_all(&mut *w, b"\n");
+            }
+        }
+        None => println!("{line}"),
+    }
 }
 
 // ============================================================================
