@@ -5,7 +5,7 @@ use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Padding, Paragraph};
 
 const SPIN: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const ORBIT: [&str; 6] = ["◜", "◠", "◝", "◞", "◡", "◟"];
@@ -29,6 +29,7 @@ pub fn panel(title: impl Into<String>, focused: bool) -> Block<'static> {
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(color))
+        .padding(Padding::new(2, 2, 1, 0))
         .title(Span::styled(
             format!(" {} ", title.into()),
             Style::default().fg(color).add_modifier(Modifier::BOLD),

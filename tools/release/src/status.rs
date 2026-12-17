@@ -2,7 +2,7 @@
 //! releases are published and which workflows are running, refreshed every few seconds.
 
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout};
@@ -112,6 +112,8 @@ pub struct Status {
     /// Version in Cargo.toml at each commit (short sha), fetched once.
     versions: HashMap<String, String>,
     versions_requested: HashSet<String>,
+    /// When the data was last refreshed.
+    updated: Option<Instant>,
 }
 
 impl Status {
@@ -128,6 +130,7 @@ impl Status {
             requested: HashSet::new(),
             versions: HashMap::new(),
             versions_requested: HashSet::new(),
+            updated: None,
         }
     }
 
@@ -168,6 +171,7 @@ impl Status {
         self.runs = runs;
         self.error = error;
         self.loading = false;
+        self.updated = Some(Instant::now());
         let sel = self.state.selected().unwrap_or(0).min(self.releases.len());
         self.state.select(Some(sel));
     }
@@ -221,17 +225,20 @@ impl Status {
     fn running_row(&self, tick: u64) -> ListItem<'static> {
         let n = self.running().count();
         if n == 0 {
-            ListItem::new(Line::styled(
-                "· nothing running",
-                Style::default().fg(Color::DarkGray),
-            ))
+            ListItem::new(vec![
+                Line::styled("· nothing running", Style::default().fg(Color::DarkGray)),
+                Line::raw(""),
+            ])
         } else {
-            ListItem::new(Line::styled(
-                format!("{} {n} running now", ui::spin(tick)),
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
-            ))
+            ListItem::new(vec![
+                Line::styled(
+                    format!("{} {n} running now", ui::spin(tick)),
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Line::raw(""),
+            ])
         }
     }
 
@@ -270,6 +277,7 @@ impl Status {
                 + "…";
         }
         v.push(Line::styled(sub, Style::default().fg(Color::Gray)));
+        v.push(Line::raw(""));
         v
     }
 
@@ -365,12 +373,18 @@ impl Status {
     pub fn draw(&self, f: &mut Frame, tick: u64) {
         let rows = Layout::vertical([
             Constraint::Length(3),
+            Constraint::Length(1),
             Constraint::Length(3),
+            Constraint::Length(1),
             Constraint::Min(4),
             Constraint::Length(1),
         ])
         .split(f.area());
-        ui::header(f, rows[0], tick, "status", self.loading);
+        let right = match self.updated {
+            None => format!("{} · loading", model::REPO),
+            Some(t) => format!("{} · updated {}s ago", model::REPO, t.elapsed().as_secs()),
+        };
+        ui::header(f, rows[0], tick, &right, self.loading);
 
         let mut head = vec![Line::styled(
             self.reason.clone(),
@@ -392,10 +406,14 @@ impl Status {
                 Style::default().fg(Color::Red),
             ));
         }
-        f.render_widget(Paragraph::new(head).wrap(Wrap { trim: true }), rows[1]);
+        f.render_widget(
+            Paragraph::new(head).wrap(Wrap { trim: true }),
+            rows[2].inner(ratatui::layout::Margin::new(2, 0)),
+        );
 
-        let cols = Layout::horizontal([Constraint::Percentage(38), Constraint::Percentage(62)])
-            .split(rows[2]);
+        let cols = Layout::horizontal([Constraint::Percentage(44), Constraint::Percentage(56)])
+            .spacing(1)
+            .split(rows[4]);
 
         let mut items = vec![self.running_row(tick)];
         if self.releases.is_empty() {
@@ -429,7 +447,7 @@ impl Status {
                 " ↑/↓ select · r refresh · q quit",
                 Style::default().fg(Color::DarkGray),
             )),
-            rows[3],
+            rows[5],
         );
     }
 }

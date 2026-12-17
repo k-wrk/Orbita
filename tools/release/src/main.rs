@@ -271,7 +271,7 @@ impl App {
 
         let step = &self.steps[self.current];
         let right = Layout::vertical([
-            Constraint::Length(if self.jobs.is_empty() { 0 } else { 3 }),
+            Constraint::Length(if self.jobs.is_empty() { 0 } else { 4 }),
             Constraint::Min(3),
         ])
         .split(cols[1]);
