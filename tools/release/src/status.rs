@@ -24,6 +24,8 @@ pub struct Release {
 }
 
 pub struct RunInfo {
+    /// The commit subject (or the release name for a tag run).
+    pub title: String,
     pub name: String,
     pub branch: String,
     pub sha: String,
@@ -67,6 +69,7 @@ pub fn parse_runs(json: &str) -> Vec<RunInfo> {
                     let status = r["status"].as_str().unwrap_or("").to_string();
                     let conclusion = r["conclusion"].as_str().unwrap_or("").to_string();
                     RunInfo {
+                        title: r["displayTitle"].as_str().unwrap_or("").to_string(),
                         name: r["name"].as_str().unwrap_or("?").to_string(),
                         branch: r["headBranch"].as_str().unwrap_or("").to_string(),
                         sha: r["headSha"]
@@ -214,6 +217,18 @@ impl Status {
         ])
     }
 
+    /// The run, and under it the commit subject, so it is clear what each one is about.
+    fn run_lines(r: &RunInfo, tick: u64) -> Vec<Line<'static>> {
+        let mut v = vec![Self::run_line(r, tick)];
+        if !r.title.is_empty() {
+            v.push(Line::styled(
+                format!("  {}", r.title),
+                Style::default().fg(Color::Gray),
+            ));
+        }
+        v
+    }
+
     /// The right panel: a title and the lines of whatever the left column has selected.
     fn detail(&self, tick: u64) -> (String, Vec<Line<'static>>) {
         let dim = Style::default().fg(Color::DarkGray);
@@ -224,7 +239,9 @@ impl Status {
                 if running.is_empty() {
                     lines.push(Line::styled("Nothing is running.", dim));
                 }
-                lines.extend(running.iter().map(|r| Self::run_line(r, tick)));
+                for r in &running {
+                    lines.extend(Self::run_lines(r, tick));
+                }
                 let done: Vec<&RunInfo> = self
                     .runs
                     .iter()
@@ -234,7 +251,9 @@ impl Status {
                 if !done.is_empty() {
                     lines.push(Line::raw(""));
                     lines.push(Line::styled("Recently finished", dim));
-                    lines.extend(done.iter().map(|r| Self::run_line(r, tick)));
+                    for r in &done {
+                        lines.extend(Self::run_lines(r, tick));
+                    }
                 }
                 (format!("Running now · {}", running.len()), lines)
             }
@@ -360,7 +379,7 @@ mod tests {
 
     const RELEASES: &str = r#"[{"tagName":"v0.9.19","publishedAt":"2026-12-17T00:38:14Z","isLatest":true,"isDraft":false,"isPrerelease":false},
         {"tagName":"v0.9.17","publishedAt":"2026-12-16T08:08:56Z","isLatest":false,"isDraft":false,"isPrerelease":false}]"#;
-    const RUNS: &str = r#"[{"name":"CI","status":"in_progress","conclusion":"","headBranch":"main","headSha":"8edce22d28e0"},
+    const RUNS: &str = r#"[{"name":"CI","displayTitle":"feat(release): the panel","status":"in_progress","conclusion":"","headBranch":"main","headSha":"8edce22d28e0"},
         {"name":"Deploy Orbita Docs","status":"completed","conclusion":"success","headBranch":"main","headSha":"8edce22d28e0"},
         {"name":"CI","status":"completed","conclusion":"failure","headBranch":"main","headSha":"d37696c9c285"}]"#;
 
@@ -426,6 +445,7 @@ mod tests {
             "Running now · 1",
             "in_progress",
             "Recently finished",
+            "feat(release): the panel",
             "select",
         ] {
             assert!(out.contains(needle), "{needle}\n{out}");

@@ -538,7 +538,7 @@ fn spawn_refresh(tx: &Sender<Msg>) {
             "--limit",
             "20",
             "--json",
-            "name,status,conclusion,headBranch,headSha",
+            "displayTitle,name,status,conclusion,headBranch,headSha",
         ]);
         let mut error = None;
         let releases = match rel {
