@@ -34,6 +34,7 @@ nav = [
             { "Module Resolution" = "runtime/modules.md" },
             { "Security Permissions" = "runtime/permissions.md" },
             { "REPL, Console & Watch" = "runtime/dx.md" },
+            { "Workers: supervision & shutdown" = "runtime/cluster.md" },
         ]},
         { "Stdlib (ob:*)" = [
             { "Overview" = "stdlib/overview.md" },

@@ -2577,6 +2577,7 @@ dependencies = [
  "hyper-util",
  "lapin",
  "lettre",
+ "libc",
  "mlua",
  "mongodb",
  "mysql",

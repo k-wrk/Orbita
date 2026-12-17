@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Workers are supervised.** With `workers > 1` the parent starts a replacement, with the same `ORBITA_WORKER_ID`, for any worker that exits: pauses that grow while a worker keeps crashing (200 ms, doubling, up to 5 s), no pause for a clean exit, and an id that dies 5 times in 10 s is given up on without taking the cluster down. Stopping asks every worker at once and waits under one deadline (`ORBITA_SHUTDOWN_TIMEOUT`, 8 s) instead of 8 s per worker, without the external `kill` command. A worker stops when its parent is gone. `max_requests` is spread by about ±10% per worker and the parent replaces the worker that reaches it. See `docs/runtime/cluster.md`.
+- `ORBITA_HANDLER_TIME_LIMIT=<seconds>` ends a Lua handler that runs that long without awaiting (an endless loop) with a `504`; off by default.
+- PostgreSQL: connections keep their prepared statements (up to 256 each); the pool size is set with `?pool=8` in the URL or `ORBITA_DB_POOL` (1 to 64, default 4); `workers = "auto"` (or `ORBITA_WORKERS=auto`) starts one worker per CPU.
+- PostgreSQL: in a request handler, `db:exec`, `db:query`, `db:query_one`, the table methods and the query builders let other requests run while the database answers, so one worker keeps many requests in flight. Inside `db:transaction` they still wait as before.
+- `db:batch({ { sql, params }, ... })` sends several statements to PostgreSQL in one round trip and answers, in order, the rows of each one that returns rows and the count of changed rows for each that does not. On SQLite and MySQL the statements run one after the other. The PostgreSQL connection thread now drives `tokio-postgres` directly.
 - Generated Mongo resources accept `?q=` (free-text search over the text fields, or the fields `[admin] search` names), like the SQL ones. Run `ob resource apply` on an existing Mongo resource to get it.
 - `tests/store_conformance.rs`: one scenario (create, list, sort, filter, page, unique, validation, update, delete, unknown ids) that SQLite, PostgreSQL, MySQL and MongoDB must answer the same way; the stores beyond SQLite run when `ORBITA_TEST_PG_URL`, `ORBITA_TEST_MYSQL_URL` and `ORBITA_TEST_MONGO_URL` name a server, as in CI.
 

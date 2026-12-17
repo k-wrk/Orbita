@@ -27,30 +27,13 @@ pub(super) async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-/// Asks every worker to stop (`SIGTERM`, so each drains its own requests), then waits for them for
-/// a little longer than the drain takes, and only then kills the stragglers.
-pub(super) async fn stop_workers(children: Vec<tokio::process::Child>) {
-    let mut children = children;
-    #[cfg(unix)]
-    for child in &children {
-        if let Some(pid) = child.id() {
-            let _ = tokio::process::Command::new("kill")
-                .args(["-TERM", &pid.to_string()])
-                .status()
-                .await;
-        }
-    }
-    #[cfg(not(unix))]
-    for child in &mut children {
-        let _ = child.kill().await;
-    }
-    for child in &mut children {
-        if tokio::time::timeout(std::time::Duration::from_secs(8), child.wait())
-            .await
-            .is_err()
-        {
-            let _ = child.kill().await;
-        }
+/// Runs the handler for one request; with `ORBITA_HANDLER_TIME_LIMIT` set, the watchdog sees each slice of it.
+async fn call_handler(handler: &Function, req: Table) -> LuaResult<Value> {
+    let call = Box::pin(handler.call_async::<Value>(req));
+    if super::watchdog::limit().is_some() {
+        super::watchdog::Sliced(call).await
+    } else {
+        call.await
     }
 }
 
@@ -243,7 +226,7 @@ pub(super) async fn handle_hyper_request_inner(
     // A hung handler consumes the connection and the task indefinitely.
     let res_val = match tokio::time::timeout(
         HANDLER_TIMEOUT,
-        crate::runtime::context::with_task_context(handler.call_async::<Value>(req_tbl)),
+        crate::runtime::context::with_task_context(call_handler(&handler, req_tbl)),
     )
     .await
     {
@@ -255,6 +238,10 @@ pub(super) async fn handle_hyper_request_inner(
     };
     let res_val = match res_val {
         Ok(v) => v,
+        Err(e) if e.to_string().contains(super::watchdog::EXPIRED) => {
+            eprintln!("HTTP handler stopped: {}", super::watchdog::EXPIRED);
+            return plain_error_response(504, "Gateway Timeout");
+        }
         Err(e) => {
             eprintln!("HTTP handler error: {e}");
             return server_error_response(is_prod, &format!("Internal Server Error: {e}"));
@@ -522,7 +509,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                                 .get::<String>("host")
                                 .unwrap_or_else(|_| app_cfg.server.host.clone());
                             let p = tbl.get::<u16>("port").unwrap_or(app_cfg.server.port);
-                            let max = tbl.get::<usize>("max_requests").ok();
+                            let max = tbl.get::<usize>("max_requests").ok().map(super::cluster::jittered);
                             let max_body = tbl
                                 .get::<usize>("max_body_size")
                                 .unwrap_or(10 * 1024 * 1024);
@@ -558,21 +545,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     println!(
                         "Orbita HTTP cluster starting {workers} SO_REUSEPORT workers on http://{bind_addr}"
                     );
-                    let mut children = Vec::with_capacity(workers);
-                    for id in 1..=workers {
-                        let child = tokio::process::Command::new(&exe)
-                            .args(&raw_args)
-                            .env("ORBITA_WORKER_ID", id.to_string())
-                            .spawn()
-                            .map_err(|e| {
-                                mlua::Error::RuntimeError(format!("spawn worker {id}: {e}"))
-                            })?;
-                        children.push(child);
-                    }
-                    shutdown_signal().await;
-                    println!("\nShutting down {workers} Orbita workers...");
-                    stop_workers(children).await;
-                    return Ok(());
+                    return super::cluster::run(workers, exe, raw_args).await;
                 }
 
                 let listener = bind_reuseport_listener(&bind_addr).await.map_err(|e| {
@@ -588,6 +561,12 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     .map_or("server".to_string(), |w| format!("worker #{w}"));
                 crate::style::print_info(format!("{who} listening on {scheme}://{local_addr}"));
 
+                if std::env::var("ORBITA_WORKER_ID").is_ok() {
+                    super::cluster::watch_parent();
+                }
+                if let Some(limit) = super::watchdog::limit() {
+                    super::watchdog::install(&lua, limit);
+                }
                 let graceful = GracefulShutdown::new();
                 let served = Arc::new(AtomicUsize::new(0));
                 // Limit on simultaneous connections: each one occupies a task.
