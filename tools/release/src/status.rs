@@ -229,24 +229,25 @@ impl Status {
         self.details.insert(tag, lines);
     }
 
-    fn running_row(&self, tick: u64) -> ListItem<'static> {
+    /// The first row of the left column, one line: what is running now. `on` paints the selection band.
+    fn running_row(&self, tick: u64, on: bool) -> Line<'static> {
         let n = self.running().count();
-        if n == 0 {
-            ListItem::new(vec![
-                Line::styled("· nothing running", Style::default().fg(Color::DarkGray)),
-                Line::raw(""),
-            ])
+        let (text, style) = if n == 0 {
+            (
+                "· nothing running".to_string(),
+                Style::default().fg(Color::DarkGray),
+            )
         } else {
-            ListItem::new(vec![
-                Line::styled(
-                    format!("{} {n} running now", ui::spin(tick)),
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Line::raw(""),
-            ])
-        }
+            (
+                format!("{} {n} running now", ui::spin(tick)),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )
+        };
+        let mark = if on { "▸ " } else { "  " };
+        let line = Line::from(vec![Span::raw(mark), Span::styled(text, style)]);
+        if on { line.style(ui::selected()) } else { line }
     }
 
     fn run_line(r: &RunInfo, tick: u64) -> Line<'static> {
@@ -423,7 +424,21 @@ impl Status {
             .spacing(1)
             .split(rows[4]);
 
-        let mut items = vec![self.running_row(tick)];
+        let block = ui::panel("Published", true);
+        let inner = block.inner(cols[0]);
+        f.render_widget(block, cols[0]);
+        // The running row is a line of its own, then a blank line, then the releases: so the selection
+        // band never paints the blank line.
+        let parts = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(1),
+        ])
+        .split(inner);
+        let sel = self.state.selected().unwrap_or(0);
+        f.render_widget(Paragraph::new(self.running_row(tick, sel == 0)), parts[0]);
+
+        let mut items: Vec<ListItem> = Vec::new();
         if self.releases.is_empty() {
             items.push(ListItem::new(if self.loading {
                 format!("{} loading…", ui::spin(tick))
@@ -437,10 +452,14 @@ impl Status {
         }));
         let list = List::new(items)
             .highlight_style(ui::selected())
-            .highlight_symbol("▸ ")
-            .block(ui::panel("Published", true));
-        let mut state = self.state.clone();
-        f.render_stateful_widget(list, cols[0], &mut state);
+            .highlight_symbol("▸ ");
+        let mut state =
+            ListState::default().with_selected(if sel == 0 || self.releases.is_empty() {
+                None
+            } else {
+                Some(sel - 1)
+            });
+        f.render_stateful_widget(list, parts[2], &mut state);
 
         let (title, lines) = self.detail(tick, cols[1].width.saturating_sub(6) as usize);
         f.render_widget(
@@ -658,5 +677,37 @@ mod tests {
         let b = t.backend().buffer().clone();
         let top: String = (0..100).map(|x| b[(x, 1)].symbol().to_string()).collect();
         assert!(top.contains("loading"), "{top}");
+    }
+
+    #[test]
+    fn the_selection_band_covers_only_the_selected_row_not_the_blank_line_under_it() {
+        let s = status("0.9.19");
+        let mut t = Terminal::new(TestBackend::new(100, 24)).unwrap();
+        t.draw(|f| s.draw(f, 0)).unwrap();
+        let b = t.backend().buffer().clone();
+        let row = (0..24)
+            .find(|&y| {
+                (0..100)
+                    .map(|x| b[(x, y)].symbol().to_string())
+                    .collect::<String>()
+                    .contains("running now")
+            })
+            .expect("the running row");
+        let bg = |y: u16| b[(10, y)].bg;
+        assert_eq!(
+            bg(row),
+            ui::selected().bg.unwrap(),
+            "the selected row has the band"
+        );
+        assert_ne!(
+            bg(row + 1),
+            ui::selected().bg.unwrap(),
+            "the blank line under it has none"
+        );
+        assert_ne!(
+            bg(row + 2),
+            ui::selected().bg.unwrap(),
+            "nor the releases below"
+        );
     }
 }
