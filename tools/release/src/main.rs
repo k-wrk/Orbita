@@ -252,7 +252,7 @@ impl App {
                 };
                 let mut st = Style::default();
                 if i == self.current {
-                    st = st.add_modifier(Modifier::REVERSED | Modifier::BOLD);
+                    st = ui::selected();
                 }
                 ListItem::new(Line::from(vec![
                     Span::styled(format!(" {mark} "), Style::default().fg(color)),

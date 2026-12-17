@@ -12,6 +12,13 @@ const ORBIT: [&str; 6] = ["◜", "◠", "◝", "◞", "◡", "◟"];
 
 pub const ACCENT: Color = Color::Cyan;
 
+/// The selected row: a dark band behind the row, so the colours of its text stay readable.
+pub fn selected() -> Style {
+    Style::default()
+        .bg(Color::Indexed(238))
+        .add_modifier(Modifier::BOLD)
+}
+
 /// One frame of a braille spinner.
 pub fn spin(tick: u64) -> &'static str {
     SPIN[tick as usize % SPIN.len()]

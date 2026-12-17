@@ -428,7 +428,7 @@ impl Status {
             ListItem::new(format!("{:<10} {}{}", r.tag, r.date, mark))
         }));
         let list = List::new(items)
-            .highlight_style(Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD))
+            .highlight_style(ui::selected())
             .highlight_symbol("▸ ")
             .block(ui::panel("Published", true));
         let mut state = self.state.clone();
