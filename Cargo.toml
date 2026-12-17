@@ -19,6 +19,7 @@ exclude = [
     "lua-test/",
     "scripts/",
     "site/",
+    "tools/",
     "docs/blog/",
     "docs/stylesheets/",
     "QUEUE_DESIGN.md",

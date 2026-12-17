@@ -1,0 +1,604 @@
+//! `orbita-release`: a terminal panel that takes a prepared `release-X.Y.Z` branch through the checks,
+//! CI, the push to `main`, the tag, the GitHub release and the binaries, one step at a time.
+//!
+//! Run from the repository root, after `scripts/release.sh`:
+//!
+//! ```text
+//! cargo run --manifest-path tools/release/Cargo.toml
+//! ```
+//!
+//! Every step that pushes, tags or publishes shows its exact commands and waits for `y`. Nothing
+//! runs on its own, and the panel never forces a push.
+
+mod model;
+
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use model::{Kind, Outcome, REPO, Status, Step};
+use ratatui::Frame;
+use ratatui::crossterm::event::{self, Event as Term, KeyCode, KeyEventKind, KeyModifiers};
+use ratatui::layout::{Constraint, Layout};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph};
+
+enum Event {
+    Line(usize, String),
+    /// The jobs of the run being waited on replace the previous list.
+    Jobs(Vec<(String, Outcome)>),
+    RunId(u64),
+    Finished(usize, bool),
+}
+
+struct App {
+    version: String,
+    branch: String,
+    sha: String,
+    notes_file: String,
+    steps: Vec<Step>,
+    jobs: Vec<(String, Outcome)>,
+    current: usize,
+    /// The step waiting for `y`.
+    confirm: Option<usize>,
+    busy: bool,
+    run_id: Option<u64>,
+    child: Arc<Mutex<Option<u32>>>,
+    tx: Sender<Event>,
+}
+
+fn out(cmd: &[&str]) -> Result<String, String> {
+    let o = Command::new(cmd[0])
+        .args(&cmd[1..])
+        .output()
+        .map_err(|e| format!("{}: {e}", cmd[0]))?;
+    if o.status.success() {
+        Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
+    } else {
+        Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
+    }
+}
+
+impl App {
+    fn new(tx: Sender<Event>) -> Result<App, String> {
+        let toml = std::fs::read_to_string("Cargo.toml")
+            .map_err(|e| format!("Cargo.toml: {e} (run from the repository root)"))?;
+        let version = model::package_version(&toml).ok_or("no version in Cargo.toml")?;
+        let branch = out(&["git", "rev-parse", "--abbrev-ref", "HEAD"])?;
+        if !model::branch_matches(&branch, &version) {
+            return Err(format!(
+                "the branch is `{branch}`; the panel only publishes `release-{version}` (the version in Cargo.toml)"
+            ));
+        }
+        let changelog = std::fs::read_to_string("CHANGELOG.md").map_err(|e| e.to_string())?;
+        let notes = model::changelog_notes(&changelog, &version)
+            .ok_or(format!("CHANGELOG.md has no `## [{version}]` section"))?;
+        let notes_file = std::env::temp_dir().join(format!("orbita-release-notes-{version}.md"));
+        std::fs::write(&notes_file, notes).map_err(|e| e.to_string())?;
+        let sha = out(&["git", "rev-parse", "HEAD"])?;
+        Ok(App {
+            version,
+            branch,
+            sha,
+            notes_file: notes_file.to_string_lossy().into_owned(),
+            steps: model::steps(),
+            jobs: Vec::new(),
+            current: 0,
+            confirm: None,
+            busy: false,
+            run_id: None,
+            child: Arc::new(Mutex::new(None)),
+            tx,
+        })
+    }
+
+    /// Why the step cannot start now, if it cannot.
+    fn precheck(&self, i: usize) -> Result<(), String> {
+        if self.steps[..i].iter().any(|s| s.status != Status::Done) {
+            return Err("an earlier step is not done".into());
+        }
+        if self.steps[i].kind == Kind::Outward {
+            if !out(&["git", "status", "--porcelain"])?.is_empty() {
+                return Err("the working tree is not clean: commit or stash first".into());
+            }
+            if out(&["git", "rev-parse", "HEAD"])? != self.sha {
+                return Err("HEAD moved since the panel started: restart it".into());
+            }
+        }
+        if i == 5 {
+            let _ = out(&["git", "fetch", "-q", "origin"]);
+            let main = out(&["git", "rev-parse", "origin/main"])?;
+            if main != self.sha {
+                return Err("origin/main is not this commit: the tag would point elsewhere".into());
+            }
+        }
+        Ok(())
+    }
+
+    fn commands(&self, i: usize) -> Vec<Vec<String>> {
+        model::commands(i, &self.version, &self.branch, &self.notes_file)
+    }
+
+    /// Enter: start the step, or ask first when it is outward.
+    fn enter(&mut self) {
+        if self.busy {
+            return;
+        }
+        let i = self.current;
+        if i >= self.steps.len() {
+            return;
+        }
+        if self.steps[i].status == Status::Done {
+            return;
+        }
+        if let Err(e) = self.precheck(i) {
+            self.steps[i].log.push(format!("cannot start: {e}"));
+            return;
+        }
+        if self.steps[i].kind == Kind::Outward && self.confirm != Some(i) {
+            self.confirm = Some(i);
+            return;
+        }
+        self.confirm = None;
+        self.start(i);
+    }
+
+    fn start(&mut self, i: usize) {
+        self.busy = true;
+        self.steps[i].status = Status::Running;
+        self.steps[i].log.clear();
+        let tx = self.tx.clone();
+        let child = self.child.clone();
+        match i {
+            2 | 4 | 7 => {
+                let (name, branch) = match i {
+                    2 => ("CI", self.branch.clone()),
+                    4 => ("CI", "main".to_string()),
+                    _ => ("Release Binaries", format!("v{}", self.version)),
+                };
+                let sha = self.sha.clone();
+                std::thread::spawn(move || wait_for_run(i, name, &branch, &sha, &tx));
+            }
+            8 => {
+                let tag = format!("v{}", self.version);
+                std::thread::spawn(move || verify(i, &tag, &tx));
+            }
+            _ => {
+                let cmds = self.commands(i);
+                std::thread::spawn(move || run_commands(i, cmds, &tx, &child));
+            }
+        }
+    }
+
+    /// `r` on a failed wait step: rerun only the jobs that failed, then wait again.
+    fn rerun(&mut self) {
+        let i = self.current;
+        if self.busy || self.steps[i].kind != Kind::Wait || self.steps[i].status != Status::Failed {
+            return;
+        }
+        if let Some(id) = self.run_id {
+            let r = out(&[
+                "gh",
+                "run",
+                "rerun",
+                &id.to_string(),
+                "--repo",
+                REPO,
+                "--failed",
+            ]);
+            self.steps[i].log.push(match r {
+                Ok(_) => "reran the failed jobs".to_string(),
+                Err(e) => format!("rerun failed: {e}"),
+            });
+            self.start(i);
+        }
+    }
+
+    fn apply(&mut self, ev: Event) {
+        match ev {
+            Event::Line(i, l) => self.steps[i].log.push(l),
+            Event::Jobs(j) => self.jobs = j,
+            Event::RunId(id) => self.run_id = Some(id),
+            Event::Finished(i, ok) => {
+                self.busy = false;
+                self.steps[i].status = if ok { Status::Done } else { Status::Failed };
+                if ok {
+                    self.jobs.clear();
+                    if i + 1 < self.steps.len() {
+                        self.current = i + 1;
+                    }
+                }
+            }
+        }
+    }
+
+    fn draw(&self, f: &mut Frame) {
+        let rows = Layout::vertical([Constraint::Min(3), Constraint::Length(2)]).split(f.area());
+        let cols = Layout::horizontal([Constraint::Length(26), Constraint::Min(20)]).split(rows[0]);
+        let items: Vec<ListItem> = self
+            .steps
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let (mark, color) = match s.status {
+                    Status::Pending => ("·", Color::DarkGray),
+                    Status::Running => ("▶", Color::Cyan),
+                    Status::Done => ("✓", Color::Green),
+                    Status::Failed => ("✗", Color::Red),
+                };
+                let mut st = Style::default();
+                if i == self.current {
+                    st = st.add_modifier(Modifier::REVERSED | Modifier::BOLD);
+                }
+                ListItem::new(Line::from(vec![
+                    Span::styled(format!(" {mark} "), Style::default().fg(color)),
+                    Span::raw(format!("{}. {}", i + 1, s.name)),
+                ]))
+                .style(st)
+            })
+            .collect();
+        f.render_widget(
+            List::new(items).block(
+                Block::default()
+                    .borders(Borders::RIGHT)
+                    .title(format!(" v{} ", self.version)),
+            ),
+            cols[0],
+        );
+
+        let mut lines: Vec<Line> = Vec::new();
+        let step = &self.steps[self.current];
+        lines.push(Line::styled(
+            format!("{} ({})", step.name, self.branch),
+            Style::default().add_modifier(Modifier::BOLD),
+        ));
+        if self.confirm == Some(self.current) {
+            lines.push(Line::styled(
+                "This will leave your machine. Commands:",
+                Style::default().fg(Color::Yellow),
+            ));
+            for c in self.commands(self.current) {
+                lines.push(Line::raw(format!("  $ {}", c.join(" "))));
+            }
+        }
+        for (name, o) in &self.jobs {
+            let (m, c) = match o {
+                Outcome::Success => ("✓", Color::Green),
+                Outcome::Failure => ("✗", Color::Red),
+                Outcome::Waiting => ("…", Color::Yellow),
+            };
+            lines.push(Line::from(vec![
+                Span::styled(format!(" {m} "), Style::default().fg(c)),
+                Span::raw(name.clone()),
+            ]));
+        }
+        let room = (cols[1].height as usize).saturating_sub(lines.len());
+        let skip = step.log.len().saturating_sub(room);
+        lines.extend(step.log.iter().skip(skip).map(|l| Line::raw(l.clone())));
+        f.render_widget(Paragraph::new(lines), cols[1]);
+
+        let hint = if self.confirm == Some(self.current) {
+            "y confirm · n cancel".to_string()
+        } else if self.busy {
+            "running… · q quit".to_string()
+        } else if self.steps[self.current].status == Status::Failed
+            && self.steps[self.current].kind == Kind::Wait
+        {
+            "r rerun failed jobs · Enter wait again · q quit".to_string()
+        } else if self.steps.iter().all(|s| s.status == Status::Done) {
+            "Released. q quit".to_string()
+        } else {
+            "Enter run this step · ↑/↓ select · q quit".to_string()
+        };
+        f.render_widget(
+            Paragraph::new(vec![Line::styled(
+                hint,
+                Style::default().fg(Color::DarkGray),
+            )])
+            .block(Block::default().borders(Borders::TOP)),
+            rows[1],
+        );
+    }
+}
+
+/// Runs the commands one after another, sending their output; stops at the first that fails.
+fn run_commands(
+    i: usize,
+    cmds: Vec<Vec<String>>,
+    tx: &Sender<Event>,
+    child: &Arc<Mutex<Option<u32>>>,
+) {
+    for cmd in cmds {
+        let _ = tx.send(Event::Line(i, format!("$ {}", cmd.join(" "))));
+        let mut c = Command::new(&cmd[0]);
+        c.args(&cmd[1..])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdin(Stdio::null());
+        let mut c = match c.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                let _ = tx.send(Event::Line(i, format!("{}: {e}", cmd[0])));
+                let _ = tx.send(Event::Finished(i, false));
+                return;
+            }
+        };
+        *child.lock().unwrap() = Some(c.id());
+        let mut readers = Vec::new();
+        for stream in [
+            c.stdout
+                .take()
+                .map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+            c.stderr
+                .take()
+                .map(|s| Box::new(s) as Box<dyn std::io::Read + Send>),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let tx = tx.clone();
+            readers.push(std::thread::spawn(move || {
+                for l in BufReader::new(stream).lines().map_while(Result::ok) {
+                    let _ = tx.send(Event::Line(i, l));
+                }
+            }));
+        }
+        let ok = c.wait().map(|s| s.success()).unwrap_or(false);
+        for r in readers {
+            let _ = r.join();
+        }
+        *child.lock().unwrap() = None;
+        if !ok {
+            let _ = tx.send(Event::Line(
+                i,
+                "failed: fix it and press Enter to run this step again".into(),
+            ));
+            let _ = tx.send(Event::Finished(i, false));
+            return;
+        }
+    }
+    let _ = tx.send(Event::Finished(i, true));
+}
+
+/// Polls the run named `name` for `sha` on `branch` until it ends.
+fn wait_for_run(i: usize, name: &str, branch: &str, sha: &str, tx: &Sender<Event>) {
+    let mut announced = false;
+    loop {
+        let list = out(&[
+            "gh",
+            "run",
+            "list",
+            "--repo",
+            REPO,
+            "--branch",
+            branch,
+            "--limit",
+            "10",
+            "--json",
+            "databaseId,name,status,conclusion,headSha",
+        ]);
+        match list {
+            Err(e) => {
+                let _ = tx.send(Event::Line(i, format!("gh: {e}")));
+            }
+            Ok(json) => {
+                if let Some(run) = model::pick_run(&json, name, sha) {
+                    let _ = tx.send(Event::RunId(run.id));
+                    if !announced {
+                        announced = true;
+                        let _ = tx.send(Event::Line(i, format!("{name} run {} found", run.id)));
+                    }
+                    if let Ok(view) = out(&[
+                        "gh",
+                        "run",
+                        "view",
+                        &run.id.to_string(),
+                        "--repo",
+                        REPO,
+                        "--json",
+                        "jobs",
+                    ]) {
+                        let _ = tx.send(Event::Jobs(model::jobs_summary(&view)));
+                    }
+                    match model::outcome(&run.status, &run.conclusion) {
+                        Outcome::Success => {
+                            let _ = tx.send(Event::Line(i, format!("{name}: success")));
+                            let _ = tx.send(Event::Finished(i, true));
+                            return;
+                        }
+                        Outcome::Failure => {
+                            let _ = tx.send(Event::Line(i, format!("{name}: {}", run.conclusion)));
+                            let _ = tx.send(Event::Finished(i, false));
+                            return;
+                        }
+                        Outcome::Waiting => {}
+                    }
+                } else if !announced {
+                    announced = true;
+                    let _ = tx.send(Event::Line(
+                        i,
+                        format!("waiting for a `{name}` run of this commit on {branch}…"),
+                    ));
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_secs(20));
+    }
+}
+
+fn verify(i: usize, tag: &str, tx: &Sender<Event>) {
+    match out(&[
+        "gh",
+        "release",
+        "view",
+        tag,
+        "--repo",
+        REPO,
+        "--json",
+        "assets",
+        "--jq",
+        ".assets[].name",
+    ]) {
+        Err(e) => {
+            let _ = tx.send(Event::Line(i, e));
+            let _ = tx.send(Event::Finished(i, false));
+        }
+        Ok(text) => {
+            let names: Vec<String> = text.lines().map(str::to_string).collect();
+            match model::assets_ok(&names) {
+                Ok(()) => {
+                    let _ = tx.send(Event::Line(
+                        i,
+                        format!(
+                            "{} files in the release: all archives, checksums and SHA256SUMS",
+                            names.len()
+                        ),
+                    ));
+                    let _ = tx.send(Event::Finished(i, true));
+                }
+                Err(e) => {
+                    let _ = tx.send(Event::Line(i, e));
+                    let _ = tx.send(Event::Finished(i, false));
+                }
+            }
+        }
+    }
+}
+
+fn main() {
+    let (tx, rx): (Sender<Event>, Receiver<Event>) = mpsc::channel();
+    let mut app = match App::new(tx) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("orbita-release: {e}");
+            std::process::exit(1);
+        }
+    };
+    let mut terminal = ratatui::init();
+    let result = (|| -> std::io::Result<()> {
+        loop {
+            while let Ok(ev) = rx.try_recv() {
+                app.apply(ev);
+            }
+            terminal.draw(|f| app.draw(f))?;
+            if event::poll(Duration::from_millis(100))?
+                && let Term::Key(k) = event::read()?
+                && k.kind != KeyEventKind::Release
+            {
+                match k.code {
+                    KeyCode::Char('q') => return Ok(()),
+                    KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                        return Ok(());
+                    }
+                    KeyCode::Char('y') if app.confirm.is_some() => app.enter(),
+                    KeyCode::Char('n') | KeyCode::Esc => app.confirm = None,
+                    KeyCode::Enter if app.confirm.is_none() => app.enter(),
+                    KeyCode::Char('r') => app.rerun(),
+                    KeyCode::Up if !app.busy => app.current = app.current.saturating_sub(1),
+                    KeyCode::Down if !app.busy => {
+                        app.current = (app.current + 1).min(app.steps.len() - 1)
+                    }
+                    _ => {}
+                }
+            }
+        }
+    })();
+    ratatui::restore();
+    if let Some(pid) = *app.child.lock().unwrap() {
+        let _ = Command::new("kill").arg(pid.to_string()).status();
+    }
+    if let Err(e) = result {
+        eprintln!("orbita-release: {e}");
+        std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    fn app() -> App {
+        let (tx, _rx) = mpsc::channel();
+        App {
+            version: "0.9.20".into(),
+            branch: "release-0.9.20".into(),
+            sha: "abc".into(),
+            notes_file: "n.md".into(),
+            steps: model::steps(),
+            jobs: Vec::new(),
+            current: 0,
+            confirm: None,
+            busy: false,
+            run_id: None,
+            child: Arc::new(Mutex::new(None)),
+            tx,
+        }
+    }
+
+    fn screen(a: &App) -> String {
+        let mut t = Terminal::new(TestBackend::new(90, 16)).unwrap();
+        t.draw(|f| a.draw(f)).unwrap();
+        let b = t.backend().buffer().clone();
+        (0..16)
+            .map(|y| {
+                (0..90)
+                    .map(|x| b[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn a_finished_step_moves_to_the_next_and_a_failed_one_stays() {
+        let mut a = app();
+        a.busy = true;
+        a.apply(Event::Finished(0, true));
+        assert_eq!(
+            (a.current, a.steps[0].status, a.busy),
+            (1, Status::Done, false)
+        );
+        a.busy = true;
+        a.apply(Event::Finished(1, false));
+        assert_eq!((a.current, a.steps[1].status), (1, Status::Failed));
+    }
+
+    #[test]
+    fn an_outward_step_shows_its_commands_and_waits_for_a_yes() {
+        let mut a = app();
+        for i in 0..1 {
+            a.steps[i].status = Status::Done;
+        }
+        a.current = 1;
+        a.confirm = Some(1);
+        let s = screen(&a);
+        assert!(s.contains("This will leave your machine"), "{s}");
+        assert!(s.contains("$ git push origin release-0.9.20"), "{s}");
+        assert!(s.contains("y confirm"), "{s}");
+        // Only the confirmed step runs: `n` clears the question and nothing is running.
+        a.confirm = None;
+        assert!(!a.busy);
+    }
+
+    #[test]
+    fn the_list_marks_every_state_and_the_jobs_of_a_wait_show() {
+        let mut a = app();
+        a.steps[0].status = Status::Done;
+        a.steps[1].status = Status::Done;
+        a.steps[2].status = Status::Running;
+        a.current = 2;
+        a.jobs = vec![
+            ("test".into(), Outcome::Success),
+            ("fuzz".into(), Outcome::Waiting),
+        ];
+        let s = screen(&a);
+        for needle in ["✓", "▶", "3. CI on the branch", "test", "fuzz", "v0.9.20"] {
+            assert!(s.contains(needle), "{needle}: {s}");
+        }
+    }
+}
