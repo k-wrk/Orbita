@@ -253,7 +253,7 @@ impl Status {
     }
 
     /// The run, and under it its version and the commit subject, so it is clear what each one is about.
-    fn run_lines(&self, r: &RunInfo, tick: u64) -> Vec<Line<'static>> {
+    fn run_lines(&self, r: &RunInfo, tick: u64, width: usize) -> Vec<Line<'static>> {
         let mut v = vec![Self::run_line(r, tick)];
         let version = self.run_version(r);
         let mut sub = String::from("  ");
@@ -262,12 +262,19 @@ impl Status {
             sub.push_str(" · ");
         }
         sub.push_str(&r.title);
+        if sub.chars().count() > width {
+            sub = sub
+                .chars()
+                .take(width.saturating_sub(1))
+                .collect::<String>()
+                + "…";
+        }
         v.push(Line::styled(sub, Style::default().fg(Color::Gray)));
         v
     }
 
     /// The right panel: a title and the lines of whatever the left column has selected.
-    fn detail(&self, tick: u64) -> (String, Vec<Line<'static>>) {
+    fn detail(&self, tick: u64, width: usize) -> (String, Vec<Line<'static>>) {
         let dim = Style::default().fg(Color::DarkGray);
         match self.selected() {
             Selected::Running => {
@@ -296,7 +303,7 @@ impl Status {
                     lines.push(Line::styled("Nothing is running.", dim));
                 }
                 for r in &running {
-                    lines.extend(self.run_lines(r, tick));
+                    lines.extend(self.run_lines(r, tick, width));
                 }
                 let done: Vec<&RunInfo> = self
                     .runs
@@ -308,7 +315,7 @@ impl Status {
                     lines.push(Line::raw(""));
                     lines.push(Line::styled("Recently finished", dim));
                     for r in &done {
-                        lines.extend(self.run_lines(r, tick));
+                        lines.extend(self.run_lines(r, tick, width));
                     }
                 }
                 (format!("Running now · {}", running.len()), lines)
@@ -409,7 +416,7 @@ impl Status {
         let mut state = self.state.clone();
         f.render_stateful_widget(list, cols[0], &mut state);
 
-        let (title, lines) = self.detail(tick);
+        let (title, lines) = self.detail(tick, cols[1].width.saturating_sub(2) as usize);
         f.render_widget(
             Paragraph::new(lines)
                 .wrap(Wrap { trim: false })
@@ -588,6 +595,20 @@ mod tests {
         let out = screen(&s);
         assert!(
             out.contains("Cargo.toml 0.9.19 · feat(release): the panel"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn a_long_commit_subject_is_cut_with_an_ellipsis_instead_of_wrapping() {
+        let mut s = status("0.9.19");
+        s.runs[0].title = "feat: ".to_string() + &"very long ".repeat(20);
+        let out = screen(&s);
+        assert!(
+            out.contains("…")
+                && !out.contains(
+                    "very long very long very long very long very long very long very long"
+                ),
             "{out}"
         );
     }
