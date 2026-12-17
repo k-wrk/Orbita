@@ -272,7 +272,8 @@ fn a_migration_keeps_a_backup_of_a_sqlite_database_that_has_the_wal_rows() {
         "-- +migrate Up\nALTER TABLE log ADD COLUMN extra TEXT;\n-- +migrate Down\nSELECT 1;\n",
     )
     .unwrap();
-    let out = p.ok(&["db", "migrate"]);
+    // Windows prints the file name after a backslash.
+    let out = p.ok(&["db", "migrate"]).replace('\\', "/");
     assert!(out.contains("Backup: storage/backups/"), "{out}");
     drop(conn);
 
