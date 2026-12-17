@@ -1,4 +1,5 @@
 use super::*;
+use mlua::MetaMethod;
 
 // ============================================================================
 // Database connection (OrbDb — SQLite, PostgreSQL, MySQL)
@@ -250,7 +251,7 @@ impl OrbDb {
                         PgCmd::Execute {
                             sql: pg_sql.clone(),
                             params: params.to_vec(),
-                            reply: reply_tx,
+                            reply: reply_tx.into(),
                         },
                     )
                     .map_err(mlua::Error::RuntimeError)?;
@@ -335,7 +336,7 @@ impl OrbDb {
                         PgCmd::QueryOne {
                             sql: pg_sql.clone(),
                             params: params.to_vec(),
-                            reply: reply_tx,
+                            reply: reply_tx.into(),
                         },
                     )
                     .map_err(mlua::Error::RuntimeError)?;
@@ -428,7 +429,7 @@ impl OrbDb {
                         PgCmd::Query {
                             sql: pg_sql.clone(),
                             params: params.to_vec(),
-                            reply: reply_tx,
+                            reply: reply_tx.into(),
                         },
                     )
                     .map_err(mlua::Error::RuntimeError)?;
@@ -440,17 +441,7 @@ impl OrbDb {
                             "ob:db postgres query: {e} (SQL: {pg_sql})"
                         ))
                     })?;
-                let result = lua.create_table()?;
-                for (row_idx, row) in rows.iter().enumerate() {
-                    let cols = row.columns();
-                    let row_tbl = lua.create_table_with_capacity(0, cols.len())?;
-                    for (ci, col) in cols.iter().enumerate() {
-                        let v = pg_row_value_to_lua(lua, row, ci)?;
-                        row_tbl.raw_set(col.name(), v)?;
-                    }
-                    result.raw_set(row_idx + 1, row_tbl)?;
-                }
-                Ok(result)
+                pg_rows_to_table(lua, &rows)
             }
             #[cfg(feature = "mysql")]
             DbBackend::Mysql { pool, tx_conn } => {
@@ -650,30 +641,72 @@ impl UserData for OrbDb {
         });
 
         // Raw SQL escape hatches
-        methods.add_method("exec", |_, this, (sql, params): (String, Option<Table>)| {
-            let p = lua_table_to_sql_params(params)?;
-            this.exec_sql(&sql, &p)
-        });
-
-        methods.add_method(
-            "query",
-            |lua, this, (sql, params): (String, Option<Table>)| {
+        // `exec`, `query` and `query_one` exist twice: one waits for the database holding the VM (`__x_sync`),
+        // one yields while it waits (`__x_async`). `__index` hands out whichever fits the Lua frame that
+        // calls (see `pg_async::dispatcher`). They take `self` as a plain argument and copy the handle out
+        // of it at once: a method that held the userdata across an await would lock it for every other
+        // request meanwhile.
+        methods.add_function(
+            "__exec_sync",
+            |_lua, (this, sql, params): (AnyUserData, String, Option<Table>)| {
+                let db = db_handle(&this)?;
+                db.exec_sql(&sql, &lua_table_to_sql_params(params)?)
+            },
+        );
+        methods.add_async_function(
+            "__exec_async",
+            |lua, (this, sql, params): (AnyUserData, String, Option<Table>)| async move {
+                let db = db_handle(&this)?;
                 let p = lua_table_to_sql_params(params)?;
-                this.query_rows(lua, &sql, &p)
+                match db.exec_awaiting(&lua, &sql, &p).await? {
+                    Some(n) => Ok(n),
+                    None => db.exec_sql(&sql, &p),
+                }
             },
         );
 
-        methods.add_method(
-            "query_one",
-            |lua, this, (sql, params): (String, Option<Table>)| {
+        methods.add_function(
+            "__query_sync",
+            |lua, (this, sql, params): (AnyUserData, String, Option<Table>)| {
+                let db = db_handle(&this)?;
+                db.query_rows(lua, &sql, &lua_table_to_sql_params(params)?)
+            },
+        );
+        methods.add_async_function(
+            "__query_async",
+            |lua, (this, sql, params): (AnyUserData, String, Option<Table>)| async move {
+                let db = db_handle(&this)?;
                 let p = lua_table_to_sql_params(params)?;
-                let rows = this.query_rows(lua, &sql, &p)?;
-                if rows.raw_len() == 0 {
-                    Ok(Value::Nil)
-                } else {
-                    rows.raw_get::<Value>(1)
+                match db.query_rows_awaiting(&lua, &sql, &p).await? {
+                    Some(rows) => Ok(rows),
+                    None => db.query_rows(&lua, &sql, &p),
                 }
             },
+        );
+
+        methods.add_function(
+            "__query_one_sync",
+            |lua, (this, sql, params): (AnyUserData, String, Option<Table>)| {
+                let db = db_handle(&this)?;
+                first_row(db.query_rows(lua, &sql, &lua_table_to_sql_params(params)?)?)
+            },
+        );
+        methods.add_async_function(
+            "__query_one_async",
+            |lua, (this, sql, params): (AnyUserData, String, Option<Table>)| async move {
+                let db = db_handle(&this)?;
+                let p = lua_table_to_sql_params(params)?;
+                let rows = match db.query_rows_awaiting(&lua, &sql, &p).await? {
+                    Some(rows) => rows,
+                    None => db.query_rows(&lua, &sql, &p)?,
+                };
+                first_row(rows)
+            },
+        );
+
+        methods.add_meta_function(
+            MetaMethod::Index,
+            |lua, (this, key): (AnyUserData, String)| dispatcher(lua, &this, &key),
         );
 
         methods.add_method("close", |_, this, ()| this.close());

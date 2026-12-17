@@ -20,9 +20,11 @@ http.serve({
 
 `workers = "auto"` (or `ORBITA_WORKERS=auto`) starts one worker per CPU the process may use; a container's CPU limit counts.
 
-A request that waits for the database holds its worker's VM until the answer arrives, so an application that spends
-its time in PostgreSQL gains from more workers even on one CPU: while one worker waits, another runs. Measured on a
-1 vCPU container with `/te/queries?queries=20`, 1 worker answered 338 requests a second, 4 workers 846.
+In a request handler, `db:exec`, `db:query` and `db:query_one` on PostgreSQL let other requests run while the database
+answers, so one worker keeps many requests in flight. The table and query-builder methods (`Users:find`, `:all`,
+`:create`, ...) and everything inside `db:transaction` still hold the worker's VM until the answer arrives; for those,
+more workers help even on one CPU: while one waits, another runs. Measured on a 1 vCPU container with
+`/te/queries?queries=20` before this change, 1 worker answered 338 requests a second, 4 workers 846.
 
 ### PostgreSQL connections
 

@@ -72,25 +72,51 @@ pub(super) const PG_QUERY_TIMEOUT: std::time::Duration = std::time::Duration::fr
 /// PostgreSQL instead of holding a driver thread forever.
 pub(super) const PG_STATEMENT_TIMEOUT_MS: u64 = 30_000;
 
+/// Where the connection's thread sends the answer: to a caller that blocks on a channel, or to one that
+/// awaits, so a request handler can let other requests run while the database works.
+pub(super) enum PgReply<T> {
+    Blocking(std::sync::mpsc::Sender<Result<T, String>>),
+    Awaiting(tokio::sync::oneshot::Sender<Result<T, String>>),
+}
+
+impl<T> PgReply<T> {
+    pub(super) fn send(self, value: Result<T, String>) {
+        match self {
+            PgReply::Blocking(tx) => {
+                let _ = tx.send(value);
+            }
+            PgReply::Awaiting(tx) => {
+                let _ = tx.send(value);
+            }
+        }
+    }
+}
+
+impl<T> From<std::sync::mpsc::Sender<Result<T, String>>> for PgReply<T> {
+    fn from(tx: std::sync::mpsc::Sender<Result<T, String>>) -> Self {
+        PgReply::Blocking(tx)
+    }
+}
+
 pub(super) enum PgCmd {
     Execute {
         sql: String,
         params: PgParams,
-        reply: std::sync::mpsc::Sender<Result<u64, String>>,
+        reply: PgReply<u64>,
     },
     Query {
         sql: String,
         params: PgParams,
-        reply: std::sync::mpsc::Sender<Result<Vec<postgres::Row>, String>>,
+        reply: PgReply<Vec<postgres::Row>>,
     },
     QueryOne {
         sql: String,
         params: PgParams,
-        reply: std::sync::mpsc::Sender<Result<Option<postgres::Row>, String>>,
+        reply: PgReply<Option<postgres::Row>>,
     },
     /// Checks that the connection is alive; used to validate a new pool.
     Ping {
-        reply: std::sync::mpsc::Sender<Result<(), String>>,
+        reply: PgReply<()>,
     },
     Shutdown,
 }
@@ -175,7 +201,9 @@ impl PgDriver {
             .get(slot)
             .ok_or_else(|| "ob:db postgres: no connection available".to_string())?
             .tx
-            .send(PgCmd::Ping { reply: reply_tx })
+            .send(PgCmd::Ping {
+                reply: reply_tx.into(),
+            })
             .is_err()
         {
             return Err(self.connect_reason());
@@ -215,6 +243,27 @@ impl PgDriver {
             .tx
             .send(cmd)
             .map_err(|_| "ob:db connection is closed".to_string())
+    }
+
+    /// Waits for a reply without holding the thread: the caller is a coroutine that yields until the
+    /// connection's thread answers, and other requests run meanwhile.
+    pub(super) async fn wait_async<T>(
+        &self,
+        rx: tokio::sync::oneshot::Receiver<Result<T, String>>,
+    ) -> Result<T, String> {
+        let closed = || "ob:db postgres: the connection closed before it answered".to_string();
+        if tokio::runtime::Handle::try_current().is_ok() {
+            match tokio::time::timeout(self.timeout, rx).await {
+                Ok(Ok(r)) => r,
+                Ok(Err(_)) => Err(closed()),
+                Err(_) => Err(format!(
+                    "ob:db postgres: request failed: timed out waiting on database response after {:?}",
+                    self.timeout
+                )),
+            }
+        } else {
+            rx.await.map_err(|_| closed())?
+        }
     }
 
     /// Waits for a reply, giving up after the configured timeout so a wedged
@@ -342,22 +391,22 @@ pub(super) fn pg_driver_loop(
                 let r = with_stmt(&mut client, &mut cache, &sql, &params, |c, stmt, refs| {
                     c.execute(stmt, refs)
                 });
-                let _ = reply.send(r);
+                reply.send(r);
             }
             PgCmd::Query { sql, params, reply } => {
                 let r = with_stmt(&mut client, &mut cache, &sql, &params, |c, stmt, refs| {
                     c.query(stmt, refs)
                 });
-                let _ = reply.send(r);
+                reply.send(r);
             }
             PgCmd::QueryOne { sql, params, reply } => {
                 let r = with_stmt(&mut client, &mut cache, &sql, &params, |c, stmt, refs| {
                     c.query_opt(stmt, refs)
                 });
-                let _ = reply.send(r);
+                reply.send(r);
             }
             PgCmd::Ping { reply } => {
-                let _ = reply.send(Ok(()));
+                reply.send(Ok(()));
             }
             PgCmd::Shutdown => break,
         }

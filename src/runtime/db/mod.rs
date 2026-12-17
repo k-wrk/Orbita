@@ -20,6 +20,7 @@ mod delete;
 mod dialect;
 #[cfg(feature = "postgres")]
 mod pg;
+mod pg_async;
 #[cfg(feature = "postgres")]
 mod pg_coerce;
 #[cfg(feature = "postgres")]
@@ -43,6 +44,7 @@ use delete::*;
 pub use dialect::*;
 #[cfg(feature = "postgres")]
 pub(crate) use pg::*;
+use pg_async::*;
 use query::*;
 use schema::*;
 pub use schema::{ModelColumn, create_table_sql};
