@@ -82,3 +82,100 @@ fn doctor_columns_line_up() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// `ob docs | head` closes stdout before the command writes: it must end quietly, not with a panic.
+#[cfg(unix)]
+#[test]
+fn a_closed_pipe_ends_quietly_without_a_panic() {
+    use std::process::Stdio;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ob"))
+        .arg("docs")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn ob");
+    drop(child.stdout.take()); // nobody reads: the first write fails
+    let out = child.wait_with_output().expect("wait");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!err.contains("panicked"), "no panic message: {err}");
+    assert_eq!(
+        out.status.code(),
+        Some(141),
+        "the status of a process killed by SIGPIPE"
+    );
+}
+
+/// Removes the escape sequences (`ESC [ ... letter`) from a text.
+fn strip_ansi(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' && chars.peek() == Some(&'[') {
+            for n in chars.by_ref() {
+                if n.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A run time (`in 43ms`) differs between two runs; the rest of the line must not.
+fn without_timing(text: &str) -> String {
+    text.lines()
+        .map(|l| match l.find(" file(s) in ") {
+            Some(i) => &l[..i],
+            None => l,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Colour is paint only: with colour forced on a command prints the same words in the same columns as
+/// in a pipe, and it does print escape codes (so the colour is really there).
+#[test]
+fn colour_changes_nothing_but_the_paint() {
+    let dir = project("paint");
+    let run = |args: &[&str], force: bool| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_ob"));
+        cmd.args(args)
+            .current_dir(&dir)
+            .env("TERM", "xterm-256color");
+        if force {
+            cmd.env("CLICOLOR_FORCE", "1");
+        }
+        let out = cmd.output().unwrap();
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    };
+    for args in [
+        vec!["test"],
+        vec!["db", "status"],
+        vec!["doctor"],
+        vec!["lint"],
+        vec!["--help"],
+        vec!["test", "-h"],
+    ] {
+        let plain = run(&args, false);
+        let coloured = run(&args, true);
+        assert!(!plain.contains('\x1b'), "{args:?} plain has escapes");
+        if args != ["lint"] && args != ["db", "status"] {
+            assert!(
+                coloured.contains('\x1b'),
+                "{args:?} has no colour when forced:\n{coloured}"
+            );
+        }
+        assert_eq!(
+            without_timing(&strip_ansi(&coloured)),
+            without_timing(&plain),
+            "{args:?}: colour changed the words"
+        );
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

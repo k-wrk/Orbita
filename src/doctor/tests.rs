@@ -149,6 +149,42 @@ fn unreachable_database_fails() {
 }
 
 #[test]
+fn a_secret_already_tracked_by_git_is_flagged_even_when_ignored() {
+    let d = tmp("tracked");
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(&d)
+            .args(args)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    };
+    if !git(&["init", "-q"]) {
+        let _ = std::fs::remove_dir_all(&d);
+        return; // no git here: nothing to check
+    }
+    std::fs::write(d.join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(d.join(".env"), "A=1\n").unwrap();
+    assert_eq!(
+        check_gitignore(&d)[0].status,
+        Status::Ok,
+        "ignored and not tracked"
+    );
+    assert!(git(&["add", "-f", ".env"]));
+    let c = &check_gitignore(&d)[0];
+    assert_eq!(c.status, Status::Warn);
+    assert!(
+        c.message.contains(".env") && c.message.contains("tracked by git"),
+        "{}",
+        c.message
+    );
+    assert!(git(&["rm", "-q", "--cached", ".env"]));
+    assert_eq!(check_gitignore(&d)[0].status, Status::Ok, "untracked again");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn an_unignored_secret_file_is_flagged() {
     let d = tmp("git");
     std::fs::write(d.join(".gitignore"), "target\n").unwrap();

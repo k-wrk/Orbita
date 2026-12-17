@@ -736,7 +736,17 @@ fn check_gitignore(dir: &Path) -> Vec<Check> {
             leaks.push(secret);
         }
     }
-    if leaks.is_empty() {
+    let tracked = tracked_secrets(dir);
+    if !tracked.is_empty() {
+        // Ignoring a file does not untrack it: what is already committed stays in the history.
+        vec![Check::warn(
+            "secrets",
+            format!(
+                "{} tracked by git: `git rm --cached` it and rotate what it holds (the history keeps it)",
+                tracked.join(", ")
+            ),
+        )]
+    } else if leaks.is_empty() {
         vec![Check::ok(
             "secrets",
             "local secret files are git-ignored (or absent)",
@@ -747,6 +757,28 @@ fn check_gitignore(dir: &Path) -> Vec<Check> {
             format!("{} exist(s) but are not in .gitignore", leaks.join(", ")),
         )]
     }
+}
+
+/// The local secret files that git already tracks (asked of `git`; none when it is absent or this is no repository).
+fn tracked_secrets(dir: &Path) -> Vec<&'static str> {
+    const SECRETS: [&str; 3] = [".env", "config.local.toml", "storage/.app_secret"];
+    if !dir.join(".git").exists() {
+        return Vec::new();
+    }
+    let Ok(out) = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["ls-files", "--"])
+        .args(SECRETS)
+        .output()
+    else {
+        return Vec::new();
+    };
+    let listed = String::from_utf8_lossy(&out.stdout);
+    SECRETS
+        .into_iter()
+        .filter(|s| listed.lines().any(|l| l.trim() == *s))
+        .collect()
 }
 
 /// A project that talks to agents (`AGENTS.md` or `.agents/`) and keeps a secret file should tell the

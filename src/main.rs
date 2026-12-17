@@ -19,8 +19,34 @@ use orbita::{bundler, docs_cli, error_fmt, fmt_lint, lsp, repl, tailwind};
 /// Set once the command is surrounded by blank lines, so an error does not add a second one.
 static PADDED: AtomicBool = AtomicBool::new(false);
 
+/// True for the message Rust's `println!` panics with when the reader of a pipe went away
+/// (`ob db status | head`): that is not a fault, so the command ends quietly like any Unix tool.
+fn is_broken_pipe(message: &str) -> bool {
+    message.contains("Broken pipe")
+        || message.contains("os error 32")
+        || message.contains("os error 232")
+}
+
+/// Exit quietly, with the status a process killed by SIGPIPE has (128 + 13), when stdout is closed.
+fn exit_quietly_on_closed_stdout() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let payload = info.payload();
+        let message = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied())
+            .unwrap_or("");
+        if is_broken_pipe(message) {
+            std::process::exit(141);
+        }
+        default(info);
+    }));
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
+    exit_quietly_on_closed_stdout();
     match run().await {
         Ok(code) => code,
         Err(err) => {
@@ -297,5 +323,13 @@ mod tests {
                 strict: false
             }
         ));
+    }
+
+    #[test]
+    fn a_closed_stdout_is_recognised_and_other_panics_are_not() {
+        assert!(super::is_broken_pipe(
+            "failed printing to stdout: Broken pipe (os error 32)"
+        ));
+        assert!(!super::is_broken_pipe("index out of bounds"));
     }
 }
