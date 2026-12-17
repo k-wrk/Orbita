@@ -11,6 +11,7 @@
 //! runs on its own, and the panel never forces a push.
 
 mod model;
+mod status;
 
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
@@ -70,7 +71,7 @@ impl App {
         let branch = out(&["git", "rev-parse", "--abbrev-ref", "HEAD"])?;
         if !model::branch_matches(&branch, &version) {
             return Err(format!(
-                "the branch is `{branch}`; the panel only publishes `release-{version}` (the version in Cargo.toml)"
+                "The branch is `{branch}`: there is nothing to publish from here. The panel publishes only `release-{version}` (the version in Cargo.toml)."
             ));
         }
         let changelog = std::fs::read_to_string("CHANGELOG.md").map_err(|e| e.to_string())?;
@@ -468,14 +469,86 @@ fn verify(i: usize, tag: &str, tx: &Sender<Event>) {
     }
 }
 
+/// Outside a release branch: a read-only view of what is published and what is running.
+fn show_status(reason: String) -> ! {
+    let version = std::fs::read_to_string("Cargo.toml")
+        .ok()
+        .and_then(|t| model::package_version(&t));
+    let mut st = status::Status {
+        reason,
+        version,
+        releases: Vec::new(),
+        runs: Vec::new(),
+        error: None,
+    };
+    let refresh = |st: &mut status::Status| {
+        let rel = out(&[
+            "gh",
+            "release",
+            "list",
+            "--repo",
+            REPO,
+            "--limit",
+            "12",
+            "--json",
+            "tagName,publishedAt,isLatest,isDraft,isPrerelease",
+        ]);
+        let runs = out(&[
+            "gh",
+            "run",
+            "list",
+            "--repo",
+            REPO,
+            "--limit",
+            "20",
+            "--json",
+            "name,status,conclusion,headBranch,headSha",
+        ]);
+        st.error = None;
+        match rel {
+            Ok(j) => st.releases = status::parse_releases(&j),
+            Err(e) => st.error = Some(e),
+        }
+        match runs {
+            Ok(j) => st.runs = status::parse_runs(&j),
+            Err(e) => st.error = Some(e),
+        }
+    };
+    refresh(&mut st);
+    let mut terminal = ratatui::init();
+    let mut last = std::time::Instant::now();
+    loop {
+        if terminal.draw(|f| st.draw(f)).is_err() {
+            break;
+        }
+        if event::poll(Duration::from_millis(200)).unwrap_or(false)
+            && let Ok(Term::Key(k)) = event::read()
+            && k.kind != KeyEventKind::Release
+        {
+            match k.code {
+                KeyCode::Char('q') | KeyCode::Esc => break,
+                KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => break,
+                KeyCode::Char('r') => {
+                    refresh(&mut st);
+                    last = std::time::Instant::now();
+                }
+                _ => {}
+            }
+        }
+        if last.elapsed() >= status::REFRESH {
+            refresh(&mut st);
+            last = std::time::Instant::now();
+        }
+    }
+    ratatui::restore();
+    std::process::exit(0);
+}
+
 fn main() {
     let (tx, rx): (Sender<Event>, Receiver<Event>) = mpsc::channel();
     let mut app = match App::new(tx) {
         Ok(a) => a,
-        Err(e) => {
-            eprintln!("orbita-release: {e}");
-            std::process::exit(1);
-        }
+        Err(reason) => show_status(reason),
     };
     let mut terminal = ratatui::init();
     let result = (|| -> std::io::Result<()> {

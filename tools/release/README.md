@@ -21,6 +21,10 @@ Rules it keeps:
 - A step cannot start before the previous one is done; the tag step also needs `origin/main` to be this commit.
 - A failed wait step offers `r` to rerun only the failed jobs, then waits again.
 
+Outside a `release-X.Y.Z` branch (for example on `main`) it does not publish anything: it opens a read-only view
+with the published releases and the workflows that are running or just finished (refreshed every 15 seconds; `r`
+refreshes now, `q` quits), and says whether the version in `Cargo.toml` is already published.
+
 Keys: `Enter` run the selected step, `y`/`n` answer a question, `↑`/`↓` select, `r` rerun failed jobs, `q` quit.
 
 Needs `git` and an authenticated `gh`. Tests: `cargo test --manifest-path tools/release/Cargo.toml`.
