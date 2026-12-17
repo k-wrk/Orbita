@@ -1,4 +1,5 @@
 use super::*;
+use mlua::MetaMethod;
 
 pub(super) struct UpdateState {
     pub(super) db: OrbDb,
@@ -16,6 +17,11 @@ pub(super) struct UpdateBuilder {
 
 impl UserData for UpdateBuilder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        orm_async::update_methods(methods);
+        methods.add_meta_function(
+            MetaMethod::Index,
+            |lua, (this, key): (AnyUserData, String)| orm_async::update_index(lua, &this, &key),
+        );
         methods.add_function("where", |_, (ud, filters): (AnyUserData, Table)| {
             let (clause, params) = build_where_from_table(&filters)?;
             if !clause.is_empty() {
@@ -25,18 +31,6 @@ impl UserData for UpdateBuilder {
                 st.where_params.extend(params);
             }
             Ok(ud)
-        });
-
-        methods.add_method("exec", |_, this, ()| {
-            let st = this.state.lock().unwrap();
-            let mut sql = format!("UPDATE {} SET {}", st.table, st.sets.join(", "));
-            if !st.wheres.is_empty() {
-                sql.push_str(" WHERE ");
-                sql.push_str(&st.wheres.join(" AND "));
-            }
-            let mut all_params = st.set_params.clone();
-            all_params.extend(st.where_params.clone());
-            st.db.exec_sql(&sql, &all_params)
         });
     }
 }

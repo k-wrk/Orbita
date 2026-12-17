@@ -641,72 +641,40 @@ impl UserData for OrbDb {
         });
 
         // Raw SQL escape hatches
-        // `exec`, `query` and `query_one` exist twice: one waits for the database holding the VM (`__x_sync`),
-        // one yields while it waits (`__x_async`). `__index` hands out whichever fits the Lua frame that
-        // calls (see `pg_async::dispatcher`). They take `self` as a plain argument and copy the handle out
-        // of it at once: a method that held the userdata across an await would lock it for every other
-        // request meanwhile.
-        methods.add_function(
-            "__exec_sync",
-            |_lua, (this, sql, params): (AnyUserData, String, Option<Table>)| {
-                let db = db_handle(&this)?;
-                db.exec_sql(&sql, &lua_table_to_sql_params(params)?)
+        // `exec`, `query` and `query_one`: see `pg_async::dispatcher` for how a script reaches them. They take
+        // `self` as a plain argument and copy the handle out of it at once; a method that held the userdata
+        // across an await would lock it for every other request meanwhile.
+        methods.add_async_function(
+            "__exec",
+            |lua, (this, y, sql, params): (AnyUserData, bool, String, Option<Table>)| async move {
+                let db: OrbDb = handle(&this)?;
+                db.run(&lua, y, &sql, &lua_table_to_sql_params(params)?)
+                    .await
             },
         );
         methods.add_async_function(
-            "__exec_async",
-            |lua, (this, sql, params): (AnyUserData, String, Option<Table>)| async move {
-                let db = db_handle(&this)?;
-                let p = lua_table_to_sql_params(params)?;
-                match db.exec_awaiting(&lua, &sql, &p).await? {
-                    Some(n) => Ok(n),
-                    None => db.exec_sql(&sql, &p),
-                }
-            },
-        );
-
-        methods.add_function(
-            "__query_sync",
-            |lua, (this, sql, params): (AnyUserData, String, Option<Table>)| {
-                let db = db_handle(&this)?;
-                db.query_rows(lua, &sql, &lua_table_to_sql_params(params)?)
+            "__query",
+            |lua, (this, y, sql, params): (AnyUserData, bool, String, Option<Table>)| async move {
+                let db: OrbDb = handle(&this)?;
+                db.rows(&lua, y, &sql, &lua_table_to_sql_params(params)?)
+                    .await
             },
         );
         methods.add_async_function(
-            "__query_async",
-            |lua, (this, sql, params): (AnyUserData, String, Option<Table>)| async move {
-                let db = db_handle(&this)?;
-                let p = lua_table_to_sql_params(params)?;
-                match db.query_rows_awaiting(&lua, &sql, &p).await? {
-                    Some(rows) => Ok(rows),
-                    None => db.query_rows(&lua, &sql, &p),
-                }
+            "__query_one",
+            |lua, (this, y, sql, params): (AnyUserData, bool, String, Option<Table>)| async move {
+                let db: OrbDb = handle(&this)?;
+                first_row(
+                    db.rows(&lua, y, &sql, &lua_table_to_sql_params(params)?)
+                        .await?,
+                )
             },
         );
-
-        methods.add_function(
-            "__query_one_sync",
-            |lua, (this, sql, params): (AnyUserData, String, Option<Table>)| {
-                let db = db_handle(&this)?;
-                first_row(db.query_rows(lua, &sql, &lua_table_to_sql_params(params)?)?)
-            },
-        );
-        methods.add_async_function(
-            "__query_one_async",
-            |lua, (this, sql, params): (AnyUserData, String, Option<Table>)| async move {
-                let db = db_handle(&this)?;
-                let p = lua_table_to_sql_params(params)?;
-                let rows = match db.query_rows_awaiting(&lua, &sql, &p).await? {
-                    Some(rows) => rows,
-                    None => db.query_rows(&lua, &sql, &p)?,
-                };
-                first_row(rows)
-            },
-        );
-
         methods.add_meta_function(
             MetaMethod::Index,
-            |lua, (this, key): (AnyUserData, String)| dispatcher(lua, &this, &key),
+            |lua, (this, key): (AnyUserData, String)| {
+                dispatcher(lua, &this, "db", &["exec", "query", "query_one"], &key)
+            },
         );
 
         methods.add_method("close", |_, this, ()| this.close());

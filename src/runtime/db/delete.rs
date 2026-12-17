@@ -1,4 +1,5 @@
 use super::*;
+use mlua::MetaMethod;
 
 pub(super) struct DeleteState {
     pub(super) db: OrbDb,
@@ -14,6 +15,11 @@ pub(super) struct DeleteBuilder {
 
 impl UserData for DeleteBuilder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        orm_async::delete_methods(methods);
+        methods.add_meta_function(
+            MetaMethod::Index,
+            |lua, (this, key): (AnyUserData, String)| orm_async::delete_index(lua, &this, &key),
+        );
         methods.add_function("where", |_, (ud, filters): (AnyUserData, Table)| {
             let (clause, params) = build_where_from_table(&filters)?;
             if !clause.is_empty() {
@@ -23,16 +29,6 @@ impl UserData for DeleteBuilder {
                 st.where_params.extend(params);
             }
             Ok(ud)
-        });
-
-        methods.add_method("exec", |_, this, ()| {
-            let st = this.state.lock().unwrap();
-            let mut sql = format!("DELETE FROM {}", st.table);
-            if !st.wheres.is_empty() {
-                sql.push_str(" WHERE ");
-                sql.push_str(&st.wheres.join(" AND "));
-            }
-            st.db.exec_sql(&sql, &st.where_params)
         });
     }
 }

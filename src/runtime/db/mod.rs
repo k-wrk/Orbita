@@ -18,6 +18,7 @@ mod conn;
 mod convert;
 mod delete;
 mod dialect;
+mod orm_async;
 #[cfg(feature = "postgres")]
 mod pg;
 mod pg_async;

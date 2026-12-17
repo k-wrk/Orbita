@@ -56,8 +56,9 @@ It was deprecated in 0.9.19. It now fails and names `ob init --agent`; replace i
 
 Each PostgreSQL connection now keeps the statements it has prepared, so a route that repeats the same SQL no longer pays a
 round trip to prepare it each time. The pool (4 connections per worker) can be changed with `?pool=8` in the URL or
-`ORBITA_DB_POOL`, and `workers = "auto"` (or `ORBITA_WORKERS=auto`) starts one worker per CPU. In a request handler, `db:exec`, `db:query` and
-`db:query_one` on PostgreSQL now let other requests run while the database answers; nothing in your code changes.
+`ORBITA_DB_POOL`, and `workers = "auto"` (or `ORBITA_WORKERS=auto`) starts one worker per CPU. In a request handler, every PostgreSQL
+statement (`db:exec`, `db:query`, `db:query_one`, the table methods and the query builders) now lets other requests run
+while the database answers; nothing in your code changes.
 
 ## 0.9.19
 

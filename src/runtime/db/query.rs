@@ -1,4 +1,5 @@
 use super::*;
+use mlua::MetaMethod;
 
 // ============================================================================
 // Fluent QueryBuilder / UpdateBuilder / DeleteBuilder
@@ -54,6 +55,11 @@ impl QueryBuilder {
 
 impl UserData for QueryBuilder {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        orm_async::query_methods(methods);
+        methods.add_meta_function(
+            MetaMethod::Index,
+            |lua, (this, key): (AnyUserData, String)| orm_async::query_index(lua, &this, &key),
+        );
         // :join("users", "tasks.user_id", "users.id")
         methods.add_function(
             "join",
@@ -223,41 +229,6 @@ impl UserData for QueryBuilder {
         methods.add_function("offset", |_, (ud, n): (AnyUserData, usize)| {
             ud.borrow::<QueryBuilder>()?.state.lock().unwrap().offset = Some(n);
             Ok(ud)
-        });
-
-        methods.add_method("all", |lua, this, ()| {
-            let (sql, params) = this.build_select_sql(None);
-            let db = this.state.lock().unwrap().db.clone();
-            db.query_rows(lua, &sql, &params)
-        });
-
-        methods.add_method("first", |lua, this, ()| {
-            let (sql, params) = this.build_select_sql(Some(1));
-            let db = this.state.lock().unwrap().db.clone();
-            let rows = db.query_rows(lua, &sql, &params)?;
-            if rows.raw_len() == 0 {
-                Ok(Value::Nil)
-            } else {
-                rows.raw_get::<Value>(1)
-            }
-        });
-
-        methods.add_method("count", |lua, this, ()| {
-            let (sql, params, db) = {
-                let st = this.state.lock().unwrap();
-                let mut s = format!("SELECT COUNT(*) as total FROM {}", st.table);
-                if !st.wheres.is_empty() {
-                    s.push_str(" WHERE ");
-                    s.push_str(&st.wheres.join(" AND "));
-                }
-                (s, st.params.clone(), st.db.clone())
-            };
-            let rows = db.query_rows(lua, &sql, &params)?;
-            if rows.raw_len() == 0 {
-                return Ok(0i64);
-            }
-            let first: Table = rows.raw_get(1)?;
-            Ok(first.get::<i64>("total").unwrap_or(0))
         });
     }
 }

@@ -8,10 +8,11 @@
 use super::*;
 use mlua::ObjectLike;
 
-/// A copy of the connection handle, taken without keeping the userdata borrowed: the borrow is the short
-/// scoped kind a synchronous method takes, so it also works inside `db:transaction`.
-pub(super) fn db_handle(ud: &AnyUserData) -> LuaResult<OrbDb> {
-    ud.borrow_scoped::<OrbDb, _>(|db| db.clone())
+/// A copy of a handle (the connection, a table, a query builder), taken without keeping the userdata
+/// borrowed: the borrow is the short scoped kind a synchronous method takes, so it also works inside
+/// `db:transaction`, and no other request is locked out while this one waits.
+pub(super) fn handle<T: Clone + 'static>(ud: &AnyUserData) -> LuaResult<T> {
+    ud.borrow_scoped::<T, _>(|h| h.clone())
 }
 
 /// The first row of a result, or nil.
@@ -23,17 +24,22 @@ pub(super) fn first_row(rows: Table) -> LuaResult<Value> {
     }
 }
 
-/// `db.exec`, `db.query` and `db.query_one`: a Lua function that asks, in its own frame, whether it may
-/// yield, and runs the yielding statement if so and the blocking one if not. The question has to be asked
+/// The method `key` of a handle that touches the database, if it is one of `names`. Each of those is
+/// registered as `__name(self, yieldable, ...)`; what the script sees as `name` is a Lua function that
+/// asks, in its own frame, whether it may yield, and passes the answer on. The question has to be asked
 /// from Lua: Rust code that calls into Lua always sits behind a C boundary, where nothing may yield.
-/// Other names are not ours and answer nil, so the userdata's own methods are found first.
-pub(super) fn dispatcher(lua: &Lua, this: &AnyUserData, key: &str) -> LuaResult<Value> {
-    let name = match key {
-        "exec" => "exec",
-        "query" => "query",
-        "query_one" => "query_one",
-        _ => return Ok(Value::Nil),
-    };
+/// Other keys answer nil, so the userdata's own methods are found first.
+pub(super) fn dispatcher(
+    lua: &Lua,
+    this: &AnyUserData,
+    kind: &str,
+    names: &[&str],
+    key: &str,
+) -> LuaResult<Value> {
+    if !names.contains(&key) {
+        return Ok(Value::Nil);
+    }
+    let slot = format!("{kind}:{key}");
     const REGISTRY_KEY: &str = "ob:db:dispatch";
     let cache: Table = match lua.named_registry_value::<Value>(REGISTRY_KEY)? {
         Value::Table(t) => t,
@@ -43,24 +49,22 @@ pub(super) fn dispatcher(lua: &Lua, this: &AnyUserData, key: &str) -> LuaResult<
             t
         }
     };
-    if let Value::Function(f) = cache.raw_get::<Value>(name)? {
+    if let Value::Function(f) = cache.raw_get::<Value>(slot.as_str())? {
         return Ok(Value::Function(f));
     }
-    let sync: Function = this.get(format!("__{name}_sync"))?;
-    let asynchronous: Function = this.get(format!("__{name}_async"))?;
+    let inner: Function = this.get(format!("__{key}"))?;
     let make: Function = lua
         .load(
             "local isyieldable = coroutine.isyieldable\n\
-             return function(sync, async)\n\
-               return function(...)\n\
-                 if isyieldable() then return async(...) end\n\
-                 return sync(...)\n\
+             return function(f)\n\
+               return function(self, ...)\n\
+                 return f(self, isyieldable(), ...)\n\
                end\n\
              end",
         )
         .eval()?;
-    let f: Function = make.call((sync, asynchronous))?;
-    cache.raw_set(name, f.clone())?;
+    let f: Function = make.call(inner)?;
+    cache.raw_set(slot.as_str(), f.clone())?;
     Ok(Value::Function(f))
 }
 
@@ -152,6 +156,73 @@ impl OrbDb {
     }
 }
 
+impl OrbDb {
+    /// Rows of a query. `yieldable`: the caller may yield, so a PostgreSQL statement is awaited.
+    pub(super) async fn rows(
+        &self,
+        lua: &Lua,
+        yieldable: bool,
+        sql: &str,
+        params: &[SqlValue],
+    ) -> LuaResult<Table> {
+        if yieldable && let Some(rows) = self.query_rows_awaiting(lua, sql, params).await? {
+            return Ok(rows);
+        }
+        self.query_rows(lua, sql, params)
+    }
+
+    /// Rows changed by a statement.
+    pub(super) async fn run(
+        &self,
+        lua: &Lua,
+        yieldable: bool,
+        sql: &str,
+        params: &[SqlValue],
+    ) -> LuaResult<usize> {
+        if yieldable && let Some(n) = self.exec_awaiting(lua, sql, params).await? {
+            return Ok(n);
+        }
+        self.exec_sql(sql, params)
+    }
+
+    /// The id a new row got.
+    pub(super) async fn insert(
+        &self,
+        yieldable: bool,
+        sql: &str,
+        params: &[SqlValue],
+        pk_col: &str,
+    ) -> LuaResult<i64> {
+        #[cfg(feature = "postgres")]
+        if yieldable && let Some(driver) = self.awaiting_driver() {
+            let pg_sql = format!("{} RETURNING {pk_col}", rewrite_pg_placeholders(sql));
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            driver
+                .send(
+                    driver.slot(false),
+                    PgCmd::QueryOne {
+                        sql: pg_sql.clone(),
+                        params: params.to_vec(),
+                        reply: PgReply::Awaiting(tx),
+                    },
+                )
+                .map_err(mlua::Error::RuntimeError)?;
+            let row = driver.wait_async(rx).await.map_err(|e| {
+                mlua::Error::RuntimeError(format!("ob:db postgres insert: {e} (SQL: {pg_sql})"))
+            })?;
+            return Ok(match row {
+                Some(row) => row
+                    .try_get::<_, i64>(0)
+                    .or_else(|_| row.try_get::<_, i32>(0).map(i64::from))
+                    .unwrap_or(0),
+                None => 0,
+            });
+        }
+        let _ = yieldable;
+        self.exec_insert_id(sql, params, pk_col)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,5 +298,56 @@ mod tests {
             took < std::time::Duration::from_millis(900),
             "three 0.4 s statements took {took:?}: they ran one after another"
         );
+    }
+
+    /// The table and builder methods give the same answers when awaited, in a handler, as when they block.
+    #[tokio::test]
+    async fn the_orm_works_awaited_on_postgres_and_blocking_on_sqlite() {
+        let mut targets = vec![":memory:".to_string()];
+        if let Ok(url) = std::env::var("ORBITA_TEST_PG_URL") {
+            targets.push(url);
+        }
+        for (n, target) in targets.iter().enumerate() {
+            let rt = runtime(&format!("orm{n}"));
+            let src = format!(
+                r#"
+                local dbm = require("ob:db")
+                local db = dbm.connect("{target}")
+                db:exec("DROP TABLE IF EXISTS orm_async_t")
+                local T = db:table("orm_async_t", {{
+                    id = dbm.integer():primary_key():auto_increment(),
+                    name = dbm.text(),
+                    n = dbm.integer(),
+                }})
+                db:create_tables(T)
+                local function work()
+                    local row = T:create({{ name = "a", n = 1 }})
+                    assert(row.name == "a")
+                    assert(T:find(row.id).n == 1)
+                    assert(T:find_by({{ name = "a" }}).id == row.id)
+                    assert(T:update(row.id, {{ n = 2 }}) == true)
+                    assert(T:count() == 1 and T:exists({{ name = "a" }}))
+                    assert(T:select():where("n", "=", 2):first().id == row.id)
+                    assert(T:select():count() == 1 and #T:all() == 1)
+                    T:update({{ n = 3 }}):where({{ name = "a" }}):exec()
+                    assert(T:find(row.id).n == 3)
+                    assert(T:toggle(row.id, "n") == true)
+                    assert(T:destroy(row.id) == true)
+                    assert(T:count() == 0)
+                    T:insert({{ name = "b", n = 5 }})
+                    T:delete():where({{ name = "b" }}):exec()
+                    assert(T:count() == 0)
+                    assert(T:find(999999) == nil)
+                end
+                work()
+                db:transaction(work)
+                function handler() work() end
+            "#
+            );
+            rt.eval_source(&src, "@pg_async_orm").await.unwrap();
+            let handler: Function = rt.lua().globals().get("handler").unwrap();
+            // The same work again, as a coroutine that may yield (what a request handler is).
+            handler.call_async::<()>(()).await.unwrap();
+        }
     }
 }
