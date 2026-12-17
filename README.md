@@ -161,7 +161,7 @@ ob worker --queue default --concurrency 8   # retries, timeouts and graceful SIG
 
 | Command | Description |
 | :--- | :--- |
-| `ob init [name] [--web \| --api \| --cli \| --agent-init]` | Scaffold a project or generate `AGENTS.md` |
+| `ob init [name] [--web \| --api \| --cli \| --agent \| --no-agent]` | Scaffold a project or generate `AGENTS.md` |
 | `ob g app\|route\|component\|migration\|model\|resource\|auth\|command` | Rails/Laravel-style code generators (`ob g model Post title:string` writes model, migration and test) |
 | `ob g resource`, `ob resource diff\|apply` | A resource file (`resources/post.toml`) becomes a model, CRUD routes, validation, a migration and a test; edit it and `diff`/`apply` keep the code in step |
 | `ob run [--watch] <file\|script>` | Run TypeLua/Lua with optional Live Reload |

@@ -1,4 +1,4 @@
-//! `ob init`: AGENTS.md by default, `--agent`, `--no-agent` and the old `--agent-init`.
+//! `ob init`: AGENTS.md by default, `--agent`, `--no-agent`; the old `--agent-init` is an error that names `--agent`.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -62,10 +62,10 @@ fn agent_alone_writes_only_the_guide_and_the_old_spelling_works_with_a_warning()
 
     let old = empty("old");
     let (ok, text) = ob(&old, &["init", "--agent-init"]);
-    assert!(ok, "{text}");
-    assert!(old.join("AGENTS.md").exists());
+    assert!(!ok, "the removed spelling fails: {text}");
+    assert!(!old.join("AGENTS.md").exists(), "and writes nothing");
     assert!(
-        text.contains("deprecated: ob init --agent-init") && text.contains("ob init --agent"),
+        text.contains("removed in 0.9.20") && text.contains("ob init --agent"),
         "{text}"
     );
     let _ = std::fs::remove_dir_all(dir);

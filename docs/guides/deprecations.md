@@ -11,13 +11,15 @@ Removal happens only in a major release, after at least one minor release of war
 `ORBITA_NO_DEPRECATIONS=1` to silence the warnings (for example in a CI log you are not ready to
 clean up). TypeLua libraries can raise the same warning with `ob.deprecate(what, instead)`.
 
-One item is deprecated right now (below). Four others were deprecated earlier (the `window_secs` rate-limit option,
+Nothing is deprecated right now. Five items were deprecated earlier (`ob init --agent-init`, the `window_secs` rate-limit option,
 the `expires_in` option of `jwt_sign`, the `loader` export of a route file and `ob_sha256$` password hashes) and were
 removed before 1.0, as the compatibility policy allows for 0.x. What each of those does now is further down.
 
-| Deprecated | Use instead | Since | Removed in |
-| :--- | :--- | :--- | :--- |
-| `ob init --agent-init` | `ob init --agent` | 0.9.19 | 2.0 |
+## Removed in 0.9.20
+
+**`ob init --agent-init`** now fails with an error that names `ob init --agent`; it writes nothing. Use `--agent` to
+add `AGENTS.md` to an existing project, or nothing at all in a new one (`ob init` writes it by default; `--no-agent`
+skips it).
 
 ## Removed in 0.9.17
 

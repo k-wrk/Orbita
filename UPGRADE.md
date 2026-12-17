@@ -40,6 +40,13 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 0.9.20
+
+### 🔴 `ob init --agent-init` was removed
+
+It was deprecated in 0.9.19. It now fails and names `ob init --agent`; replace it in scripts (`ob init --agent` writes only
+`AGENTS.md` in an existing project, and a new project gets the file by default).
+
 ## 0.9.19
 
 This version also carries what was planned as 0.9.18 (there is no 0.9.18 release): it comes first below, and it
@@ -158,7 +165,7 @@ change. `Orbita HTTP server listening on` is now `server listening on`.
 ### 🟢 `ob init` writes `AGENTS.md`; `--agent-init` is `--agent`
 
 A new project now gets `AGENTS.md` unless you pass `--no-agent`; existing projects are untouched. Replace
-`ob init --agent-init` with `ob init --agent` in scripts; an `AGENTS.md` that already exists is never overwritten (the old spelling warns and works until 2.0).
+`ob init --agent-init` with `ob init --agent` in scripts; an `AGENTS.md` that already exists is never overwritten (the old spelling `--agent-init` was removed in 0.9.20).
 
 ### 🟢 `ob agent ignore`
 

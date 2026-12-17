@@ -18,8 +18,6 @@ ob init --api my-api --no-agent   # opt out
 ob init --agent
 ```
 
-`--agent-init` is the old name of `--agent`: it still works and prints a deprecation notice.
-
 `AGENTS.md` teaches AI coding assistants your project's exact conventions:
 - `.tyl` + `.html` paired views (never React/JSX for server views) and `reactive()` / `signal()` for browser Islands.
 - `ob:db` fluent Query Builder & multi-driver SQLite/Postgres/MySQL patterns.

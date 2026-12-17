@@ -21,11 +21,7 @@ pub struct Item {
 
 /// Every deprecated item in the runtime. `docs/guides/deprecations.md` lists the same items (a
 /// test keeps the two in step), and each one warns through [`warn_known`].
-pub const ITEMS: &[Item] = &[Item {
-    what: "ob init --agent-init",
-    instead: "ob init --agent",
-    since: "0.9.19",
-}];
+pub const ITEMS: &[Item] = &[];
 
 /// Warns about a registered item by its `what`. An unknown name is a bug in the caller.
 pub fn warn_known(what: &str) -> bool {

@@ -17,9 +17,9 @@ pub fn init(
     legacy_agent_init: bool,
 ) -> Result<()> {
     if legacy_agent_init {
-        crate::deprecation::warn_known("ob init --agent-init");
+        anyhow::bail!("`ob init --agent-init` was removed in 0.9.20: use `ob init --agent`");
     }
-    let asked = agent || legacy_agent_init;
+    let asked = agent;
     // A new project gets AGENTS.md unless `--no-agent`; `--agent` alone in an existing project
     // writes only that file.
     let agent_init = !no_agent;
