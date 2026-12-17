@@ -12,6 +12,7 @@
 
 mod model;
 mod status;
+mod ui;
 
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
@@ -25,7 +26,7 @@ use ratatui::crossterm::event::{self, Event as Term, KeyCode, KeyEventKind, KeyM
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph};
+use ratatui::widgets::{Gauge, List, ListItem, Paragraph, Wrap};
 
 enum Event {
     Line(usize, String),
@@ -49,6 +50,7 @@ struct App {
     run_id: Option<u64>,
     child: Arc<Mutex<Option<u32>>>,
     tx: Sender<Event>,
+    tick: u64,
 }
 
 fn out(cmd: &[&str]) -> Result<String, String> {
@@ -93,6 +95,7 @@ impl App {
             run_id: None,
             child: Arc::new(Mutex::new(None)),
             tx,
+            tick: 0,
         })
     }
 
@@ -217,8 +220,25 @@ impl App {
     }
 
     fn draw(&self, f: &mut Frame) {
-        let rows = Layout::vertical([Constraint::Min(3), Constraint::Length(2)]).split(f.area());
-        let cols = Layout::horizontal([Constraint::Length(26), Constraint::Min(20)]).split(rows[0]);
+        let rows = Layout::vertical([
+            Constraint::Length(3),
+            Constraint::Min(3),
+            Constraint::Length(1),
+        ])
+        .split(f.area());
+        ui::header(
+            f,
+            rows[0],
+            self.tick,
+            &format!("v{} · {}", self.version, self.branch),
+            self.busy,
+        );
+        let cols = Layout::horizontal([Constraint::Length(28), Constraint::Min(20)]).split(rows[1]);
+        let done = self
+            .steps
+            .iter()
+            .filter(|s| s.status == Status::Done)
+            .count();
         let items: Vec<ListItem> = self
             .steps
             .iter()
@@ -226,7 +246,7 @@ impl App {
             .map(|(i, s)| {
                 let (mark, color) = match s.status {
                     Status::Pending => ("·", Color::DarkGray),
-                    Status::Running => ("▶", Color::Cyan),
+                    Status::Running => (ui::spin(self.tick), Color::Cyan),
                     Status::Done => ("✓", Color::Green),
                     Status::Failed => ("✗", Color::Red),
                 };
@@ -242,65 +262,85 @@ impl App {
             })
             .collect();
         f.render_widget(
-            List::new(items).block(
-                Block::default()
-                    .borders(Borders::RIGHT)
-                    .title(format!(" v{} ", self.version)),
-            ),
+            List::new(items).block(ui::panel(
+                format!("Steps {done}/{}", self.steps.len()),
+                !self.busy,
+            )),
             cols[0],
         );
 
-        let mut lines: Vec<Line> = Vec::new();
         let step = &self.steps[self.current];
-        lines.push(Line::styled(
-            format!("{} ({})", step.name, self.branch),
-            Style::default().add_modifier(Modifier::BOLD),
-        ));
+        let right = Layout::vertical([
+            Constraint::Length(if self.jobs.is_empty() { 0 } else { 3 }),
+            Constraint::Min(3),
+        ])
+        .split(cols[1]);
+        if !self.jobs.is_empty() {
+            let total = self.jobs.len();
+            let ok = self
+                .jobs
+                .iter()
+                .filter(|(_, o)| *o == Outcome::Success)
+                .count();
+            let bad = self.jobs.iter().any(|(_, o)| *o == Outcome::Failure);
+            f.render_widget(
+                Gauge::default()
+                    .block(ui::panel(format!("{} jobs", total), true))
+                    .gauge_style(Style::default().fg(if bad { Color::Red } else { Color::Green }))
+                    .ratio(ok as f64 / total as f64)
+                    .label(format!("{ok}/{total}")),
+                right[0],
+            );
+        }
+
+        let mut lines: Vec<Line> = Vec::new();
         if self.confirm == Some(self.current) {
             lines.push(Line::styled(
                 "This will leave your machine. Commands:",
-                Style::default().fg(Color::Yellow),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
             ));
             for c in self.commands(self.current) {
                 lines.push(Line::raw(format!("  $ {}", c.join(" "))));
             }
+            lines.push(Line::raw(""));
         }
         for (name, o) in &self.jobs {
             let (m, c) = match o {
-                Outcome::Success => ("✓", Color::Green),
-                Outcome::Failure => ("✗", Color::Red),
-                Outcome::Waiting => ("…", Color::Yellow),
+                Outcome::Success => ("✓".to_string(), Color::Green),
+                Outcome::Failure => ("✗".to_string(), Color::Red),
+                Outcome::Waiting => (ui::spin(self.tick).to_string(), Color::Yellow),
             };
             lines.push(Line::from(vec![
                 Span::styled(format!(" {m} "), Style::default().fg(c)),
                 Span::raw(name.clone()),
             ]));
         }
-        let room = (cols[1].height as usize).saturating_sub(lines.len());
+        let room = (right[1].height as usize).saturating_sub(lines.len() + 2);
         let skip = step.log.len().saturating_sub(room);
         lines.extend(step.log.iter().skip(skip).map(|l| Line::raw(l.clone())));
-        f.render_widget(Paragraph::new(lines), cols[1]);
+        f.render_widget(
+            Paragraph::new(lines)
+                .wrap(Wrap { trim: false })
+                .block(ui::panel(step.name, self.confirm == Some(self.current))),
+            right[1],
+        );
 
         let hint = if self.confirm == Some(self.current) {
-            "y confirm · n cancel".to_string()
+            " y confirm · n cancel"
         } else if self.busy {
-            "running… · q quit".to_string()
-        } else if self.steps[self.current].status == Status::Failed
-            && self.steps[self.current].kind == Kind::Wait
-        {
-            "r rerun failed jobs · Enter wait again · q quit".to_string()
+            " running… · q quit"
+        } else if step.status == Status::Failed && step.kind == Kind::Wait {
+            " r rerun failed jobs · Enter wait again · q quit"
         } else if self.steps.iter().all(|s| s.status == Status::Done) {
-            "Released. q quit".to_string()
+            " Released. q quit"
         } else {
-            "Enter run this step · ↑/↓ select · q quit".to_string()
+            " Enter run this step · ↑/↓ select · q quit"
         };
         f.render_widget(
-            Paragraph::new(vec![Line::styled(
-                hint,
-                Style::default().fg(Color::DarkGray),
-            )])
-            .block(Block::default().borders(Borders::TOP)),
-            rows[1],
+            Paragraph::new(Line::styled(hint, Style::default().fg(Color::DarkGray))),
+            rows[2],
         );
     }
 }
@@ -469,19 +509,15 @@ fn verify(i: usize, tag: &str, tx: &Sender<Event>) {
     }
 }
 
-/// Outside a release branch: a read-only view of what is published and what is running.
-fn show_status(reason: String) -> ! {
-    let version = std::fs::read_to_string("Cargo.toml")
-        .ok()
-        .and_then(|t| model::package_version(&t));
-    let mut st = status::Status {
-        reason,
-        version,
-        releases: Vec::new(),
-        runs: Vec::new(),
-        error: None,
-    };
-    let refresh = |st: &mut status::Status| {
+enum Msg {
+    Data(Vec<status::Release>, Vec<status::RunInfo>, Option<String>),
+    Detail(Vec<String>),
+}
+
+/// Fetches releases and runs in the background, so the screen never waits for `gh`.
+fn spawn_refresh(tx: &Sender<Msg>) {
+    let tx = tx.clone();
+    std::thread::spawn(move || {
         let rel = out(&[
             "gh",
             "release",
@@ -502,41 +538,182 @@ fn show_status(reason: String) -> ! {
             "--limit",
             "20",
             "--json",
-            "name,status,conclusion,headBranch,headSha",
+            "databaseId,name,status,conclusion,headBranch,headSha",
         ]);
-        st.error = None;
-        match rel {
-            Ok(j) => st.releases = status::parse_releases(&j),
-            Err(e) => st.error = Some(e),
+        let mut error = None;
+        let releases = match rel {
+            Ok(j) => status::parse_releases(&j),
+            Err(e) => {
+                error = Some(e);
+                Vec::new()
+            }
+        };
+        let runs = match runs {
+            Ok(j) => status::parse_runs(&j),
+            Err(e) => {
+                error = Some(e);
+                Vec::new()
+            }
+        };
+        let _ = tx.send(Msg::Data(releases, runs, error));
+    });
+}
+
+fn spawn_release_detail(tag: String, tx: &Sender<Msg>) {
+    let tx = tx.clone();
+    std::thread::spawn(move || {
+        let lines = match out(&[
+            "gh",
+            "release",
+            "view",
+            &tag,
+            "--repo",
+            REPO,
+            "--json",
+            "url,assets",
+            "--jq",
+            "(.url), (.assets|length|tostring + \" files\"), (.assets[].name)",
+        ]) {
+            Ok(t) => t.lines().map(str::to_string).collect(),
+            Err(e) => vec![e],
+        };
+        let _ = tx.send(Msg::Detail(lines));
+    });
+}
+
+fn spawn_run_detail(id: u64, tx: &Sender<Msg>) {
+    let tx = tx.clone();
+    std::thread::spawn(move || {
+        let lines = match out(&[
+            "gh",
+            "run",
+            "view",
+            &id.to_string(),
+            "--repo",
+            REPO,
+            "--json",
+            "jobs",
+        ]) {
+            Ok(j) => model::jobs_summary(&j)
+                .into_iter()
+                .map(|(n, o)| {
+                    let m = match o {
+                        Outcome::Success => "✓",
+                        Outcome::Failure => "✗",
+                        Outcome::Waiting => "…",
+                    };
+                    format!("{m} {n}")
+                })
+                .collect(),
+            Err(e) => vec![e],
+        };
+        let _ = tx.send(Msg::Detail(lines));
+    });
+}
+
+/// The opening animation, about a second and a half. Any key skips it.
+fn run_splash(terminal: &mut ratatui::DefaultTerminal, subtitle: &str) {
+    const FRAMES: u64 = 30;
+    for tick in 0..FRAMES {
+        if terminal
+            .draw(|f| ui::splash(f, tick, FRAMES, subtitle))
+            .is_err()
+        {
+            return;
         }
-        match runs {
-            Ok(j) => st.runs = status::parse_runs(&j),
-            Err(e) => st.error = Some(e),
+        if event::poll(Duration::from_millis(50)).unwrap_or(false)
+            && let Ok(Term::Key(k)) = event::read()
+            && k.kind != KeyEventKind::Release
+        {
+            return;
         }
-    };
-    refresh(&mut st);
+    }
+}
+
+/// Outside a release branch: a read-only, interactive view of what is published and what is running.
+fn show_status(reason: String) -> ! {
+    let version = std::fs::read_to_string("Cargo.toml")
+        .ok()
+        .and_then(|t| model::package_version(&t));
+    let mut st = status::Status::new(reason, version);
+    let (tx, rx): (Sender<Msg>, Receiver<Msg>) = mpsc::channel();
     let mut terminal = ratatui::init();
+    spawn_refresh(&tx);
+    run_splash(&mut terminal, "release panel");
+    let mut tick: u64 = 0;
     let mut last = std::time::Instant::now();
     loop {
-        if terminal.draw(|f| st.draw(f)).is_err() {
+        while let Ok(m) = rx.try_recv() {
+            match m {
+                Msg::Data(r, runs, e) => st.set_data(r, runs, e),
+                Msg::Detail(lines) => {
+                    if let Some(d) = st.detail.as_mut() {
+                        d.lines = lines;
+                        d.loading = false;
+                    }
+                }
+            }
+        }
+        if terminal.draw(|f| st.draw(f, tick)).is_err() {
             break;
         }
-        if event::poll(Duration::from_millis(200)).unwrap_or(false)
+        tick += 1;
+        if event::poll(Duration::from_millis(80)).unwrap_or(false)
             && let Ok(Term::Key(k)) = event::read()
             && k.kind != KeyEventKind::Release
         {
             match k.code {
-                KeyCode::Char('q') | KeyCode::Esc => break,
+                KeyCode::Char('q') => break,
+                KeyCode::Esc => {
+                    if st.detail.is_some() {
+                        st.detail = None;
+                    } else {
+                        break;
+                    }
+                }
                 KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => break,
-                KeyCode::Char('r') => {
-                    refresh(&mut st);
+                KeyCode::Tab | KeyCode::Left | KeyCode::Right => {
+                    st.switch_focus();
+                    st.detail = None;
+                }
+                KeyCode::Up => st.move_selection(-1),
+                KeyCode::Down => st.move_selection(1),
+                KeyCode::Char('r') if !st.loading => {
+                    st.loading = true;
+                    spawn_refresh(&tx);
                     last = std::time::Instant::now();
                 }
+                KeyCode::Enter => match st.focus {
+                    status::Focus::Releases => {
+                        if let Some(r) = st.selected_release() {
+                            let tag = r.tag.clone();
+                            st.detail = Some(status::Detail {
+                                title: tag.clone(),
+                                lines: Vec::new(),
+                                loading: true,
+                            });
+                            spawn_release_detail(tag, &tx);
+                        }
+                    }
+                    status::Focus::Runs => {
+                        if let Some(r) = st.selected_run() {
+                            let (id, title) =
+                                (r.id, format!("{} · {} {}", r.name, r.branch, r.sha));
+                            st.detail = Some(status::Detail {
+                                title,
+                                lines: Vec::new(),
+                                loading: true,
+                            });
+                            spawn_run_detail(id, &tx);
+                        }
+                    }
+                },
                 _ => {}
             }
         }
-        if last.elapsed() >= status::REFRESH {
-            refresh(&mut st);
+        if !st.loading && last.elapsed() >= status::REFRESH {
+            st.loading = true;
+            spawn_refresh(&tx);
             last = std::time::Instant::now();
         }
     }
@@ -551,13 +728,15 @@ fn main() {
         Err(reason) => show_status(reason),
     };
     let mut terminal = ratatui::init();
+    run_splash(&mut terminal, &format!("release v{}", app.version));
     let result = (|| -> std::io::Result<()> {
         loop {
+            app.tick += 1;
             while let Ok(ev) = rx.try_recv() {
                 app.apply(ev);
             }
             terminal.draw(|f| app.draw(f))?;
-            if event::poll(Duration::from_millis(100))?
+            if event::poll(Duration::from_millis(80))?
                 && let Term::Key(k) = event::read()?
                 && k.kind != KeyEventKind::Release
             {
@@ -610,6 +789,7 @@ mod tests {
             run_id: None,
             child: Arc::new(Mutex::new(None)),
             tx,
+            tick: 0,
         }
     }
 
@@ -644,9 +824,7 @@ mod tests {
     #[test]
     fn an_outward_step_shows_its_commands_and_waits_for_a_yes() {
         let mut a = app();
-        for i in 0..1 {
-            a.steps[i].status = Status::Done;
-        }
+        a.steps[0].status = Status::Done;
         a.current = 1;
         a.confirm = Some(1);
         let s = screen(&a);
@@ -670,7 +848,7 @@ mod tests {
             ("fuzz".into(), Outcome::Waiting),
         ];
         let s = screen(&a);
-        for needle in ["✓", "▶", "3. CI on the branch", "test", "fuzz", "v0.9.20"] {
+        for needle in ["✓", "⠋", "3. CI on the branch", "test", "fuzz", "v0.9.20"] {
             assert!(s.contains(needle), "{needle}: {s}");
         }
     }
