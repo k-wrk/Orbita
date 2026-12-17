@@ -19,3 +19,4 @@ config.local.toml
 /benches/
 /editors/vscode-orbita/
 /SURFACE_AUDIT.md
+/tools/release/target/
