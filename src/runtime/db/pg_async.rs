@@ -223,6 +223,97 @@ impl OrbDb {
     }
 }
 
+/// Whether a statement answers with rows (so a batch returns them) or with a count of changed rows.
+fn returns_rows(sql: &str) -> bool {
+    let lower = sql.trim_start().to_ascii_lowercase();
+    ["select", "with", "values", "show", "explain", "pragma"]
+        .iter()
+        .any(|k| lower.starts_with(k))
+        || lower.contains(" returning ")
+}
+
+/// The statements of `db:batch({ { sql, params }, ... })`.
+pub(super) fn batch_items(list: &Table) -> LuaResult<Vec<(String, Vec<SqlValue>)>> {
+    let mut items = Vec::with_capacity(list.raw_len());
+    for i in 1..=list.raw_len() {
+        let item: Table = list.raw_get(i).map_err(|_| {
+            mlua::Error::RuntimeError(format!(
+                "ob:db batch: item {i} must be a table {{ sql, params }}"
+            ))
+        })?;
+        let sql: String = item.raw_get(1).map_err(|_| {
+            mlua::Error::RuntimeError(format!("ob:db batch: item {i} has no SQL text"))
+        })?;
+        let params: Option<Table> = item.raw_get(2)?;
+        items.push((sql, lua_table_to_sql_params(params)?));
+    }
+    Ok(items)
+}
+
+impl OrbDb {
+    /// Runs several statements together. On PostgreSQL they all go out before the first answer is read, so
+    /// the batch costs one round trip; elsewhere they run one after the other. The answer lists, in order,
+    /// the rows of each statement that returns rows and the count of changed rows for each that does not.
+    pub(super) async fn batch(
+        &self,
+        lua: &Lua,
+        yieldable: bool,
+        items: Vec<(String, Vec<SqlValue>)>,
+    ) -> LuaResult<Table> {
+        let out = lua.create_table_with_capacity(items.len(), 0)?;
+        #[cfg(feature = "postgres")]
+        if let DbBackend::Postgres { driver } = self.backend.as_ref() {
+            let in_tx = self.in_tx.load(Ordering::Relaxed);
+            let wire: Vec<(String, Vec<SqlValue>)> = items
+                .iter()
+                .map(|(sql, p)| (rewrite_pg_placeholders(sql), p.clone()))
+                .collect();
+            let answers = if yieldable && !in_tx {
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                driver
+                    .send(
+                        driver.slot(false),
+                        PgCmd::Batch {
+                            items: wire,
+                            reply: PgReply::Awaiting(tx),
+                        },
+                    )
+                    .map_err(mlua::Error::RuntimeError)?;
+                driver.wait_async(rx).await
+            } else {
+                let (tx, rx) = std::sync::mpsc::channel();
+                driver
+                    .send(
+                        driver.slot(in_tx),
+                        PgCmd::Batch {
+                            items: wire,
+                            reply: tx.into(),
+                        },
+                    )
+                    .map_err(mlua::Error::RuntimeError)?;
+                driver.wait(rx)
+            }
+            .map_err(|e| mlua::Error::RuntimeError(format!("ob:db postgres batch: {e}")))?;
+            for (i, answer) in answers.into_iter().enumerate() {
+                match answer {
+                    BatchOut::Rows(rows) => out.raw_set(i + 1, pg_rows_to_table(lua, &rows)?)?,
+                    BatchOut::Count(n) => out.raw_set(i + 1, n as i64)?,
+                }
+            }
+            return Ok(out);
+        }
+        for (i, (sql, params)) in items.iter().enumerate() {
+            if returns_rows(sql) {
+                out.raw_set(i + 1, self.query_rows(lua, sql, params)?)?;
+            } else {
+                out.raw_set(i + 1, self.exec_sql(sql, params)? as i64)?;
+            }
+        }
+        let _ = yieldable;
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,6 +439,48 @@ mod tests {
             let handler: Function = rt.lua().globals().get("handler").unwrap();
             // The same work again, as a coroutine that may yield (what a request handler is).
             handler.call_async::<()>(()).await.unwrap();
+        }
+    }
+
+    /// `db:batch` answers in the order of the statements: rows for a query, a count for the rest.
+    #[tokio::test]
+    async fn a_batch_answers_in_order_on_every_backend() {
+        let mut targets = vec![":memory:".to_string()];
+        if let Ok(url) = std::env::var("ORBITA_TEST_PG_URL") {
+            targets.push(url);
+        }
+        for (n, target) in targets.iter().enumerate() {
+            let rt = runtime(&format!("batch{n}"));
+            let src = format!(
+                r#"
+                local db = require("ob:db").connect("{target}")
+                db:exec("DROP TABLE IF EXISTS batch_t")
+                db:exec("CREATE TABLE batch_t (id INTEGER PRIMARY KEY, v INTEGER)")
+                local function work()
+                    local r = db:batch({{
+                        {{ "INSERT INTO batch_t (id, v) VALUES (?, ?)", {{ 1, 10 }} }},
+                        {{ "INSERT INTO batch_t (id, v) VALUES (?, ?)", {{ 2, 20 }} }},
+                        {{ "SELECT v FROM batch_t WHERE id = ?", {{ 2 }} }},
+                        {{ "UPDATE batch_t SET v = v + 1" }},
+                        {{ "SELECT COUNT(*) AS c FROM batch_t" }},
+                    }})
+                    assert(#r == 5)
+                    assert(r[1] == 1 and r[2] == 1)
+                    assert(r[3][1].v == 20)
+                    assert(r[4] == 2)
+                    assert(r[5][1].c == 2)
+                    db:exec("DELETE FROM batch_t")
+                end
+                work()
+                db:transaction(work)
+                function handler() work() end
+                assert(#db:batch({{}}) == 0)
+                local ok, err = pcall(function() db:batch({{ {{ "SELECT nope FROM nowhere" }} }}) end)
+                assert(not ok)
+                db:exec("DROP TABLE batch_t")
+            "#
+            );
+            rt.eval_source(&src, "@pg_async_batch").await.unwrap();
         }
     }
 }

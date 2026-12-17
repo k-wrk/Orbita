@@ -40,7 +40,7 @@ path = "src/main.rs"
 
 [features]
 default = ["postgres", "mysql", "mongo", "redis", "sqs", "rabbitmq", "tui"]
-postgres = ["dep:postgres"]
+postgres = ["dep:postgres", "dep:tokio-postgres"]
 mysql = ["dep:mysql"]
 mongo = ["dep:mongodb"]
 redis = ["dep:redis"]
@@ -72,6 +72,7 @@ mlua = { version = "0.10", features = ["luau-jit", "async", "serialize", "send"]
 mongodb = { version = "3", optional = true, default-features = false, features = ["compat-3-0-0", "dns-resolver", "rustls-tls", "bson-2"] }
 mysql = { version = "25", optional = true, default-features = false, features = ["minimal-rust", "rustls-tls"] }
 postgres = { version = "0.19", optional = true }
+tokio-postgres = { version = "0.7", optional = true }
 redis = { version = "0.27", optional = true, features = ["tls-rustls", "tls-rustls-webpki-roots"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots", "stream"] }
 # rustls stack for the PostgreSQL TLS connector. These crates are already in

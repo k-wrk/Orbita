@@ -532,6 +532,7 @@ ob worker --sleep
 ob worker --stop-when-empty
 
 [userdata]
+conn:batch
 conn:close
 conn:create_tables
 conn:driver

@@ -670,10 +670,24 @@ impl UserData for OrbDb {
                 )
             },
         );
+        // db:batch({ { sql, params }, ... }) -> { rows or changed count, ... }, in one round trip on PostgreSQL
+        methods.add_async_function(
+            "__batch",
+            |lua, (this, y, list): (AnyUserData, bool, Table)| async move {
+                let db: OrbDb = handle(&this)?;
+                db.batch(&lua, y, batch_items(&list)?).await
+            },
+        );
         methods.add_meta_function(
             MetaMethod::Index,
             |lua, (this, key): (AnyUserData, String)| {
-                dispatcher(lua, &this, "db", &["exec", "query", "query_one"], &key)
+                dispatcher(
+                    lua,
+                    &this,
+                    "db",
+                    &["exec", "query", "query_one", "batch"],
+                    &key,
+                )
             },
         );
 

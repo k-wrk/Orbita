@@ -25,6 +25,8 @@ mod pg_async;
 #[cfg(feature = "postgres")]
 mod pg_coerce;
 #[cfg(feature = "postgres")]
+mod pg_pipeline;
+#[cfg(feature = "postgres")]
 pub mod pg_tls;
 mod query;
 mod schema;
@@ -46,6 +48,8 @@ pub use dialect::*;
 #[cfg(feature = "postgres")]
 pub(crate) use pg::*;
 use pg_async::*;
+#[cfg(feature = "postgres")]
+use pg_pipeline::*;
 use query::*;
 use schema::*;
 pub use schema::{ModelColumn, create_table_sql};

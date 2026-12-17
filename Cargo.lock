@@ -2598,6 +2598,7 @@ dependencies = [
  "tar",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-postgres",
  "tokio-rustls",
  "toml",
  "webpki-roots 1.0.12",

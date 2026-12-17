@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: 508b2ffb91f40386 -->
+<!-- surface-hash: d60ce63855b9ff38 -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -58,7 +58,8 @@ Each PostgreSQL connection now keeps the statements it has prepared, so a route 
 round trip to prepare it each time. The pool (4 connections per worker) can be changed with `?pool=8` in the URL or
 `ORBITA_DB_POOL`, and `workers = "auto"` (or `ORBITA_WORKERS=auto`) starts one worker per CPU. In a request handler, every PostgreSQL
 statement (`db:exec`, `db:query`, `db:query_one`, the table methods and the query builders) now lets other requests run
-while the database answers; nothing in your code changes.
+while the database answers; nothing in your code changes. New: `db:batch({ { sql, params }, ... })` sends several
+statements to PostgreSQL in one round trip (see the scaling guide).
 
 ## 0.9.19
 

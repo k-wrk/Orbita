@@ -27,6 +27,24 @@ worker's VM until the answer arrives (the whole transaction runs on one connecti
 workers help even on one CPU. Measured on a 1 vCPU container with `/te/queries?queries=20` before this change, 1 worker
 answered 338 requests a second, 4 workers 846.
 
+### Several statements in one round trip: `db:batch`
+
+```lua
+local r = db:batch({
+    { "SELECT randomnumber FROM world WHERE id = ?", { 17 } },
+    { "SELECT randomnumber FROM world WHERE id = ?", { 4021 } },
+    { "UPDATE visits SET n = n + 1 WHERE page = ?", { "home" } },
+})
+-- r[1] and r[2]: lists of rows; r[3]: 1, the number of rows the UPDATE changed
+```
+
+On PostgreSQL every statement of the list goes out before the first answer is read, so the batch costs one round trip
+however long it is; a request that runs twenty queries one after the other pays twenty. The answer lists, in order, the
+rows of each statement that returns rows and the count of changed rows for each one that does not. The statements run on
+one connection; outside `db:transaction` each is its own transaction and one that fails does not stop the others (the
+call raises the first error), and inside a transaction they share it. On SQLite and MySQL the statements run one after
+the other, so the same code works there.
+
 ### PostgreSQL connections
 
 Each worker keeps its own pool of PostgreSQL connections, 4 by default. Change it in the URL, with `?pool=8`

@@ -114,6 +114,11 @@ pub(super) enum PgCmd {
         params: PgParams,
         reply: PgReply<Option<postgres::Row>>,
     },
+    /// Several statements in one round trip; the answers come back in the order of the statements.
+    Batch {
+        items: Vec<(String, PgParams)>,
+        reply: PgReply<Vec<BatchOut>>,
+    },
     /// Checks that the connection is alive; used to validate a new pool.
     Ping {
         reply: PgReply<()>,
@@ -296,174 +301,6 @@ pub(super) fn describe_pg_error(err: &postgres::Error) -> String {
     out
 }
 
-/// Connects to PostgreSQL, honouring the `sslmode` parameter of the URL.
-///
-/// * `disable` — plaintext (the historical behaviour of this driver).
-/// * `prefer`  — try TLS, fall back to plaintext when the server refuses it.
-/// * `require` / `verify-ca` / `verify-full` — TLS is mandatory; the
-///   connection fails rather than silently downgrading to plaintext.
-pub(super) fn connect_postgres(target: &str) -> Result<postgres::Client, String> {
-    use crate::runtime::db::pg_tls::SslMode;
-
-    let mode = SslMode::from_url(target);
-    // The `postgres` crate only understands `disable|prefer|require`; the
-    // stricter modes are enforced by the connector, so they are passed down as
-    // `require` (TLS mandatory).
-    let url = crate::runtime::db::pg_tls::rewrite_sslmode(target, mode);
-
-    if !mode.is_encrypted() {
-        return postgres::Client::connect(&url, postgres::NoTls)
-            .map_err(|e| format!("ob:db postgres connect (no TLS): {}", describe_pg_error(&e)));
-    }
-
-    match mode {
-        SslMode::Prefer => {
-            let tls = crate::runtime::db::pg_tls::RustlsConnect::new(mode)
-                .map_err(|e| format!("ob:db postgres connect: {e}"))?;
-            match postgres::Client::connect(&url, tls) {
-                Ok(client) => Ok(client),
-                Err(tls_err) => {
-                    // A pool opens several connections: say it once per process, not once each.
-                    static TLS_FALLBACK_WARNED: std::sync::Once = std::sync::Once::new();
-                    TLS_FALLBACK_WARNED.call_once(|| {
-                        eprintln!(
-                            "ob:db postgres: TLS connection failed ({tls_err}); retrying without TLS. \
-                             The credentials and the data will travel unencrypted. \
-                             Add `sslmode=disable` to the URL to silence this on a trusted network."
-                        );
-                    });
-                    let plain =
-                        crate::runtime::db::pg_tls::rewrite_sslmode(target, SslMode::Disable);
-                    postgres::Client::connect(&plain, postgres::NoTls).map_err(|e| {
-                        format!("ob:db postgres connect (no TLS): {}", describe_pg_error(&e))
-                    })
-                }
-            }
-        }
-        _ => {
-            let tls = crate::runtime::db::pg_tls::RustlsConnect::new(mode)
-                .map_err(|e| format!("ob:db postgres connect: {e}"))?;
-            postgres::Client::connect(&url, tls).map_err(|e| {
-                format!(
-                    "ob:db postgres connect (TLS required): {}",
-                    describe_pg_error(&e)
-                )
-            })
-        }
-    }
-}
-
-pub(super) fn pg_driver_loop(
-    target: String,
-    rx: std::sync::mpsc::Receiver<PgCmd>,
-    connect_error: Arc<Mutex<Option<String>>>,
-) {
-    // This thread is intentionally NOT inside a tokio runtime: the `postgres`
-    // crate needs the calling thread to be runtime-free so its internal
-    // `block_on` calls are legal.
-    let mut client = match connect_postgres(&target) {
-        Ok(c) => c,
-        Err(e) => {
-            // Keep the reason so the caller can report it instead of only
-            // writing it to stderr.
-            if let Ok(mut slot) = connect_error.lock() {
-                *slot = Some(e.clone());
-            }
-            eprintln!("ob:db postgres connect failed: {e}");
-            return;
-        }
-    };
-
-    // Bound how long a single statement may run, so a runaway query is
-    // cancelled by the server instead of wedging this thread.
-    let _ = client.execute(
-        &format!("SET statement_timeout = {PG_STATEMENT_TIMEOUT_MS}"),
-        &[],
-    );
-
-    // Statements already prepared on this connection, by SQL text: preparing is a round trip to the
-    // server, and a route runs the same few statements over and over.
-    let mut cache: StmtCache = StmtCache::new();
-
-    while let Ok(cmd) = rx.recv() {
-        match cmd {
-            PgCmd::Execute { sql, params, reply } => {
-                let r = with_stmt(&mut client, &mut cache, &sql, &params, |c, stmt, refs| {
-                    c.execute(stmt, refs)
-                });
-                reply.send(r);
-            }
-            PgCmd::Query { sql, params, reply } => {
-                let r = with_stmt(&mut client, &mut cache, &sql, &params, |c, stmt, refs| {
-                    c.query(stmt, refs)
-                });
-                reply.send(r);
-            }
-            PgCmd::QueryOne { sql, params, reply } => {
-                let r = with_stmt(&mut client, &mut cache, &sql, &params, |c, stmt, refs| {
-                    c.query_opt(stmt, refs)
-                });
-                reply.send(r);
-            }
-            PgCmd::Ping { reply } => {
-                reply.send(Ok(()));
-            }
-            PgCmd::Shutdown => break,
-        }
-    }
-}
-
-/// The prepared statements of one connection, by SQL text.
-pub(super) type StmtCache = std::collections::HashMap<String, postgres::Statement>;
-
-/// Most statements one connection keeps prepared; past it the cache starts over, so a route that builds
-/// its SQL from user input cannot grow it without bound.
-pub(super) const PG_STMT_CACHE_MAX: usize = 256;
-
-/// Runs `run` with the prepared statement of `sql` and its bound parameters, preparing it only the first
-/// time on this connection. When the server says the cached statement no longer fits (the schema changed
-/// under it), the entry is dropped and the statement is prepared again, once.
-fn with_stmt<T>(
-    client: &mut postgres::Client,
-    cache: &mut StmtCache,
-    sql: &str,
-    params: &[SqlValue],
-    run: impl Fn(
-        &mut postgres::Client,
-        &postgres::Statement,
-        &[&(dyn postgres::types::ToSql + Sync)],
-    ) -> Result<T, postgres::Error>,
-) -> Result<T, String> {
-    for attempt in 0..2 {
-        let cached = cache.contains_key(sql);
-        if !cached {
-            if cache.len() >= PG_STMT_CACHE_MAX {
-                cache.clear();
-            }
-            let stmt = client.prepare(sql).map_err(|e| pg_error_text(&e))?;
-            cache.insert(sql.to_string(), stmt);
-        }
-        let stmt = cache[sql].clone();
-        let boxed = super::pg_coerce::bind(stmt.params(), params, pg_param_box)?;
-        let refs: Vec<&(dyn postgres::types::ToSql + Sync)> =
-            boxed.iter().map(|b| b.as_ref()).collect();
-        match run(client, &stmt, &refs) {
-            Ok(v) => return Ok(v),
-            Err(e) if attempt == 0 && cached && statement_is_stale(&e) => {
-                cache.remove(sql);
-            }
-            Err(e) => return Err(pg_error_text(&e)),
-        }
-    }
-    Err("ob:db postgres: the statement could not be prepared".to_string())
-}
-
-/// Whether the server rejected a cached statement because it changed underneath it: a cached plan whose
-/// result type moved (0A000) or a statement name the server no longer knows (26000).
-fn statement_is_stale(e: &postgres::Error) -> bool {
-    matches!(e.code().map(|c| c.code()), Some("0A000") | Some("26000"))
-}
-
 /// The message of a PostgreSQL error. The driver's `Display` for a server error is just "db error";
 /// the reason (`relation "x" does not exist`, `duplicate key value ...`) is in the details.
 pub(crate) fn pg_error_text(e: &postgres::Error) -> String {
@@ -474,7 +311,7 @@ pub(crate) fn pg_error_text(e: &postgres::Error) -> String {
 }
 
 /// The plain mapping of one value, for parameter types `pg_coerce` does not convert.
-fn pg_param_box(v: &SqlValue) -> Box<dyn postgres::types::ToSql + Sync> {
+pub(super) fn pg_param_box(v: &SqlValue) -> Box<dyn postgres::types::ToSql + Sync> {
     match v {
         SqlValue::Null => Box::new(Option::<String>::None),
         SqlValue::Integer(n) => Box::new(*n),
