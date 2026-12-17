@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `ob` ends quietly (status 141, like any Unix tool) when its output goes to a pipe that closes early, as in `ob docs | head`; it used to print a panic message.
+- `ob doctor` warns when a local secret file (`.env`, `config.local.toml`, `storage/.app_secret`) is already tracked by git, even if `.gitignore` lists it: ignoring a file does not untrack it.
+
 ## [0.9.19] - 2026-12-16
 
 This release also carries the work planned as 0.9.18 (validation, seeds, database commands); there is no 0.9.18.
