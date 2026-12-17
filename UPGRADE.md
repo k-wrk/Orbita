@@ -47,6 +47,11 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 It was deprecated in 0.9.19. It now fails and names `ob init --agent`; replace it in scripts (`ob init --agent` writes only
 `AGENTS.md` in an existing project, and a new project gets the file by default).
 
+### 🟢 Mongo resources get `?q=`
+
+`ob resource apply` regenerates the list route of a Mongo resource with the free-text search the SQL ones already had
+(`GET /api/v1/notes?q=text`). Nothing changes until you run it.
+
 ## 0.9.19
 
 This version also carries what was planned as 0.9.18 (there is no 0.9.18 release): it comes first below, and it

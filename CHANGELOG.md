@@ -14,7 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Generated Mongo resources accept `?q=` (free-text search over the text fields, or the fields `[admin] search` names), like the SQL ones. Run `ob resource apply` on an existing Mongo resource to get it.
+- `tests/store_conformance.rs`: one scenario (create, list, sort, filter, page, unique, validation, update, delete, unknown ids) that SQLite, PostgreSQL, MySQL and MongoDB must answer the same way; the stores beyond SQLite run when `ORBITA_TEST_PG_URL`, `ORBITA_TEST_MYSQL_URL` and `ORBITA_TEST_MONGO_URL` name a server, as in CI.
+
 ### Fixed
+- `Model:find(id)` on PostgreSQL returns `nil` for an id that cannot be the key (`/items/abc` on an integer key) instead of raising a query error, so a generated route answers 404 like it does on SQLite and MySQL.
 - `ob` ends quietly (status 141, like any Unix tool) when its output goes to a pipe that closes early, as in `ob docs | head`; it used to print a panic message.
 - `ob doctor` warns when a local secret file (`.env`, `config.local.toml`, `storage/.app_secret`) is already tracked by git, even if `.gitignore` lists it: ignoring a file does not untrack it.
 

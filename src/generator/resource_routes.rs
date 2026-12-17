@@ -142,7 +142,7 @@ fn kind_tag(k: Kind) -> &'static str {
 }
 
 /// The Lua that reads `sort`, `q` and the field filters of the query string and applies them to
-/// `query`. SQL builders and Mongo ones share the `where` / `order_by` names; Mongo has no `q`.
+/// `query`. SQL builders and Mongo ones share the `where` / `order_by` / `where_or_like` names.
 fn index_query(r: &Resource, mongo: bool) -> String {
     let class = r.class();
     let mut o = String::new();
@@ -167,26 +167,26 @@ fn index_query(r: &Resource, mongo: bool) -> String {
             ));
         }
         o.push_str("        for name, kind in pairs(FILTERS) do\n            local v = filter_value(kind, ctx.query[name])\n            if v ~= nil then\n                query = query:where({ [name] = v })\n            end\n        end\n");
-        let search: Vec<String> = if r.admin.search.is_empty() {
-            filterable
-                .iter()
-                .filter(|f| f.kind == Kind::String)
-                .map(|f| lua_str(&f.name))
-                .collect()
-        } else {
-            r.admin
-                .search
-                .iter()
-                .filter(|n| r.field(n).is_none_or(|f| !f.hidden))
-                .map(|n| lua_str(n))
-                .collect()
-        };
-        if !search.is_empty() {
-            o.push_str(&format!(
-                "        local q = ctx.query.q\n        if q ~= nil and q ~= \"\" then\n            query = query:where_or_like({{ {} }}, \"%\" .. q .. \"%\")\n        end\n",
-                search.join(", ")
-            ));
-        }
+    }
+    let search: Vec<String> = if r.admin.search.is_empty() {
+        filterable
+            .iter()
+            .filter(|f| f.kind == Kind::String)
+            .map(|f| lua_str(&f.name))
+            .collect()
+    } else {
+        r.admin
+            .search
+            .iter()
+            .filter(|n| r.field(n).is_none_or(|f| !f.hidden))
+            .map(|n| lua_str(n))
+            .collect()
+    };
+    if !search.is_empty() {
+        o.push_str(&format!(
+            "        local q = ctx.query.q\n        if q ~= nil and q ~= \"\" then\n            query = query:where_or_like({{ {} }}, \"%\" .. q .. \"%\")\n        end\n",
+            search.join(", ")
+        ));
     }
     o.push_str(&format!(
         "        local ordered = false\n        for part in string.gmatch(ctx.query.sort or \"\", \"[^,]+\") do\n            local desc = part:sub(1, 1) == \"-\"\n            local name = desc and part:sub(2) or part\n            if SORTABLE[name] then\n                query = query:order_by(name, desc and \"desc\" or \"asc\")\n                ordered = true\n            end\n        end\n        if not ordered then\n            query = query:order_by(\"{id}\", \"desc\")\n        end\n"

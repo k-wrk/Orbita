@@ -125,7 +125,13 @@ impl UserData for OrbTable {
                 "SELECT * FROM {} WHERE {} = ? LIMIT 1",
                 this.name, this.pk_col
             );
-            let rows = this.db.query_rows(lua, &sql, &[lua_val_to_sql(id)?])?;
+            let rows = match this.db.query_rows(lua, &sql, &[lua_val_to_sql(id)?]) {
+                Ok(rows) => rows,
+                // PostgreSQL refuses text where the key is an integer (`/items/abc`): no such row,
+                // the same answer SQLite and MySQL give, not an error of the query.
+                Err(e) if e.to_string().contains("cannot be used as one") => return Ok(Value::Nil),
+                Err(e) => return Err(e),
+            };
             if rows.raw_len() == 0 {
                 Ok(Value::Nil)
             } else {

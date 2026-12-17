@@ -273,6 +273,9 @@ fn a_mongo_resource_passes_its_generated_tests() {
     let Ok(url) = std::env::var("ORBITA_TEST_MONGO_URL") else {
         return;
     };
+    // A database of its own per run: the generated tests create a record with a fixed unique title, and a
+    // server that keeps its data between runs would answer 409 the second time.
+    let url = format!("{url}_{}", std::process::id());
     let p = Project::new("mongo");
     let out = p.ok(&[
         "g",
