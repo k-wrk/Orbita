@@ -109,6 +109,9 @@ pub struct Status {
     /// Lines of each release already fetched (url, file count, file names), by tag.
     details: HashMap<String, Vec<String>>,
     requested: HashSet<String>,
+    /// Version in Cargo.toml at each commit (short sha), fetched once.
+    versions: HashMap<String, String>,
+    versions_requested: HashSet<String>,
 }
 
 impl Status {
@@ -123,6 +126,8 @@ impl Status {
             loading: true,
             details: HashMap::new(),
             requested: HashSet::new(),
+            versions: HashMap::new(),
+            versions_requested: HashSet::new(),
         }
     }
 
@@ -179,6 +184,36 @@ impl Status {
         Some(tag)
     }
 
+    /// Commits of the listed runs whose Cargo.toml version is not known yet (each is asked once).
+    pub fn wanted_versions(&mut self) -> Vec<String> {
+        let mut out = Vec::new();
+        for r in &self.runs {
+            if !r.branch.starts_with('v')
+                && !r.sha.is_empty()
+                && self.versions_requested.insert(r.sha.clone())
+            {
+                out.push(r.sha.clone());
+            }
+        }
+        out
+    }
+
+    pub fn set_version(&mut self, sha: String, version: String) {
+        self.versions.insert(sha, version);
+    }
+
+    /// The version a run is about: the tag for a release run, else Cargo.toml at its commit.
+    fn run_version(&self, r: &RunInfo) -> String {
+        if r.branch.starts_with('v') {
+            return r.branch.clone();
+        }
+        match self.versions.get(&r.sha) {
+            Some(v) if v.is_empty() => String::new(),
+            Some(v) => format!("Cargo.toml {v}"),
+            None => "Cargo.toml …".to_string(),
+        }
+    }
+
     pub fn set_detail(&mut self, tag: String, lines: Vec<String>) {
         self.details.insert(tag, lines);
     }
@@ -217,15 +252,17 @@ impl Status {
         ])
     }
 
-    /// The run, and under it the commit subject, so it is clear what each one is about.
-    fn run_lines(r: &RunInfo, tick: u64) -> Vec<Line<'static>> {
+    /// The run, and under it its version and the commit subject, so it is clear what each one is about.
+    fn run_lines(&self, r: &RunInfo, tick: u64) -> Vec<Line<'static>> {
         let mut v = vec![Self::run_line(r, tick)];
-        if !r.title.is_empty() {
-            v.push(Line::styled(
-                format!("  {}", r.title),
-                Style::default().fg(Color::Gray),
-            ));
+        let version = self.run_version(r);
+        let mut sub = String::from("  ");
+        if !version.is_empty() {
+            sub.push_str(&version);
+            sub.push_str(" · ");
         }
+        sub.push_str(&r.title);
+        v.push(Line::styled(sub, Style::default().fg(Color::Gray)));
         v
     }
 
@@ -235,12 +272,31 @@ impl Status {
         match self.selected() {
             Selected::Running => {
                 let mut lines = Vec::new();
+                let latest = self
+                    .releases
+                    .iter()
+                    .find(|r| r.latest)
+                    .map_or("none", |r| r.tag.as_str());
+                lines.push(Line::from(vec![
+                    Span::styled("Latest published: ", dim),
+                    Span::styled(
+                        latest.to_string(),
+                        Style::default()
+                            .fg(Color::Green)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                ]));
+                lines.push(Line::styled(
+                    "These runs check newer commits on main; they are not published releases.",
+                    dim,
+                ));
+                lines.push(Line::raw(""));
                 let running: Vec<&RunInfo> = self.running().collect();
                 if running.is_empty() {
                     lines.push(Line::styled("Nothing is running.", dim));
                 }
                 for r in &running {
-                    lines.extend(Self::run_lines(r, tick));
+                    lines.extend(self.run_lines(r, tick));
                 }
                 let done: Vec<&RunInfo> = self
                     .runs
@@ -252,7 +308,7 @@ impl Status {
                     lines.push(Line::raw(""));
                     lines.push(Line::styled("Recently finished", dim));
                     for r in &done {
-                        lines.extend(Self::run_lines(r, tick));
+                        lines.extend(self.run_lines(r, tick));
                     }
                 }
                 (format!("Running now · {}", running.len()), lines)
@@ -343,7 +399,7 @@ impl Status {
             }));
         }
         items.extend(self.releases.iter().map(|r| {
-            let mark = if r.latest { "  latest" } else { "" };
+            let mark = if r.latest { "  ● latest" } else { "" };
             ListItem::new(format!("{:<10} {}{}", r.tag, r.date, mark))
         }));
         let list = List::new(items)
@@ -444,6 +500,9 @@ mod tests {
             "v0.9.17",
             "Running now · 1",
             "in_progress",
+            "Latest published: v0.9.19",
+            "newer commits on main",
+            "Cargo.toml …",
             "Recently finished",
             "feat(release): the panel",
             "select",
@@ -517,5 +576,19 @@ mod tests {
         s.set_data(Vec::new(), Vec::new(), None);
         assert!(matches!(s.selected(), Selected::Running));
         assert!(!s.loading);
+    }
+
+    #[test]
+    fn each_run_shows_the_cargo_version_of_its_commit_fetched_once() {
+        let mut s = status("0.9.19");
+        let wanted = s.wanted_versions();
+        assert!(wanted.contains(&"8edce22".to_string()) && wanted.contains(&"d37696c".to_string()));
+        assert!(s.wanted_versions().is_empty(), "asked once");
+        s.set_version("8edce22".into(), "0.9.19".into());
+        let out = screen(&s);
+        assert!(
+            out.contains("Cargo.toml 0.9.19 · feat(release): the panel"),
+            "{out}"
+        );
     }
 }

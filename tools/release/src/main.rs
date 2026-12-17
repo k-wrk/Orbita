@@ -512,6 +512,7 @@ fn verify(i: usize, tag: &str, tx: &Sender<Event>) {
 enum Msg {
     Data(Vec<status::Release>, Vec<status::RunInfo>, Option<String>),
     Detail(String, Vec<String>),
+    Version(String, String),
 }
 
 /// Fetches releases and runs in the background, so the screen never waits for `gh`.
@@ -581,6 +582,25 @@ fn spawn_release_detail(tag: String, tx: &Sender<Msg>) {
     });
 }
 
+/// Reads the version in Cargo.toml at a commit (empty when it cannot be read).
+fn spawn_version(sha: String, tx: &Sender<Msg>) {
+    let tx = tx.clone();
+    std::thread::spawn(move || {
+        let path = format!("repos/{REPO}/contents/Cargo.toml?ref={sha}");
+        let version = out(&[
+            "gh",
+            "api",
+            "-H",
+            "Accept: application/vnd.github.raw",
+            &path,
+        ])
+        .ok()
+        .and_then(|t| model::package_version(&t))
+        .unwrap_or_default();
+        let _ = tx.send(Msg::Version(sha, version));
+    });
+}
+
 /// The opening animation, about a second and a half. Any key skips it.
 fn run_splash(terminal: &mut ratatui::DefaultTerminal, subtitle: &str) {
     const FRAMES: u64 = 30;
@@ -617,6 +637,7 @@ fn show_status(reason: String) -> ! {
             match m {
                 Msg::Data(r, runs, e) => st.set_data(r, runs, e),
                 Msg::Detail(tag, lines) => st.set_detail(tag, lines),
+                Msg::Version(sha, v) => st.set_version(sha, v),
             }
         }
         if terminal.draw(|f| st.draw(f, tick)).is_err() {
@@ -625,6 +646,9 @@ fn show_status(reason: String) -> ! {
         tick += 1;
         if let Some(tag) = st.wanted_detail() {
             spawn_release_detail(tag, &tx);
+        }
+        for sha in st.wanted_versions() {
+            spawn_version(sha, &tx);
         }
         if event::poll(Duration::from_millis(80)).unwrap_or(false)
             && let Ok(Term::Key(k)) = event::read()
