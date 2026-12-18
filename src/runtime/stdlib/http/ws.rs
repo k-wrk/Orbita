@@ -1,6 +1,7 @@
 use super::*;
 
 use futures_util::stream::{SplitSink, SplitStream};
+use mlua::AnyUserData;
 
 pub(super) type WsStream =
     hyper_tungstenite::WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::Upgraded>>;
@@ -12,8 +13,12 @@ struct WsSocket {
 
 impl UserData for WsSocket {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_async_method("send", |_, this, msg: String| async move {
-            let mut guard = this.tx.lock().await;
+        // The methods take the socket as a plain argument and copy the handles out of it before they wait. A method
+        // that kept the userdata borrowed while it waited made a second call on the same socket fail with "error
+        // borrowing userdata": the task that forwards a broadcast could not `send` while the handler waited in `recv`.
+        methods.add_async_function("send", |_, (this, msg): (AnyUserData, String)| async move {
+            let tx = this.borrow::<WsSocket>()?.tx.clone();
+            let mut guard = tx.lock().await;
             guard
                 .send(hyper_tungstenite::tungstenite::Message::Text(msg))
                 .await
@@ -21,8 +26,9 @@ impl UserData for WsSocket {
             Ok(true)
         });
 
-        methods.add_async_method("recv", |lua, this, ()| async move {
-            let mut guard = this.rx.lock().await;
+        methods.add_async_function("recv", |lua, this: AnyUserData| async move {
+            let rx = this.borrow::<WsSocket>()?.rx.clone();
+            let mut guard = rx.lock().await;
             while let Some(item) = guard.next().await {
                 match item {
                     Ok(hyper_tungstenite::tungstenite::Message::Text(txt)) => {
@@ -41,8 +47,9 @@ impl UserData for WsSocket {
             Ok(Value::Nil)
         });
 
-        methods.add_async_method("close", |_, this, ()| async move {
-            let mut guard = this.tx.lock().await;
+        methods.add_async_function("close", |_, this: AnyUserData| async move {
+            let tx = this.borrow::<WsSocket>()?.tx.clone();
+            let mut guard = tx.lock().await;
             let _ = guard.close().await;
             Ok(())
         });

@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The broadcast and realtime docs now say that, with several workers, channels, subscribers and presence belong to one worker each: a message published in one worker reaches only the clients of that worker.
+
 - `ob:auth` no longer reads the configuration files each time it signs or verifies a token: the secret is resolved once per project directory (a `--watch` restart resolves it again). The HTTP server also shares the request handler behind a reference count instead of cloning the Lua function for every request, and keeps the `Accept` and `Content-Type` headers while it fills the headers table instead of reading them back out of Lua.
 
 - **With several workers, each runs the async runtime on its share of the CPUs** (CPUs divided by workers, at least one thread), where every worker used one thread per CPU. Four workers on four CPUs now use one thread each, which answered plain-text and JSON routes 8% to 10% faster in a four-CPU container, because the threads of a worker only queued on the lock of its Lua state. `TOKIO_WORKER_THREADS` set in the environment still wins. A single worker is unchanged.
@@ -37,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/store_conformance.rs`: one scenario (create, list, sort, filter, page, unique, validation, update, delete, unknown ids) that SQLite, PostgreSQL, MySQL and MongoDB must answer the same way; the stores beyond SQLite run when `ORBITA_TEST_PG_URL`, `ORBITA_TEST_MYSQL_URL` and `ORBITA_TEST_MONGO_URL` name a server, as in CI.
 
 ### Fixed
+
+- **`ob:broadcast` over a WebSocket delivered nothing.** A client that subscribed got the `subscribed` answer, but no message published afterwards: the task that forwards a broadcast could not `send` on the socket while the handler waited in `recv`, failed with `error borrowing userdata`, and dropped the subscription, so the next publish counted no subscriber. The socket methods no longer keep the socket borrowed while they wait. A test with a real WebSocket client covers it.
 - With `max_requests` set, a keep-alive connection that stayed open no longer holds up every other connection of that worker: the server accepts connections as usual, and once the limit is reached it stops accepting and lets the requests in flight finish.
 - `cargo install --git https://github.com/k-wrk/Orbita.git` failed ("multiple packages with binaries found") because the repository holds more than one package with a binary. The README, the install pages, `UPGRADE.md`, the production guide and the installer fallbacks now name the package: `cargo install --git https://github.com/k-wrk/Orbita.git orbita-cli`.
 - `Model:find(id)` on PostgreSQL returns `nil` for an id that cannot be the key (`/items/abc` on an integer key) instead of raising a query error, so a generated route answers 404 like it does on SQLite and MySQL.

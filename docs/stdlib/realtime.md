@@ -8,6 +8,10 @@ Orbita supports real-time communication natively inside `ob:http` and `ob:router
 
 Pass a `ws` handler function to `http.serve(opts, handler)`. Whenever a client sends an HTTP `Upgrade: websocket` request, Orbita performs the RFC 6455 handshake via `hyper-tungstenite` and invokes `ws(socket, req)` inside an async Tokio task.
 
+With `workers > 1`, every worker is its own process and holds only its own connections. A message you send to "all
+clients" from a route reaches only the clients of the worker that ran the route; see the note in
+[Real-Time Broadcasting](broadcast.md).
+
 ### Socket API (`socket`)
 
 | Method | Signature | Description |

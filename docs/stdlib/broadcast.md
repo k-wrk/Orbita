@@ -2,6 +2,11 @@
 
 While raw WebSockets (`ob:http`) and SSE (`ctx:sse()`) give you low-level connections, **`ob:broadcast`** adds a high-level **channel, room, authorization, and presence** layer right inside the Orbita binary — no external Reverb or Pusher server required.
 
+> **Workers:** the channels, the subscribers and the presence lists live in the memory of one process. With `workers > 1`
+> (or `"auto"`) each worker has its own, so `broadcast.to(...)` reaches only the clients connected to the worker that ran
+> it, and a presence list shows only that worker's members. Run the realtime server with `workers = 1` until messages
+> cross workers (planned; not in this version).
+
 ## Channel Types
 
 | Prefix | Who can subscribe? | Extra capabilities |
