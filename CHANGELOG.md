@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+
+- The HTTP server no longer reads the configuration files on every request. Whether the app runs in production is resolved once when the server starts (a `--watch` restart resolves it again). Measured with a profiler, the reads (`getcwd`, `config.toml`, `.env`) took about a third of the time a worker was busy on a plain-text response.
 - **The PostgreSQL pool is 16 connections per worker, up from 4**, because a handler that waits on the database no longer holds the worker, and 4 connections became the limit. Total connections are workers × 16: with several workers, check the server's `max_connections` (100 by default) or set `ORBITA_DB_POOL`.
 - **The access log is written in batches when stdout is not a terminal** (a pipe, a file, a container's log driver): the server fills a buffer and writes it every 50 ms and when it stops, instead of one write per request. On a terminal each line still appears at once. `ORBITA_ACCESS_LOG_BUFFER=off` goes back to one write per line; a server killed with `SIGKILL` can lose up to 50 ms of lines.
 - A gzip response is compressed once per distinct body: static files, cached pages and answers that do not change are no longer compressed again on every request.

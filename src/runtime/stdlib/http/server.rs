@@ -100,9 +100,12 @@ pub(super) async fn handle_hyper_request(
     resp
 }
 
+/// Whether the app runs in production, as resolved when the server started (`--watch` restarts it, which sets this again).
+/// Read on every request: loading the configuration there cost a third of the time a worker was busy.
+static IS_PRODUCTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn is_production_env() -> bool {
-    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-    crate::config::AppConfig::load(&cwd).is_prod()
+    IS_PRODUCTION.load(Ordering::Relaxed)
 }
 
 fn server_error_response(is_prod: bool, detail: &str) -> Response<RespBody> {
@@ -453,6 +456,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     return Ok(());
                 }
                 let app_cfg = crate::config::AppConfig::load(&project_dir);
+                IS_PRODUCTION.store(app_cfg.is_prod(), Ordering::Relaxed);
                 crate::runtime::observability::init_access_log(&project_dir);
                 let (opts, handler) = match (first, second) {
                     (Value::Function(h), None) => (Value::Nil, h),
