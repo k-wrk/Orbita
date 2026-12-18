@@ -14,14 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.20] - 2026-12-18
+
 ### Changed
 
 - The broadcast and realtime docs now say that, with several workers, channels, subscribers and presence belong to one worker each: a message published in one worker reaches only the clients of that worker.
-
 - `ob:auth` no longer reads the configuration files each time it signs or verifies a token: the secret is resolved once per project directory (a `--watch` restart resolves it again). The HTTP server also shares the request handler behind a reference count instead of cloning the Lua function for every request, and keeps the `Accept` and `Content-Type` headers while it fills the headers table instead of reading them back out of Lua.
-
 - **With several workers, each runs the async runtime on its share of the CPUs** (CPUs divided by workers, at least one thread), where every worker used one thread per CPU. Four workers on four CPUs now use one thread each, which answered plain-text and JSON routes 8% to 10% faster in a four-CPU container, because the threads of a worker only queued on the lock of its Lua state. `TOKIO_WORKER_THREADS` set in the environment still wins. A single worker is unchanged.
-
 - The HTTP server no longer reads the configuration files on every request. Whether the app runs in production is resolved once when the server starts (a `--watch` restart resolves it again). Measured with a profiler, the reads (`getcwd`, `config.toml`, `.env`) took about a third of the time a worker was busy on a plain-text response.
 - **The PostgreSQL pool is 16 connections per worker, up from 4**, because a handler that waits on the database no longer holds the worker, and 4 connections became the limit. Total connections are workers × 16: with several workers, check the server's `max_connections` (100 by default) or set `ORBITA_DB_POOL`.
 - **The access log is written in batches when stdout is not a terminal** (a pipe, a file, a container's log driver): the server fills a buffer and writes it every 50 ms and when it stops, instead of one write per request. On a terminal each line still appears at once. `ORBITA_ACCESS_LOG_BUFFER=off` goes back to one write per line; a server killed with `SIGKILL` can lose up to 50 ms of lines.
@@ -29,10 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Per-request work on the HTTP path is a little smaller: header values are not copied before Lua takes them, and the query table is sized for its fields.
 
 ### Added
+
 - A `mimalloc` cargo feature (off by default) that replaces the allocator: `cargo build --release --features mimalloc`. It stays off until a benchmark shows the gain.
 - **Workers are supervised.** With `workers > 1` the parent starts a replacement, with the same `ORBITA_WORKER_ID`, for any worker that exits: pauses that grow while a worker keeps crashing (200 ms, doubling, up to 5 s), no pause for a clean exit, and an id that dies 5 times in 10 s is given up on without taking the cluster down. Stopping asks every worker at once and waits under one deadline (`ORBITA_SHUTDOWN_TIMEOUT`, 8 s) instead of 8 s per worker, without the external `kill` command. A worker stops when its parent is gone. `max_requests` is spread by about ±10% per worker and the parent replaces the worker that reaches it. See `docs/runtime/cluster.md`.
 - `ORBITA_HANDLER_TIME_LIMIT=<seconds>` ends a Lua handler that runs that long without awaiting (an endless loop) with a `504`; off by default.
-- PostgreSQL: connections keep their prepared statements (up to 256 each); the pool size is set with `?pool=8` in the URL or `ORBITA_DB_POOL` (1 to 64, default 4); `workers = "auto"` (or `ORBITA_WORKERS=auto`) starts one worker per CPU.
+- PostgreSQL: connections keep their prepared statements (up to 256 each); the pool size is set with `?pool=8` in the URL or `ORBITA_DB_POOL` (1 to 64, default 16); `workers = "auto"` (or `ORBITA_WORKERS=auto`) starts one worker per CPU.
 - PostgreSQL: in a request handler, `db:exec`, `db:query`, `db:query_one`, the table methods and the query builders let other requests run while the database answers, so one worker keeps many requests in flight. Inside `db:transaction` they still wait as before.
 - `db:batch({ { sql, params }, ... })` sends several statements to PostgreSQL in one round trip and answers, in order, the rows of each one that returns rows and the count of changed rows for each that does not. On SQLite and MySQL the statements run one after the other. The PostgreSQL connection thread now drives `tokio-postgres` directly.
 - Generated Mongo resources accept `?q=` (free-text search over the text fields, or the fields `[admin] search` names), like the SQL ones. Run `ob resource apply` on an existing Mongo resource to get it.
@@ -998,7 +998,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.19...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.20...HEAD
+[0.9.20]: https://github.com/k-wrk/Orbita/compare/v0.9.19...v0.9.20
 [0.9.19]: https://github.com/k-wrk/Orbita/compare/v0.9.17...v0.9.19
 [0.9.17]: https://github.com/k-wrk/Orbita/compare/v0.9.16...v0.9.17
 [0.9.16]: https://github.com/k-wrk/Orbita/compare/v0.9.14...v0.9.16

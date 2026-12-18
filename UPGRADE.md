@@ -61,6 +61,26 @@ statement (`db:exec`, `db:query`, `db:query_one`, the table methods and the quer
 while the database answers; nothing in your code changes. New: `db:batch({ { sql, params }, ... })` sends several
 statements to PostgreSQL in one round trip (see the scaling guide). With several workers, each worker now runs the async runtime on its share of the CPUs (CPUs divided by workers, at least one thread) instead of one thread per CPU; set `TOKIO_WORKER_THREADS` to keep another number.
 
+### 🟡 The access log arrives in batches when stdout is not a terminal
+
+When the output goes to a pipe, a file or a container's log driver, the request log is written every 50 ms and when the
+server stops, not once per request. Nothing is lost on a normal stop; a process killed with `SIGKILL` can lose the last
+50 ms of lines. On a terminal each line still appears at once. `ORBITA_ACCESS_LOG_BUFFER=off` goes back to a write per request.
+
+### 🟡 Realtime with several workers: channels belong to one worker
+
+`ob:broadcast` was delivering nothing over a WebSocket (a subscriber got its `subscribed` answer and no message after it);
+that is fixed. Channels, subscribers and presence live in the memory of one process, so with `workers > 1` a message
+published in one worker reaches only the clients connected to that worker (measured: 24% to 33% with four workers). Run a
+realtime server with `workers = 1` until messages cross workers.
+
+### 🟢 Workers are supervised
+
+With `workers > 1` the parent restarts a worker that exits, with the same `ORBITA_WORKER_ID`, with pauses that grow while it
+keeps crashing, and gives up on one that dies five times in ten seconds. Settings: `ORBITA_WORKER_RESTART_LIMIT`,
+`ORBITA_WORKER_RESTART_WINDOW`, `ORBITA_WORKER_BACKOFF_MS`, `ORBITA_SHUTDOWN_TIMEOUT`. `ORBITA_HANDLER_TIME_LIMIT=<seconds>`
+ends a handler stuck in a loop with a `504` (off by default). See [Workers](docs/runtime/cluster.md).
+
 ## 0.9.19
 
 This version also carries what was planned as 0.9.18 (there is no 0.9.18 release): it comes first below, and it
