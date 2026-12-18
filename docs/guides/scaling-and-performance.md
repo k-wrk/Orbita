@@ -20,6 +20,8 @@ http.serve({
 
 `workers = "auto"` (or `ORBITA_WORKERS=auto`) starts one worker per CPU the process may use; a container's CPU limit counts.
 
+With several workers, each one runs the async runtime on its share of the CPUs (CPUs divided by workers, at least one thread): four workers on four CPUs use one thread each. A worker has one Lua state behind a lock, so extra threads only wait on it and burn CPU. Measured in a container with four CPUs and four workers, one thread per worker answered a plain-text route about 8% to 10% faster than four. Set `TOKIO_WORKER_THREADS` to choose another number; a value you set reaches the workers as it is. A single worker keeps all the threads.
+
 In a request handler, every statement on PostgreSQL lets other requests run while the database answers: `db:exec`,
 `db:query`, `db:query_one`, the table methods (`Users:find`, `:all`, `:create`, ...) and the query builders (`:all`,
 `:first`, `:count`, `:exec`). One worker keeps many requests in flight. Statements inside `db:transaction` still hold the

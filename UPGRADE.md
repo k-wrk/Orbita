@@ -59,7 +59,7 @@ round trip to prepare it each time. The pool is now 16 connections per worker (i
 `ORBITA_DB_POOL`, and `workers = "auto"` (or `ORBITA_WORKERS=auto`) starts one worker per CPU. In a request handler, every PostgreSQL
 statement (`db:exec`, `db:query`, `db:query_one`, the table methods and the query builders) now lets other requests run
 while the database answers; nothing in your code changes. New: `db:batch({ { sql, params }, ... })` sends several
-statements to PostgreSQL in one round trip (see the scaling guide).
+statements to PostgreSQL in one round trip (see the scaling guide). With several workers, each worker now runs the async runtime on its share of the CPUs (CPUs divided by workers, at least one thread) instead of one thread per CPU; set `TOKIO_WORKER_THREADS` to keep another number.
 
 ## 0.9.19
 

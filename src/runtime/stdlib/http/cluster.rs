@@ -161,19 +161,30 @@ const SIGTERM: i32 = 15;
 #[cfg(not(unix))]
 const SIGKILL: i32 = 9;
 
+/// Threads of the async runtime for each of `workers` processes on `cpus` CPUs. A worker holds one Lua state behind a
+/// lock, so more threads than its share of the CPUs only queue on that lock and spin; one worker alone keeps them all.
+fn threads_per_worker(cpus: usize, workers: usize) -> usize {
+    (cpus / workers.max(1)).max(1)
+}
+
 fn spawn_worker(
     exe: &std::path::Path,
     args: &[String],
     id: usize,
+    threads: Option<usize>,
     events: &mut Events,
     pids: &mut HashMap<usize, u32>,
 ) -> std::io::Result<()> {
-    let mut child = tokio::process::Command::new(exe)
+    let mut command = tokio::process::Command::new(exe);
+    command
         .args(args)
         .env("ORBITA_WORKER_ID", id.to_string())
         .env("ORBITA_PARENT_PID", std::process::id().to_string())
-        .kill_on_drop(true)
-        .spawn()?;
+        .kill_on_drop(true);
+    if let Some(n) = threads {
+        command.env("TOKIO_WORKER_THREADS", n.to_string());
+    }
+    let mut child = command.spawn()?;
     if let Some(pid) = child.id() {
         pids.insert(id, pid);
     }
@@ -201,8 +212,13 @@ pub(super) async fn run(
     let mut history: HashMap<usize, History> = HashMap::new();
     let mut given_up: HashSet<usize> = HashSet::new();
 
+    // An explicit TOKIO_WORKER_THREADS is the operator's choice and reaches the workers as it is.
+    let threads = std::env::var_os("TOKIO_WORKER_THREADS").is_none().then(|| {
+        let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+        threads_per_worker(cpus, workers)
+    });
     for id in 1..=workers {
-        spawn_worker(&exe, &args, id, &mut events, &mut pids)
+        spawn_worker(&exe, &args, id, threads, &mut events, &mut pids)
             .map_err(|e| mlua::Error::RuntimeError(format!("spawn worker {id}: {e}")))?;
     }
 
@@ -243,7 +259,7 @@ pub(super) async fn run(
                 schedule(&mut events, id, decision, &mut given_up, &policy);
             }
             Event::Spawn { id } => {
-                if let Err(e) = spawn_worker(&exe, &args, id, &mut events, &mut pids) {
+                if let Err(e) = spawn_worker(&exe, &args, id, threads, &mut events, &mut pids) {
                     eprintln!("ob: could not start worker #{id}: {e}");
                     let decision = history.entry(id).or_default().decide(
                         Instant::now(),
@@ -386,6 +402,15 @@ mod tests {
             stable_after: Duration::from_secs(30),
             shutdown: Duration::from_secs(8),
         }
+    }
+
+    #[test]
+    fn each_worker_gets_its_share_of_the_cpus_and_at_least_one_thread() {
+        assert_eq!(threads_per_worker(4, 4), 1);
+        assert_eq!(threads_per_worker(8, 4), 2);
+        assert_eq!(threads_per_worker(4, 1), 4);
+        assert_eq!(threads_per_worker(2, 4), 1);
+        assert_eq!(threads_per_worker(4, 0), 4);
     }
 
     #[test]

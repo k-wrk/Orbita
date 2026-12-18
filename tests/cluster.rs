@@ -46,6 +46,8 @@ local env = require("ob:env")
 {extra}
 local app = router.new():get("/id", function(ctx)
     return ctx:text(env.get("ORBITA_WORKER_ID") or "none")
+end):get("/threads", function(ctx)
+    return ctx:text(env.get("TOKIO_WORKER_THREADS") or "unset")
 end)
 http.serve({{ host = "127.0.0.1", port = {port}, workers = {workers}{opts} }}, app:handler())
 "#
@@ -326,4 +328,23 @@ fn a_worker_that_reaches_max_requests_is_replaced_and_the_cluster_keeps_its_size
         !log.contains("not restarting"),
         "a recycle is not a crash:\n{log}"
     );
+}
+
+#[test]
+fn each_worker_runs_its_share_of_the_cpus_as_runtime_threads() {
+    let c = start("threads", 2, "", &[]);
+    c.wait_until("two workers", 30, |c| {
+        c.children().len() == 2 && c.get("/id").is_some()
+    });
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    assert_eq!(c.get("/threads").unwrap(), (cpus / 2).max(1).to_string());
+}
+
+#[test]
+fn a_thread_count_set_by_the_operator_reaches_the_workers_as_it_is() {
+    let c = start("threads-set", 2, "", &[("TOKIO_WORKER_THREADS", "3")]);
+    c.wait_until("two workers", 30, |c| {
+        c.children().len() == 2 && c.get("/id").is_some()
+    });
+    assert_eq!(c.get("/threads").unwrap(), "3");
 }

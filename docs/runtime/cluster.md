@@ -50,6 +50,10 @@ same moment.
 and waits for all of them under **one deadline**, 8 seconds by default. Whatever still runs when it passes is killed.
 Set it with `ORBITA_SHUTDOWN_TIMEOUT` (seconds).
 
+## Threads per worker
+
+Each worker runs the async runtime on its share of the CPUs: the CPUs the process may use divided by the number of workers, at least one. `TOKIO_WORKER_THREADS`, when set, is passed to the workers unchanged.
+
 ## If the parent is killed
 
 A worker stops when its parent is gone, so a parent killed with `SIGKILL` does not leave workers holding the port.
