@@ -55,7 +55,53 @@ fn resolve_secret(explicit: Option<String>) -> LuaResult<String> {
         return Ok(s);
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
-    let cfg = crate::config::AppConfig::load(&cwd);
+    if let Some(cached) = cached_secret(&cwd) {
+        return Ok(cached);
+    }
+    let secret = resolve_configured_secret(&cwd)?;
+    remember_secret(&cwd, &secret);
+    Ok(secret)
+}
+
+/// The secrets resolved from the configuration, by project directory. Signing and verifying run on every
+/// authenticated request, and resolving reads `config.toml` and `.env` each time. Not kept in unit tests, which change
+/// the environment inside one process; `--watch` clears it when it restarts the app.
+#[cfg(not(test))]
+static SECRETS: std::sync::Mutex<Vec<(std::path::PathBuf, String)>> =
+    std::sync::Mutex::new(Vec::new());
+
+#[cfg(not(test))]
+fn cached_secret(cwd: &std::path::Path) -> Option<String> {
+    let guard = SECRETS.lock().unwrap_or_else(|e| e.into_inner());
+    guard.iter().find(|(d, _)| d == cwd).map(|(_, s)| s.clone())
+}
+
+#[cfg(not(test))]
+fn remember_secret(cwd: &std::path::Path, secret: &str) {
+    SECRETS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((cwd.to_path_buf(), secret.to_string()));
+}
+
+#[cfg(not(test))]
+pub fn forget_secrets() {
+    SECRETS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+#[cfg(test)]
+fn cached_secret(_: &std::path::Path) -> Option<String> {
+    None
+}
+
+#[cfg(test)]
+fn remember_secret(_: &std::path::Path, _: &str) {}
+
+#[cfg(test)]
+pub fn forget_secrets() {}
+
+fn resolve_configured_secret(cwd: &std::path::Path) -> LuaResult<String> {
+    let cfg = crate::config::AppConfig::load(cwd);
     if !cfg.app.secret.is_empty() {
         return Ok(cfg.app.secret);
     }
@@ -65,7 +111,7 @@ fn resolve_secret(explicit: Option<String>) -> LuaResult<String> {
                 .into(),
         ));
     }
-    Ok(local_dev_secret(&cwd))
+    Ok(local_dev_secret(cwd))
 }
 
 /// Loads the per-installation development secret, generating it on first use.

@@ -131,6 +131,7 @@ pub async fn run_watch(
                                 "watch: change detected, restarting"
                             )
                         );
+                        crate::runtime::auth::forget_secrets();
                         break;
                     }
                 }

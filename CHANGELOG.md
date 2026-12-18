@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `ob:auth` no longer reads the configuration files each time it signs or verifies a token: the secret is resolved once per project directory (a `--watch` restart resolves it again). The HTTP server also shares the request handler behind a reference count instead of cloning the Lua function for every request, and keeps the `Accept` and `Content-Type` headers while it fills the headers table instead of reading them back out of Lua.
+
 - **With several workers, each runs the async runtime on its share of the CPUs** (CPUs divided by workers, at least one thread), where every worker used one thread per CPU. Four workers on four CPUs now use one thread each, which answered plain-text and JSON routes 8% to 10% faster in a four-CPU container, because the threads of a worker only queued on the lock of its Lua state. `TOKIO_WORKER_THREADS` set in the environment still wins. A single worker is unchanged.
 
 - The HTTP server no longer reads the configuration files on every request. Whether the app runs in production is resolved once when the server starts (a `--watch` restart resolves it again). Measured with a profiler, the reads (`getcwd`, `config.toml`, `.env`) took about a third of the time a worker was busy on a plain-text response.

@@ -62,7 +62,7 @@ pub(super) async fn bind_reuseport_listener(bind_addr: &str) -> std::io::Result<
 pub(super) async fn handle_hyper_request(
     lua: Lua,
     req: Request<Incoming>,
-    handler: Function,
+    handler: Arc<Function>,
     max_body_size: usize,
     remote_ip: String,
     compress: bool,
@@ -119,7 +119,7 @@ fn server_error_response(is_prod: bool, detail: &str) -> Response<RespBody> {
 pub(super) async fn handle_hyper_request_inner(
     lua: Lua,
     req: Request<Incoming>,
-    handler: Function,
+    handler: Arc<Function>,
     max_body_size: usize,
     remote_ip: String,
     compress: bool,
@@ -131,6 +131,10 @@ pub(super) async fn handle_hyper_request_inner(
     let query_str = req.uri().query().unwrap_or("").to_string();
 
     let mut accepts_gzip = false;
+    // The two headers that decide the shape of an error answer, kept while the table is filled so they are not read
+    // back out of Lua (each read takes the lock of the Lua state).
+    let mut accept_header: Option<String> = None;
+    let mut content_type_header: Option<String> = None;
     let headers_tbl = match lua.create_table_with_capacity(0, req.headers().len()) {
         Ok(t) => t,
         Err(e) => return server_error_response(is_prod, &e.to_string()),
@@ -151,6 +155,11 @@ pub(super) async fn handle_hyper_request_inner(
         };
         if compress && key == "accept-encoding" && val.contains("gzip") {
             accepts_gzip = true;
+        }
+        match key {
+            "accept" => accept_header = Some(val.to_string()),
+            "content-type" => content_type_header = Some(val.to_string()),
+            _ => {}
         }
         // In HTTP/2, browsers frequently split `Cookie` across multiple header
         // frames (RFC 9113 §8.2.3). Preserve all values instead of overwriting.
@@ -173,14 +182,11 @@ pub(super) async fn handle_hyper_request_inner(
     // A byte limit does not stop a *trickle*: the client sends the headers
     // quickly and then drips the body slowly, holding the connection
     // indefinitely. A read deadline closes that window.
-    let api_client = {
-        let header = |name: &str| headers_tbl.raw_get::<Option<String>>(name).ok().flatten();
-        crate::runtime::problem::wants_problem(
-            &path,
-            header("accept").as_deref(),
-            header("content-type").as_deref(),
-        )
-    };
+    let api_client = crate::runtime::problem::wants_problem(
+        &path,
+        accept_header.as_deref(),
+        content_type_header.as_deref(),
+    );
     let limited_body = Limited::new(req.into_body(), max_body_size);
     let body_bytes = match tokio::time::timeout(BODY_READ_TIMEOUT, limited_body.collect()).await {
         Ok(Ok(collected)) => collected.to_bytes(),
@@ -568,6 +574,9 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     super::watchdog::install(&lua, limit);
                 }
                 let graceful = GracefulShutdown::new();
+                // Cloning a Lua function takes the lock of the Lua state; the handler is cloned for every request,
+                // so it is shared behind an `Arc` and only the reference count moves.
+                let handler = Arc::new(handler);
                 let served = Arc::new(AtomicUsize::new(0));
                 // Wakes the accept loop when `max_requests` requests have started.
                 let reached = Arc::new(tokio::sync::Notify::new());
