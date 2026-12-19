@@ -18,6 +18,8 @@ mod files;
 mod forms;
 mod health;
 mod inspect;
+#[cfg(test)]
+mod load_only_tests;
 mod middleware;
 mod module;
 mod partial;

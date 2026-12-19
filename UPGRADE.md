@@ -40,6 +40,19 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 0.9.23
+
+### 🟡 `@if` or `@for` inside an HTML tag is now an error
+
+`<input type="checkbox" @if (done) { checked } />` was never supported: the compiler copied it into the page as loose
+text and the browser dropped the attribute. It is now a template error that says what to write. If a page of yours
+did this, it answers `500` until you change the tag to `:checked="done"` (see [Templates](docs/fullstack/templates.md)).
+
+### 🟢 Smaller fixes
+
+One-line functions and `style` tables compile in islands; a route with only `load` can redirect; `[mail]` placeholders
+are expanded; `kill` on `ob run <script>` reaches the script. Nothing to change in your code.
+
 ## 0.9.22
 
 ### 🟢 `ob:broadcast` crosses workers

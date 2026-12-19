@@ -51,7 +51,11 @@ fn load_default_mail_config(ctx: &RuntimeContext) -> MailConfig {
     // 1. config.toml [mail]
     let cfg_path = ctx.project_dir.join("config.toml");
     if let Ok(raw) = std::fs::read_to_string(&cfg_path)
-        && let Ok(val) = toml::from_str::<toml::Value>(&raw)
+        && let Ok(val) =
+            toml::from_str::<toml::Value>(&crate::config::interpolate_env_placeholders_with(
+                &raw,
+                &crate::config::load_dotenv_map(&ctx.project_dir),
+            ))
         && let Some(m) = val.get("mail").and_then(|v| v.as_table())
     {
         if let Some(s) = m.get("driver").and_then(|v| v.as_str()) {
@@ -549,4 +553,31 @@ pub fn build_mail_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     )?;
 
     Ok(t)
+}
+
+#[cfg(test)]
+mod placeholder_tests {
+    use super::*;
+
+    /// `from = "${MAIL_FROM:noreply@orbita.local}"` used to reach the log driver as the literal text, while
+    /// `ob config show` printed the expanded value.
+    #[test]
+    fn config_placeholders_are_expanded_in_the_mail_section() {
+        let dir = std::env::temp_dir().join(format!("ob-mail-ph-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("config.toml"),
+            "[mail]\nfrom = \"${OB_TEST_MAIL_FROM_UNSET:hello@example.test}\"\n",
+        )
+        .unwrap();
+        let ctx = RuntimeContext {
+            project_dir: dir.clone(),
+            permissions: std::sync::Arc::new(crate::runtime::Permissions::allow_all()),
+            embedded_files: None,
+            script_args: std::sync::Arc::new(Vec::new()),
+        };
+        let cfg = load_default_mail_config(&ctx);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(cfg.from, "hello@example.test");
+    }
 }

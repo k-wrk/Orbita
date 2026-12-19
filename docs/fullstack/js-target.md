@@ -84,8 +84,10 @@ count.set(count() + 1)
 - **TypeLua annotations:** strips type annotations (`local x: number = 1`, typed parameters/returns, `type Foo = { ... }`).
 - **ES Imports & Exports:** top-level `local M = require("./mod")` → `import M from "./mod.js"`; top-level `return ...` → `export default ...`.
 - **Multiline tables & JSX:** multiline `reactive({ ... })` tables and multiline `return (<div />)` blocks compile cleanly.
+- **Functions on one line:** `local function inc() state.n = state.n + 1 end` compiles to its own JavaScript function; it no longer swallows the lines that follow.
 - **Control flow:** `if / elseif / else / end`, inline Luau ternaries (`if c then a else b`), `while`, numeric `for`, and `ipairs`/`pairs`.
 - **Operators & shims:** `..` → `+`, `~=` → `!==`, `==` → `===`, `and` → `&&`, `or` → `||`, `not` → `!`, `nil` → `null`, `#x` → `x.length`, plus built-in `tostring`, `tonumber`, `print`, and `math` (`floor`, `ceil`, `abs`, `min`, `max`, `round`, `random`).
+- **`style` as a table:** `<div style={{ display = "none", ["--p"] = 40 }}>` sets each property on the element (custom properties and dashed names included); a string still works.
 - **Built-in micro-runtime:** `ob_jsx`, `renderToString`, `escapeHtml`, `reactive`, `signal`, `computed`, `mount`, and `hydrateIslands`.
 
 ## Hydrating Islands in the Browser

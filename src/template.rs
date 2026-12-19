@@ -364,6 +364,16 @@ impl<'a> TemplateCompiler<'a> {
                 return Ok(());
             }
 
+            // `@if (...) { checked }` inside a tag is not supported: it used to be copied into the page as text, and the
+            // browser dropped the attribute without a word.
+            if self.rest().starts_with("@if") || self.rest().starts_with("@for") {
+                bail!(
+                    "'@if' and '@for' cannot sit inside the tag '<{tag_name}' (offset {}): use a dynamic attribute, \
+                     e.g. :checked=\"cond\", or put the conditional around the whole tag",
+                    self.pos
+                );
+            }
+
             // Evento estilo Vue: @click="toggle" ou @submit.prevent="save"
             if self.peek() == Some(b'@') {
                 self.pos += 1;
@@ -618,6 +628,17 @@ fn lua_string_literal(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// `@if (...) { checked }` inside a tag used to be copied into the page as loose text.
+    #[test]
+    fn a_conditional_inside_a_tag_is_an_error_that_names_the_fix() {
+        let err = compile_template("<input type=\"checkbox\" @if (on) { checked } />")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("cannot sit inside the tag '<input'"), "{err}");
+        assert!(err.contains(":checked"), "{err}");
+        assert!(compile_template("<button @click=\"go\">x</button>").is_ok());
+    }
+
     /// Fuzz-style smoke test: the compiler must return Ok/Err for any input, never panic.
     #[test]
     fn a_stray_slash_inside_an_open_tag_terminates() {

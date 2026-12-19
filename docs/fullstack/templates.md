@@ -73,6 +73,9 @@ Prefix any HTML attribute with `:` to bind a Luau expression:
 </a>
 ```
 
+`@if` and `@for` work around whole tags, not inside one: `<input @if (done) { checked } />` is a template error that
+names the fix. Write `:checked="done"` instead.
+
 Interpolation inside normal attributes also works:
 
 ```html

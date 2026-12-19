@@ -176,6 +176,12 @@ export function createDomNode(node) {
       el.setAttribute(k, "");
     } else if (k === "value" && ("value" in el)) {
       el.value = String(v);
+    } else if (k === "style" && typeof v === "object") {
+      for (const [prop, val] of Object.entries(v)) {
+        if (val == null || val === false) continue;
+        if (prop.startsWith("--") || prop.includes("-")) el.style.setProperty(prop, String(val));
+        else el.style[prop] = String(val);
+      }
     } else {
       el.setAttribute(k, String(v));
     }

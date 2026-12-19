@@ -83,20 +83,53 @@ pub async fn run_script(
     // finishing its work and printing.
     let _interrupt = IgnoreInterrupt::new();
 
-    let status = cmd
+    let execution = |source| RunnerError::Execution {
+        name: script_name.to_string(),
+        source,
+    };
+    let mut child = cmd
         .current_dir(project_dir)
         .env("OB_PACKAGES_DIR", &abs_packages_dir)
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
-        .status()
-        .await
-        .map_err(|source| RunnerError::Execution {
-            name: script_name.to_string(),
-            source,
-        })?;
+        .spawn()
+        .map_err(execution)?;
+
+    // `kill <pid of ob run start>` used to end this process and leave the server it started running, holding the
+    // port. A termination signal now goes on to the script, and this process waits for it to end.
+    #[cfg(unix)]
+    let status = {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term = signal(SignalKind::terminate()).ok();
+        let mut hup = signal(SignalKind::hangup()).ok();
+        let pid = child.id();
+        loop {
+            tokio::select! {
+                status = child.wait() => break status.map_err(execution)?,
+                _ = async { match term.as_mut() { Some(s) => { s.recv().await; } None => std::future::pending().await } } => {
+                    forward_signal(pid, libc::SIGTERM);
+                }
+                _ = async { match hup.as_mut() { Some(s) => { s.recv().await; } None => std::future::pending().await } } => {
+                    forward_signal(pid, libc::SIGHUP);
+                }
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let status = child.wait().await.map_err(execution)?;
 
     Ok(exit_code(&status))
+}
+
+#[cfg(unix)]
+fn forward_signal(pid: Option<u32>, sig: i32) {
+    if let Some(pid) = pid {
+        // SAFETY: `kill` only sends a signal to a process id this process started.
+        unsafe {
+            libc::kill(pid as i32, sig);
+        }
+    }
 }
 
 /// The exit code of a script; a script stopped by a signal reports `128 + signal`, as a shell does.

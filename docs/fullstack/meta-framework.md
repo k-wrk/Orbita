@@ -107,6 +107,9 @@ return {
 }
 ```
 
+A route can also have **only** `load` and no `.html` beside it: a `GET` runs `load`, and if it returns a response such as
+`ctx:redirect("/home")` that is what the client gets. Without a response (a plain table) the route answers `405`, as before.
+
 ```html
 <!-- src/apps/tasks/routes/index.html -->
 <h1>{{ heading }}</h1>

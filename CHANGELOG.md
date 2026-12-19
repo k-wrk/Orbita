@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A function written on one line compiles in islands.** `local function inc() state.n = state.n + 1 end` left its block open in the generated JavaScript, so the next function nested inside it and the island never ran, with no error from the compiler. One-line functions (including empty ones and `return function() ... end`) now close themselves.
+- **`style` as a table in islands.** `style={{ display = "none" }}` was written as `style="[object Object]"`; each property is now set on the element.
+- **A conditional inside a tag is an error that says what to do.** `<input @if (on) { checked } />` was copied into the page as loose text and the browser dropped the attribute. It is now a template error pointing to `:checked="cond"`. A page that did this and kept working before now answers `500` until the tag is fixed.
+- **A route with only `load` can redirect.** A file route with `load` and no `.html` answered `405` to a `GET` even when `load` returned `ctx:redirect(...)`, so redirect-only routes needed an empty template beside them.
+- **`[mail]` placeholders are expanded.** `from = "${MAIL_FROM:noreply@orbita.local}"` reached the log driver and the sender as that literal text, while `ob config show` printed the expanded value.
+- **`kill` on `ob run <script>` reaches the script.** A `SIGTERM` (or `SIGHUP`) ended `ob` and left the server the script had started running and holding its port; the signal is now passed on and `ob` waits for the script to end.
+
 ## [0.9.22] - 2026-12-19
 
 ### Fixed

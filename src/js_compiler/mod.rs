@@ -201,9 +201,16 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
         if indent == 0
             && raw_line.starts_with("return function(")
             && let Some(after_fn) = raw_line.strip_prefix("return function(")
-            && let Some((params_raw, _after_close)) = after_fn.split_once(')')
+            && let Some((params_raw, after_close)) = after_fn.split_once(')')
         {
             let params = strip_param_types(params_raw);
+            if let Some(body) = one_line_body(after_close) {
+                out.push_str(&format!(
+                    "export default function({params}) {{{}}}\n",
+                    one_line_js(&body)
+                ));
+                continue;
+            }
             out.push_str(&format!("export default function({params}) {{\n"));
             indent += 1;
             continue;
@@ -235,7 +242,7 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
                 .unwrap();
 
             if let Some((name_part, after_paren)) = rest.split_once('(')
-                && let Some((params_raw, _after_close)) = after_paren.split_once(')')
+                && let Some((params_raw, after_close)) = after_paren.split_once(')')
             {
                 let name = name_part.trim();
                 let params = strip_param_types(params_raw);
@@ -245,6 +252,13 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
                     ""
                 };
                 push_indent(&mut out, indent);
+                if let Some(body) = one_line_body(after_close) {
+                    out.push_str(&format!(
+                        "{export_kw}function {name}({params}) {{{}}}\n",
+                        one_line_js(&body)
+                    ));
+                    continue;
+                }
                 out.push_str(&format!("{export_kw}function {name}({params}) {{\n"));
                 indent += 1;
                 continue;
@@ -270,6 +284,31 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
     }
 
     Ok(out)
+}
+
+/// The body of a function written on one line (`local function inc() n = n + 1 end`): what follows the parameter list,
+/// without the closing `end` and without a return type. `None` when the line only opens a block.
+fn one_line_body(after_close: &str) -> Option<String> {
+    let tail = after_close.trim();
+    let body = if tail == "end" {
+        ""
+    } else {
+        tail.strip_suffix(" end")?
+    };
+    let mut body = body.trim();
+    // `function f(): number return 1 end`: drop a one-word return type.
+    if let Some(rest) = body.strip_prefix(':') {
+        body = rest.trim().split_once(' ').map_or("", |(_, b)| b.trim());
+    }
+    Some(body.to_string())
+}
+
+fn one_line_js(body: &str) -> String {
+    if body.is_empty() {
+        String::new()
+    } else {
+        format!(" {}; ", translate_statement(body))
+    }
 }
 
 fn push_indent(out: &mut String, indent: usize) {
@@ -348,6 +387,45 @@ end
         assert!(js.contains("export function signal(initial)"));
         assert!(js.contains("globalThis.__ob_rt"));
         assert!(js.contains("let state = reactive({ open: false });"));
+    }
+}
+
+#[cfg(test)]
+mod one_line_functions {
+    use super::*;
+
+    /// A function written on one line used to leave its block open, so the next function nested inside it and the
+    /// island never ran, with no error from the compiler.
+    #[test]
+    fn a_function_on_one_line_closes_itself() {
+        let src = "local state = reactive({ n = 0 })\n\
+local function inc() state.n = state.n + 1 end\n\
+local function dec() state.n = state.n - 1 end\n\
+local function noop() end\n\
+return function() return <b>{state.n}</b> end\n";
+        let js = compile_to_js(src, "c.luax").unwrap();
+        assert!(
+            js.contains("function inc() { state.n = state.n + 1; }"),
+            "{js}"
+        );
+        assert!(
+            js.contains("function dec() { state.n = state.n - 1; }"),
+            "{js}"
+        );
+        assert!(js.contains("function noop() {}"), "{js}");
+        assert!(
+            js.contains("export default function() { return ob_jsx(\"b\""),
+            "{js}"
+        );
+        let opens = js.matches('{').count();
+        let closes = js.matches('}').count();
+        assert_eq!(opens, closes, "unbalanced braces:\n{js}");
+    }
+
+    #[test]
+    fn a_function_that_opens_a_block_still_does() {
+        let js = compile_to_js("local function f(a)\n    return a\nend\n", "c.tyl").unwrap();
+        assert!(js.contains("function f(a) {\n"), "{js}");
     }
 }
 

@@ -160,6 +160,23 @@ impl OrbRouter {
                     props.set("data", loader_data)?;
                     props.set("ctx", ctx_tbl.clone())?;
                     page_fn.call_async::<Value>(props).await?
+                } else if (method == "GET" || method == "HEAD")
+                    && let Some(loader_fn) = route_load_fn(&tbl)?
+                {
+                    // A route with only `load` and no template: it can still answer with a redirect or any other
+                    // response, so a redirect-only route does not need an empty `.html` beside it.
+                    let lr = loader_fn.call_async::<Value>(ctx_tbl.clone()).await?;
+                    if is_special_response(&lr) {
+                        return Ok(lr);
+                    }
+                    return error_response(lua, ctx_tbl, 405, None, None, || {
+                        build_text_response(
+                            lua,
+                            "Method Not Allowed",
+                            405,
+                            "text/plain; charset=utf-8",
+                        )
+                    });
                 } else {
                     return error_response(lua, ctx_tbl, 405, None, None, || {
                         build_text_response(
