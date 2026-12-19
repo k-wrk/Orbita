@@ -360,6 +360,8 @@ storage.root
 ob add
 ob agent
 ob agent ignore
+ob agent log
+ob agent log --json
 ob agent skills
 ob agent skills --update
 ob agent skills --yes

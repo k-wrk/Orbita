@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: d60ce63855b9ff38 -->
+<!-- surface-hash: b9004a273376091a -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -39,6 +39,15 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 `ob fmt --check` catch syntax and layout drift.
 
 ---
+
+## 0.9.21
+
+### 🟢 Agent mode and an audit log (optional)
+
+`ORBITA_AGENT=1`, or `[agent] mode = true` in `ob.toml`, turns on agent mode: permissions come from `[permissions]` alone
+(no `--allow-*` flag, no `allow_all`, no network unless `net` is listed, writes only inside the project) and every `ob`
+command appends one line to `storage/logs/agent.log`, which `ob agent log` shows. Without the mode nothing changes. See
+[Agent mode and the audit log](docs/guides/agent-mode.md).
 
 ## 0.9.20
 

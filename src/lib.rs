@@ -14,6 +14,7 @@
 )]
 
 pub mod agent_ignore;
+pub mod agent_mode;
 pub mod agent_skills;
 pub mod bundler;
 pub mod cli;

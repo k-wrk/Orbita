@@ -5,24 +5,29 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum PermissionError {
-    #[error("permission denied: read access to '{target}'. Run again with `--allow-read` or `-A`")]
+    #[error("permission denied: read access to '{target}'. {}", how_to_allow("read", .target))]
     ReadDenied { target: String },
 
-    #[error(
-        "permission denied: write access to '{target}'. Run again with `--allow-write` or `-A`"
-    )]
+    #[error("permission denied: write access to '{target}'. {}", how_to_allow("write", .target))]
     WriteDenied { target: String },
 
-    #[error(
-        "permission denied: network access to '{target}'. Run again with `--allow-net` or `-A`"
-    )]
+    #[error("permission denied: network access to '{target}'. {}", how_to_allow("net", .target))]
     NetDenied { target: String },
 
-    #[error("permission denied: env access to '{target}'. Run again with `--allow-env` or `-A`")]
+    #[error("permission denied: env access to '{target}'. {}", how_to_allow("env", .target))]
     EnvDenied { target: String },
 
-    #[error("permission denied: run subprocess '{target}'. Run again with `--allow-run` or `-A`")]
+    #[error("permission denied: run subprocess '{target}'. {}", how_to_allow("run", .target))]
     RunDenied { target: String },
+}
+
+/// What to do about a denial: the flag, or in agent mode the `[permissions]` entry to add.
+fn how_to_allow(kind: &str, target: &str) -> String {
+    if crate::agent_mode::active() {
+        crate::agent_mode::hint(kind, target)
+    } else {
+        format!("Run again with `--allow-{kind}` or `-A`")
+    }
 }
 
 /// State of a granular permission (Deno style).

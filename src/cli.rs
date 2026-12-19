@@ -97,6 +97,9 @@ impl PermissionFlags {
 
     /// Resolves effective permissions: explicit CLI flags override `ob.toml` `[permissions]`.
     pub fn resolve_with_manifest(&self, project_dir: &std::path::Path) -> Permissions {
+        if crate::agent_mode::active() {
+            return crate::agent_mode::permissions(project_dir);
+        }
         if self.has_explicit_flags() {
             return self.to_permissions();
         }
@@ -695,6 +698,13 @@ pub enum AgentCommands {
         /// Do not ask before replacing
         #[arg(long)]
         yes: bool,
+    },
+
+    /// Show the audit log of the commands run in agent mode, newest first
+    Log {
+        /// One JSON document on stdout
+        #[arg(long)]
+        json: bool,
     },
 }
 

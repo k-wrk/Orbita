@@ -20,6 +20,7 @@ Reference pages tell you what a function does. These tell you **what to do next*
 | Validate input | [Validation](validation.md) |
 | Update part of a page | [Pages that update](live-blocks.md) |
 | How Orbita treats AI agents | [Decisions: AI agents](agent-decisions.md) |
+| Limit and record what an agent runs | [Agent mode and the audit log](agent-mode.md) |
 | Return consistent errors | [Error Responses](error-responses.md) |
 | Pin the Orbita version a project needs, and install it | [One Orbita version per project](versions.md) |
 | Handle a deprecation warning | [Deprecations](deprecations.md) |

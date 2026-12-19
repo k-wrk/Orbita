@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Agent mode and an audit log** (AG-05). `ORBITA_AGENT=1` or `[agent] mode = true` in `ob.toml`: permissions come from `[permissions]` only (the `--allow-*` flags and `allow_all` are refused or ignored, no network unless `net` is listed, writes stay inside the project), and a denial names the key to add. Every `ob` command run in the mode appends one JSON line (time, command without secrets, exit code, duration) to `storage/logs/agent.log`; `ob agent log` (and `--json`) shows them, newest first. Without the mode nothing changes. The page [Agent mode and the audit log](docs/guides/agent-mode.md) says what it does not stop.
+
 ### Changed
 
 - **Generate first, edit second** is now a rule with the list of generators and what to do after one runs: in the `AGENTS.md` that `ob init` writes, in the `writing-orbita-apps` skill (a table of "I want X, run Y") and in the generators page. `ob agent skills --update` carries the skill to existing projects; an existing `AGENTS.md` is never rewritten.

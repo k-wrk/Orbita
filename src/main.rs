@@ -51,6 +51,34 @@ fn exit_quietly_on_closed_stdout() {
 #[tokio::main]
 async fn main() -> ExitCode {
     exit_quietly_on_closed_stdout();
+    let started = std::time::Instant::now();
+    let args: Vec<String> = std::env::args().collect();
+    let project = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let agent = orbita::agent_mode::init(&project);
+    let code = run_and_report().await;
+    if agent {
+        let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        orbita::agent_mode::record(&project, &args, exit_number(code), ms);
+    }
+    code
+}
+
+/// The number inside an `ExitCode` (it has no accessor): the last run of digits of its debug text.
+fn exit_number(code: ExitCode) -> i32 {
+    let text = format!("{code:?}");
+    let digits: String = text
+        .chars()
+        .rev()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(char::is_ascii_digit)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    digits.parse().unwrap_or(1)
+}
+
+async fn run_and_report() -> ExitCode {
     match run().await {
         Ok(code) => code,
         Err(err) => {
@@ -92,6 +120,11 @@ fn padding_for(is_terminal: bool, command: &Commands) -> bool {
 
 async fn run() -> Result<ExitCode> {
     let cwd = std::env::current_dir().context("failed to determine current working directory")?;
+
+    if orbita::agent_mode::active() {
+        let args: Vec<String> = std::env::args().collect();
+        orbita::agent_mode::refuse_allow_flags(&args)?;
+    }
 
     // A binary produced by `ob build --compile` runs its embedded app directly.
     if let Some(bundle) = bundler::try_load_embedded_bundle()? {
@@ -278,6 +311,7 @@ async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
         Commands::Agent { command } => match command {
             AgentCommands::Ignore => orbita::agent_ignore::run(&cwd)?,
             AgentCommands::Skills { update, yes } => orbita::agent_skills::run(&cwd, update, yes)?,
+            AgentCommands::Log { json } => orbita::agent_mode::show_log(&cwd, json)?,
         },
         Commands::Cache { command } => match command {
             CacheCommands::Clean { dry_run } => cache::cmd_cache_clean(dry_run)?,

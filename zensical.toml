@@ -128,6 +128,7 @@ nav = [
             { "Validation" = "guides/validation.md" },
             { "Pages that update" = "guides/live-blocks.md" },
             { "Decisions: AI agents" = "guides/agent-decisions.md" },
+            { "Agent mode and the audit log" = "guides/agent-mode.md" },
             { "Error Responses (Problem Details)" = "guides/error-responses.md" },
             { "Problem Types" = "problems/index.md" },
         ]},

@@ -219,6 +219,9 @@ pub struct Manifest {
 
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embed: Option<EmbedConfig>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<crate::agent_mode::AgentConfig>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -258,6 +261,7 @@ impl Manifest {
             embed: Some(EmbedConfig {
                 include: vec!["assets/**".to_string()],
             }),
+            agent: None,
         }
     }
 
