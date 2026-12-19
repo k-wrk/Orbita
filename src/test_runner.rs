@@ -487,6 +487,17 @@ pub async fn watch_tests(
     }
 }
 
+/// `*_test.lua`, `*_test.tyl`, `*.test.lua` and `*.test.tyl`, with or without their extension in the chunk name.
+fn is_test_file(name: &str) -> bool {
+    let stem = name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(name)
+        .trim_end_matches(".tyl")
+        .trim_end_matches(".lua");
+    stem.ends_with("_test") || stem.ends_with(".test")
+}
+
 fn collect_coverage(
     lua: &mlua::Lua,
     tracker: &crate::runtime::CoverageTracker,
@@ -494,6 +505,10 @@ fn collect_coverage(
 ) {
     let entries = tracker.0.lock().unwrap();
     for (file, key) in entries.iter() {
+        // The test files are not the code under test: counting them raised the percentage.
+        if is_test_file(file) {
+            continue;
+        }
         let Ok(func) = lua.registry_value::<mlua::Function>(key) else {
             continue;
         };
@@ -614,4 +629,28 @@ fn is_test_filename(name: &str) -> bool {
         || name.ends_with(".test.lua")
         || name.ends_with(".test.tyl")
         || name.ends_with(".test.luax")
+}
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::is_test_file;
+
+    #[test]
+    fn test_files_are_recognised_by_name() {
+        for yes in [
+            "src/apps/x/x_test.tyl",
+            "a/b.test.lua",
+            "x_test",
+            "c\\d_test.tyl",
+        ] {
+            assert!(is_test_file(yes), "{yes}");
+        }
+        for no in [
+            "src/apps/x/routes/index.tyl",
+            "src/lib/latest.tyl",
+            "contest.tyl",
+        ] {
+            assert!(!is_test_file(no), "{no}");
+        }
+    }
 }

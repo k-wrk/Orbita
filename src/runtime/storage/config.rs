@@ -4,12 +4,15 @@ pub(super) fn load_default_disks(ctx: &RuntimeContext) -> (String, HashMap<Strin
     let mut disks = HashMap::new();
     let mut default_disk = std::env::var("FILESYSTEM_DISK").unwrap_or_else(|_| "local".into());
 
-    // 1. Ler config.toml se existir
-    let cfg_path = ctx.project_dir.join("config.toml");
-    if let Ok(raw) = std::fs::read_to_string(&cfg_path)
-        && let Ok(val) = toml::from_str::<toml::Value>(&raw)
-        && let Some(st) = val.get("storage").and_then(|v| v.as_table())
-    {
+    // 1. The merged configuration (config.toml, the active profile and config.local.toml), so that a
+    // `[storage]` section in `config.test.toml` reaches the disks as well.
+    let val = crate::config::AppConfig::load_merged_toml(&ctx.project_dir);
+    let top_root = val
+        .get("storage")
+        .and_then(|s| s.get("root"))
+        .and_then(|r| r.as_str())
+        .map(|r| ctx.project_dir.join(r));
+    if let Some(st) = val.get("storage").and_then(|v| v.as_table()) {
         if let Some(d) = st.get("default").and_then(|v| v.as_str())
             && std::env::var("FILESYSTEM_DISK").is_err()
         {
@@ -74,7 +77,9 @@ pub(super) fn load_default_disks(ctx: &RuntimeContext) -> (String, HashMap<Strin
     // 2. Defaults & env overrides
     let local_root = std::env::var("STORAGE_ROOT")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| ctx.project_dir.join("storage/uploads"));
+        .ok()
+        .or(top_root)
+        .unwrap_or_else(|| ctx.project_dir.join("storage/uploads"));
     disks
         .entry("local".into())
         .or_insert(DiskConfig::Local { root: local_root });
@@ -98,4 +103,36 @@ pub(super) fn load_default_disks(ctx: &RuntimeContext) -> (String, HashMap<Strin
     }
 
     (default_disk, disks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `[storage] root` of the active configuration is where the default disk writes, so a test profile can keep
+    /// uploads out of the development folder.
+    #[test]
+    fn the_storage_root_of_the_configuration_is_the_default_disk() {
+        let dir = std::env::temp_dir().join(format!("ob-storage-root-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("config.toml"),
+            "[storage]\nroot = \"storage/elsewhere\"\n",
+        )
+        .unwrap();
+        let ctx = RuntimeContext {
+            project_dir: dir.clone(),
+            permissions: std::sync::Arc::new(crate::runtime::Permissions::allow_all()),
+            embedded_files: None,
+            script_args: std::sync::Arc::new(Vec::new()),
+        };
+        let (_, disks) = load_default_disks(&ctx);
+        std::fs::remove_dir_all(&dir).ok();
+        match disks.get("local") {
+            Some(DiskConfig::Local { root }) => {
+                assert!(root.ends_with("storage/elsewhere"), "{root:?}")
+            }
+            _ => panic!("no local disk"),
+        }
+    }
 }

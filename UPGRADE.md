@@ -48,7 +48,13 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 text and the browser dropped the attribute. It is now a template error that says what to write. If a page of yours
 did this, it answers `500` until you change the tag to `:checked="done"` (see [Templates](docs/fullstack/templates.md)).
 
+### 🟢 `on_delete` for foreign keys
+
+A resource field with `references` can say `on_delete = "cascade"` (or `set_null`, `restrict`). The migration gets `ON DELETE ...`; delete the parent and the database removes the children. Existing resources are unchanged until you add it, and `ob resource apply` writes the change as a migration.
+
 ### 🟢 Smaller fixes
+
+`ob test --coverage` now includes route files and leaves test files out, so the percentage changes. `[storage] root` and `[mail]` read `config.test.toml`. New: `router.rate_limit` option `methods`, lint `W009`.
 
 One-line functions and `style` tables compile in islands; a route with only `load` can redirect; `[mail]` placeholders
 are expanded; `kill` on `ob run <script>` reaches the script. Nothing to change in your code.

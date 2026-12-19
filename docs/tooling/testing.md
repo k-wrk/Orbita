@@ -64,7 +64,7 @@ A filter that matches nothing exits with status 1, so a typo cannot pass a CI jo
 ob test --watch
 ```
 
-- **Line coverage:** pass `--coverage` to print per-file line coverage for `.tyl`/`.lua` files, and optionally `--lcov <file>` to emit an LCOV report (zero overhead when omitted):
+- **Line coverage:** pass `--coverage` to print per-file line coverage for `.tyl`/`.lua` files (route files included, test files left out of the numbers), and optionally `--lcov <file>` to emit an LCOV report (zero overhead when omitted):
 
 ```bash
 ob test --coverage

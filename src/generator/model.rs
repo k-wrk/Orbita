@@ -12,6 +12,8 @@ pub struct FieldSpec {
     pub unique: bool,
     /// `ref=projects`: the column references `projects(id)`.
     pub references: Option<String>,
+    /// `on_delete=cascade` (or `set_null`, `restrict`): what deleting the referenced row does to this one.
+    pub on_delete: Option<String>,
     /// `in=todo,doing,done`: the only values the field accepts.
     pub one_of: Vec<String>,
     pub default: Option<String>,
@@ -102,6 +104,7 @@ pub fn parse_field(raw: &str) -> Result<FieldSpec> {
     })?;
     let (mut required, mut unique) = (false, false);
     let (mut references, mut one_of, mut default) = (None, Vec::new(), None);
+    let mut on_delete = None;
     for modifier in parts {
         let lower = modifier.to_ascii_lowercase();
         if let Some((key, value)) = modifier.split_once('=') {
@@ -111,10 +114,11 @@ pub fn parse_field(raw: &str) -> Result<FieldSpec> {
             }
             match key.to_ascii_lowercase().as_str() {
                 "ref" | "references" => references = Some(value.to_string()),
+                "on_delete" => on_delete = Some(value.to_ascii_lowercase()),
                 "in" => one_of = value.split(',').map(|v| v.trim().to_string()).collect(),
                 "default" => default = Some(value.to_string()),
                 other => bail!(
-                    "unknown modifier '{other}=' on field '{name}' (required, unique, ref=<table>, in=a,b,c, default=<value>)"
+                    "unknown modifier '{other}=' on field '{name}' (required, unique, ref=<table>, on_delete=cascade, in=a,b,c, default=<value>)"
                 ),
             }
             continue;
@@ -123,7 +127,7 @@ pub fn parse_field(raw: &str) -> Result<FieldSpec> {
             "required" | "not_null" => required = true,
             "unique" => unique = true,
             other => bail!(
-                "unknown modifier '{other}' on field '{name}' (required, unique, ref=<table>, in=a,b,c, default=<value>)"
+                "unknown modifier '{other}' on field '{name}' (required, unique, ref=<table>, on_delete=cascade, in=a,b,c, default=<value>)"
             ),
         }
     }
@@ -133,6 +137,7 @@ pub fn parse_field(raw: &str) -> Result<FieldSpec> {
         required,
         unique,
         references,
+        on_delete,
         one_of,
         default,
     })
@@ -212,6 +217,7 @@ fn model_columns(fields: &[FieldSpec]) -> Vec<ModelColumn> {
         unique: false,
         default_sql: None,
         references: None,
+        on_delete: None,
     }];
     for f in fields {
         cols.push(ModelColumn {
@@ -223,6 +229,7 @@ fn model_columns(fields: &[FieldSpec]) -> Vec<ModelColumn> {
             unique: f.unique,
             default_sql: None,
             references: None,
+            on_delete: None,
         });
     }
     cols.push(ModelColumn {
@@ -234,6 +241,7 @@ fn model_columns(fields: &[FieldSpec]) -> Vec<ModelColumn> {
         unique: false,
         default_sql: Some("(datetime('now'))".into()),
         references: None,
+        on_delete: None,
     });
     cols
 }

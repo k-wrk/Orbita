@@ -112,6 +112,7 @@ per_page = 50
 | `hidden` | Left out of every API response |
 | `expires_in = "1h"` | `datetime` field, SQL only, one per resource: when a row is created without a value it is set to now plus this long (`30s`, `15m`, `1h`, `7d`). The model gets `expired()` (a query) and `prune_expired()` (deletes the rows and returns how many) |
 | `references = "projects"` | Integer field, SQL only: `REFERENCES projects(id)` plus an index; a missing parent is a `422` (`invalid_reference`) |
+| `on_delete = "cascade"` | With `references`: what deleting the parent does to this row. `cascade` removes it, `set_null` clears the column (the field must not be required), `restrict` refuses the delete. Written as `ON DELETE ...` in the migration, so no cleanup code is needed. Shorthand: `ob g resource task project_id:integer:ref=projects:on_delete=cascade` |
 
 The file is checked before anything is written: an unknown key, a reserved or repeated name, a default
 of the wrong type, `min_length` above `max_length` or an `[admin]` list naming a missing field is

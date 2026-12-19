@@ -13,6 +13,8 @@ pub(super) struct ColumnSpec {
     pub(super) unique: bool,
     pub(super) default_sql: Option<String>,
     pub(super) references: Option<(String, String)>,
+    /// `CASCADE`, `SET NULL` or `RESTRICT`: what deleting the referenced row does to this one.
+    pub(super) on_delete: Option<String>,
 }
 
 impl ColumnSpec {
@@ -25,6 +27,7 @@ impl ColumnSpec {
             unique: false,
             default_sql: None,
             references: None,
+            on_delete: None,
         }
     }
 
@@ -99,6 +102,9 @@ impl ColumnSpec {
         }
         if let Some((ref r_tbl, ref r_col)) = self.references {
             parts.push(format!("REFERENCES {r_tbl}({r_col})"));
+            if let Some(action) = &self.on_delete {
+                parts.push(format!("ON DELETE {action}"));
+            }
         }
         parts.join(" ")
     }
@@ -190,6 +196,12 @@ impl UserData for ColumnBuilder {
                 .default_sql = Some(sql);
             Ok(ud)
         });
+        // `:on_delete("cascade" | "set_null" | "restrict")` after `:references(...)`.
+        methods.add_function("on_delete", |_, (ud, action): (AnyUserData, String)| {
+            let action = on_delete_sql(&action)?;
+            ud.borrow::<ColumnBuilder>()?.spec.lock().unwrap().on_delete = Some(action.into());
+            Ok(ud)
+        });
         methods.add_function(
             "references",
             |_, (ud, table, col): (AnyUserData, String, String)| {
@@ -206,6 +218,18 @@ impl UserData for ColumnBuilder {
     }
 }
 
+/// The SQL action for a `:on_delete(...)` name.
+pub fn on_delete_sql(name: &str) -> mlua::Result<&'static str> {
+    match name.to_ascii_lowercase().replace(' ', "_").as_str() {
+        "cascade" => Ok("CASCADE"),
+        "set_null" => Ok("SET NULL"),
+        "restrict" => Ok("RESTRICT"),
+        other => Err(mlua::Error::RuntimeError(format!(
+            "on_delete: unknown action '{other}' (expected 'cascade', 'set_null' or 'restrict')"
+        ))),
+    }
+}
+
 /// A column of a generated table (used by `ob g model` to write the migration).
 #[derive(Debug, Clone)]
 pub struct ModelColumn {
@@ -219,6 +243,8 @@ pub struct ModelColumn {
     pub default_sql: Option<String>,
     /// `REFERENCES table(column)`.
     pub references: Option<(String, String)>,
+    /// `CASCADE`, `SET NULL` or `RESTRICT` (see `on_delete_sql`).
+    pub on_delete: Option<String>,
 }
 
 /// `CREATE TABLE IF NOT EXISTS` for `table`, exactly as `conn:create_tables()` would emit it for
@@ -234,6 +260,7 @@ pub fn create_table_sql(table: &str, cols: &[ModelColumn], dialect: DbDialect) -
             spec.unique = c.unique;
             spec.default_sql = c.default_sql.clone();
             spec.references = c.references.clone();
+            spec.on_delete = c.on_delete.clone();
             spec.to_ddl_for(&c.name, dialect)
         })
         .collect();

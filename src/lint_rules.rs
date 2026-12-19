@@ -3,7 +3,7 @@
 //!
 //! `W005` `Model:delete(...)` that removes nothing · `W006` a template loop variable that hides a
 //! global · `W007` a table key written twice · `W008` `form.submit()`, which skips the `submit`
-//! event (use `requestSubmit()`).
+//! event (use `requestSubmit()`) · `W009` `{{ }}` inside an `on...="..."` attribute, which puts page data into JavaScript.
 
 use crate::fmt_lint::LintDiagnostic;
 use std::collections::HashSet;
@@ -122,6 +122,42 @@ pub fn lint_form_submit(file: &str, raw: &str) -> Vec<LintDiagnostic> {
                     i + 1,
                     "W008",
                     "`form.submit()` skips the `submit` event (and anything listening to it): use `form.requestSubmit()`",
+                ));
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// `{{ expr }}` inside an `onclick="..."`-style attribute. The template escapes HTML, not JavaScript: a name such as
+/// `O'Brien` is turned back into a quote by the browser before the script runs, so the text can break out of the string.
+pub fn lint_event_handler_interpolation(file: &str, raw: &str) -> Vec<LintDiagnostic> {
+    let mut out = Vec::new();
+    for (i, line) in raw.lines().enumerate() {
+        let bytes = line.as_bytes();
+        let mut from = 0;
+        while let Some(p) = line[from..].find(" on") {
+            let start = from + p + 3;
+            from = start;
+            let mut j = start;
+            while j < bytes.len() && bytes[j].is_ascii_lowercase() {
+                j += 1;
+            }
+            if j == start || bytes.get(j) != Some(&b'=') {
+                continue;
+            }
+            let Some(&q @ (b'"' | b'\'')) = bytes.get(j + 1) else {
+                continue;
+            };
+            let value = &line[j + 2..];
+            let end = value.find(q as char).unwrap_or(value.len());
+            if value[..end].contains("{{") || value.contains("{{") && !value.contains(q as char) {
+                out.push(diag(
+                    file,
+                    i + 1,
+                    "W009",
+                    "`{{ }}` inside an event attribute (`onclick`, `onsubmit`...) puts page data into JavaScript, and HTML escaping does not protect it: use a fixed text, or a `data-` attribute that the script reads",
                 ));
                 break;
             }
@@ -261,6 +297,18 @@ mod tests {
         );
         assert!(lint_loop_shadow("a.html", "@for (task of tasks) {").is_empty());
         assert!(lint_loop_shadow("a.html", "{{ t('title') }}").is_empty());
+    }
+
+    #[test]
+    fn data_inside_an_event_attribute_is_flagged_and_a_fixed_one_is_not() {
+        let bad = "<form onsubmit=\"return confirm('Remove {{ name }}?')\">";
+        assert_eq!(
+            codes(lint_event_handler_interpolation("a.html", bad)),
+            vec!["W009"]
+        );
+        let fine = "<form onsubmit=\"return confirm('Sure?')\" data-name=\"{{ name }}\">";
+        assert!(lint_event_handler_interpolation("a.html", fine).is_empty());
+        assert!(lint_event_handler_interpolation("a.html", "<p>one {{ x }}</p>").is_empty());
     }
 
     #[test]

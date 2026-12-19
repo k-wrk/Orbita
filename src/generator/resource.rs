@@ -156,6 +156,10 @@ pub struct Field {
     /// The table this integer column points at (`REFERENCES <table>(id)`, with an index). SQL only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub references: Option<String>,
+    /// What deleting the referenced row does to this one: `cascade` (this row goes too), `set_null` (the column
+    /// becomes null; the field must not be required) or `restrict` (the delete is refused). Needs `references`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_delete: Option<String>,
     /// A `datetime` field that marks when the row stops being valid: on create it defaults to now
     /// plus this long (`30m`, `1h`, `7d`). The model gets `expired()` and `prune_expired()`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -430,6 +434,26 @@ impl Resource {
                     )));
                 }
             }
+            if let Some(a) = &f.on_delete {
+                if f.references.is_none() {
+                    return Err(err(format!(
+                        "field '{}': on_delete needs references",
+                        f.name
+                    )));
+                }
+                if !matches!(a.as_str(), "cascade" | "set_null" | "restrict") {
+                    return Err(err(format!(
+                        "field '{}': on_delete '{a}': use cascade, set_null or restrict",
+                        f.name
+                    )));
+                }
+                if a == "set_null" && f.required {
+                    return Err(err(format!(
+                        "field '{}': on_delete = \"set_null\" needs a field that is not required",
+                        f.name
+                    )));
+                }
+            }
             if let Some(e) = &f.expires_in {
                 if f.kind != Kind::Datetime {
                     return Err(err(format!(
@@ -607,6 +631,7 @@ impl Resource {
                 hidden: false,
                 readonly: false,
                 references: s.references.clone(),
+                on_delete: s.on_delete.clone(),
                 expires_in: None,
             })
             .collect();

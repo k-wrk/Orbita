@@ -81,6 +81,11 @@ fn column(f: &Field) -> ModelColumn {
         unique: f.unique,
         default_sql: default_sql(f),
         references: f.references.clone().map(|t| (t, "id".to_string())),
+        on_delete: f
+            .on_delete
+            .as_deref()
+            .and_then(|a| crate::runtime::db::on_delete_sql(a).ok())
+            .map(String::from),
     }
 }
 
@@ -115,6 +120,7 @@ fn updated_at_column() -> ModelColumn {
         unique: false,
         default_sql: None,
         references: None,
+        on_delete: None,
     }
 }
 
@@ -128,6 +134,7 @@ fn table_columns(r: &Resource) -> Vec<ModelColumn> {
         unique: false,
         default_sql: None,
         references: None,
+        on_delete: None,
     }];
     cols.extend(r.fields.iter().map(column));
     cols.push(ModelColumn {
@@ -139,6 +146,7 @@ fn table_columns(r: &Resource) -> Vec<ModelColumn> {
         unique: false,
         default_sql: Some("(datetime('now'))".into()),
         references: None,
+        on_delete: None,
     });
     if r.timestamps {
         cols.push(updated_at_column());

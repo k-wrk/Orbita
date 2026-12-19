@@ -35,6 +35,22 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
             let path_prefix = opts
                 .as_ref()
                 .and_then(|o| o.get::<String>("path_prefix").ok());
+            // `methods = { "POST" }`: only these methods count (and can be refused); the others pass untouched, so a GET of
+            // a login page is not an attempt.
+            let methods: Option<Vec<String>> = opts
+                .as_ref()
+                .and_then(|o| o.get::<Table>("methods").ok())
+                .map(|t| {
+                    t.sequence_values::<String>()
+                        .flatten()
+                        .map(|m| m.to_ascii_uppercase())
+                        .collect()
+                });
+            // `page = true`: a browser (`Accept: text/html`) that is refused gets a small page instead of plain text.
+            let page = opts
+                .as_ref()
+                .and_then(|o| o.get::<bool>("page").ok())
+                .unwrap_or(false);
             // Whether `X-Forwarded-For` may be used to identify the client.
             //
             // That header is supplied by the client, so trusting it without a
@@ -100,6 +116,7 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
 
             lua.create_async_function(move |lua_owned, (ctx, next): (Table, Function)| {
                 let path_prefix = path_prefix.clone();
+                let methods = methods.clone();
                 let buckets = buckets.clone();
                 #[cfg(feature = "redis")]
                 let store = store.clone();
@@ -111,6 +128,15 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                 let redis_client = redis_client.clone();
                 async move {
                     let lua = &lua_owned;
+                    if let Some(ref methods) = methods {
+                        let method = ctx
+                            .get::<String>("method")
+                            .unwrap_or_default()
+                            .to_ascii_uppercase();
+                        if !methods.contains(&method) {
+                            return next.call_async::<Value>(()).await;
+                        }
+                    }
                     if let Some(ref prefix) = path_prefix {
                         let path = ctx.get::<String>("path").unwrap_or_default();
                         if !path.starts_with(prefix) {
@@ -210,6 +236,14 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                                 Some("rate_limited"),
                                 extras,
                             )?
+                        } else if page && ctx_accepts_html(&ctx) {
+                            crate::runtime::router::build_html_response(
+                                lua,
+                                Value::String(lua.create_string(format!(
+                                    "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Too many requests</title></head><body style=\"font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem\"><h1>Too many requests</h1><p>Please wait {window_secs} seconds and try again.</p></body></html>"
+                                ))?),
+                                429,
+                            )?
                         } else {
                             build_text_response(
                                 lua,
@@ -231,6 +265,14 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
         })?,
     )?;
     Ok(())
+}
+
+/// A browser asking for a page (`Accept` lists `text/html`).
+fn ctx_accepts_html(ctx: &Table) -> bool {
+    ctx.get::<Table>("headers")
+        .ok()
+        .and_then(|h| h.get::<String>("accept").ok())
+        .is_some_and(|a| a.contains("text/html"))
 }
 
 #[cfg(test)]
@@ -275,6 +317,36 @@ mod tests {
             assert(not ok2, "invalid on_error should error")
         "#,
             "@rl_redis_failmode",
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn methods_limit_which_requests_count_and_browsers_get_a_page() {
+        let rt =
+            OrbRuntime::new(PathBuf::from("."), Permissions::default(), None, Vec::new()).unwrap();
+        rt.eval_source(
+            r#"
+            local router = require("ob:router")
+            local app = router.new()
+                :use(router.rate_limit({ max = 1, window = 60, methods = { "POST" }, page = true }))
+                :get("/login", function(ctx) return ctx:text("form") end)
+                :post("/login", function(ctx) return ctx:text("done") end)
+            local h = app:handler()
+            -- GET never counts, however many there are
+            for _ = 1, 5 do
+                assert(h({ method = "GET", path = "/login", headers = {}, query = {} }).status == 200)
+            end
+            assert(h({ method = "POST", path = "/login", headers = {}, query = {} }).status == 200)
+            -- the second POST is refused: plain text for a script, a page for a browser
+            local plain = h({ method = "POST", path = "/login", headers = {}, query = {} })
+            assert(plain.status == 429 and plain.body == "429 Too Many Requests", tostring(plain.body))
+            local page = h({ method = "POST", path = "/login", headers = { accept = "text/html,*/*" }, query = {} })
+            assert(page.status == 429 and page.body:find("<h1>Too many requests</h1>", 1, true), tostring(page.body))
+            assert(page.headers["Retry-After"] == "60")
+        "#,
+            "@rl_methods",
         )
         .await
         .unwrap();

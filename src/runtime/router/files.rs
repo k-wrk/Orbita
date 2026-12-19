@@ -281,10 +281,28 @@ impl OrbRouter {
         let prepared = prepare_source(&raw_code, module_key)
             .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
 
-        let val: Value = lua
-            .load(&prepared)
-            .set_name(format!("@{module_key}"))
-            .eval()?;
+        // Under `ob test --coverage` the route files are measured too, like any other module.
+        let tracker = lua
+            .app_data_ref::<crate::runtime::CoverageTracker>()
+            .map(|t| t.clone());
+        let val: Value = if let Some(tracker) = tracker {
+            let func = lua
+                .load(&prepared)
+                .set_name(format!("@{module_key}"))
+                .into_function()?;
+            if let Ok(key) = lua.create_registry_value(func.clone()) {
+                tracker
+                    .0
+                    .lock()
+                    .unwrap()
+                    .push((module_key.to_string(), key));
+            }
+            func.call::<Value>(())?
+        } else {
+            lua.load(&prepared)
+                .set_name(format!("@{module_key}"))
+                .eval()?
+        };
 
         let reg_key = lua.create_registry_value(val.clone())?;
         let mut st = self

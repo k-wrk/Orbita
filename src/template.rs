@@ -472,7 +472,16 @@ impl<'a> TemplateCompiler<'a> {
                         static_buf.push(q as char);
                         flush_text(out, &mut static_buf);
                         let mut sub = TemplateCompiler::new(&val);
-                        let sub_code = sub.compile_block(false)?;
+                        let sub_code = sub.compile_block(false).map_err(|e| {
+                            let (line, col) = line_col(self.src, attr_start);
+                            let attr = self.src[attr_start..self.pos.min(attr_start + 24)]
+                                .split('=')
+                                .next()
+                                .unwrap_or("");
+                            anyhow::anyhow!(
+                                "{e} (in the attribute '{attr}' of '<{tag_name}>', line {line}, column {col})"
+                            )
+                        })?;
                         out.push_str(&sub_code);
                         static_buf.push(q as char);
                     } else {
@@ -599,6 +608,15 @@ impl<'a> TemplateCompiler<'a> {
     }
 }
 
+/// 1-based line and column of a byte offset.
+fn line_col(src: &str, offset: usize) -> (usize, usize) {
+    let end = offset.min(src.len());
+    let before = &src[..end];
+    let line = before.matches('\n').count() + 1;
+    let col = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
+    (line, col)
+}
+
 fn flush_text(out: &mut String, buf: &mut String) {
     if !buf.is_empty() {
         out.push_str(&format!(
@@ -628,6 +646,16 @@ fn lua_string_literal(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_error_inside_an_attribute_names_the_attribute_and_the_line() {
+        let src = "<p>x</p>\n<form onsubmit=\"return confirm('{{ \"a\" }}')\">\n</form>";
+        let err = compile_template(src).unwrap_err().to_string();
+        assert!(
+            err.contains("in the attribute 'onsubmit'") && err.contains("line 2"),
+            "{err}"
+        );
+    }
     /// `@if (...) { checked }` inside a tag used to be copied into the page as loose text.
     #[test]
     fn a_conditional_inside_a_tag_is_an_error_that_names_the_fix() {

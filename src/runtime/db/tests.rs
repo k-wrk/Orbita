@@ -177,3 +177,50 @@ async fn exposed_style_schema_dsl_dao_and_transaction() {
 
     rt.eval_source(script, "@ob_db_test").await.unwrap();
 }
+
+/// `references` with `on_delete`: the database itself removes (or clears) the rows that point at a deleted row,
+/// so no table is forgotten in a hand-written cleanup.
+#[test]
+fn on_delete_cascade_removes_the_children_in_the_database() {
+    use super::{DbDialect, ModelColumn, create_table_sql};
+    let col =
+        |name: &str, references: Option<(String, String)>, on_delete: Option<&str>| ModelColumn {
+            name: name.into(),
+            sql_type: "INTEGER",
+            primary_key: name == "id",
+            auto_increment: name == "id",
+            not_null: false,
+            unique: false,
+            default_sql: None,
+            references,
+            on_delete: on_delete.map(String::from),
+        };
+    let parent = create_table_sql("projects", &[col("id", None, None)], DbDialect::Sqlite);
+    let child = create_table_sql(
+        "tasks",
+        &[
+            col("id", None, None),
+            col(
+                "project_id",
+                Some(("projects".into(), "id".into())),
+                Some("CASCADE"),
+            ),
+        ],
+        DbDialect::Sqlite,
+    );
+    assert!(
+        child.contains("REFERENCES projects(id) ON DELETE CASCADE"),
+        "{child}"
+    );
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+    conn.execute_batch(&format!("{parent}; {child};")).unwrap();
+    conn.execute_batch("INSERT INTO projects (id) VALUES (1); INSERT INTO tasks (id, project_id) VALUES (1, 1), (2, 1);")
+        .unwrap();
+    conn.execute_batch("DELETE FROM projects WHERE id = 1;")
+        .unwrap();
+    let left: i64 = conn
+        .query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(left, 0);
+}

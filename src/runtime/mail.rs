@@ -48,16 +48,9 @@ fn load_default_mail_config(ctx: &RuntimeContext) -> MailConfig {
         resend_api_key: None,
     };
 
-    // 1. config.toml [mail]
-    let cfg_path = ctx.project_dir.join("config.toml");
-    if let Ok(raw) = std::fs::read_to_string(&cfg_path)
-        && let Ok(val) =
-            toml::from_str::<toml::Value>(&crate::config::interpolate_env_placeholders_with(
-                &raw,
-                &crate::config::load_dotenv_map(&ctx.project_dir),
-            ))
-        && let Some(m) = val.get("mail").and_then(|v| v.as_table())
-    {
+    // 1. The merged configuration: config.toml, the active profile and config.local.toml, placeholders expanded
+    let val = crate::config::AppConfig::load_merged_toml(&ctx.project_dir);
+    if let Some(m) = val.get("mail").and_then(|v| v.as_table()) {
         if let Some(s) = m.get("driver").and_then(|v| v.as_str()) {
             cfg.driver = s.to_string();
         }

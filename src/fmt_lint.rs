@@ -499,6 +499,9 @@ pub fn lint_source(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
         diags.extend(lint_hand_written_version(filename, raw));
         diags.extend(crate::lint_rules::lint_loop_shadow(filename, raw));
         diags.extend(crate::lint_rules::lint_form_submit(filename, raw));
+        diags.extend(crate::lint_rules::lint_event_handler_interpolation(
+            filename, raw,
+        ));
         return diags;
     }
 

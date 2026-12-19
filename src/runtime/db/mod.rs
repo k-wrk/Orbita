@@ -52,7 +52,7 @@ use pg_async::*;
 use pg_pipeline::*;
 use query::*;
 use schema::*;
-pub use schema::{ModelColumn, create_table_sql};
+pub use schema::{ModelColumn, create_table_sql, on_delete_sql};
 use table::*;
 use update::*;
 use validate::*;

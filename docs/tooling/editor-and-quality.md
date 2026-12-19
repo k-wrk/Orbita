@@ -48,6 +48,7 @@ The sharp-edge rules catch code that looks right, runs, and does something else:
 | `W006` | `@for (t of items)` where the loop variable is also a template global (`t`, `ctx`, `asset`, `flash`...) | another name |
 | `W007` | the same key twice in one table: the later value wins and the first is lost | one key |
 | `W008` | `form.submit()` in a script: it skips the `submit` event | `form.requestSubmit()` |
+| `W009` | `{{ }}` inside an `onclick="..."`-style attribute: HTML escaping does not protect JavaScript | a fixed text, or a `data-` attribute |
 
 ---
 

@@ -14,8 +14,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`on_delete` for foreign keys** (`on_delete = "cascade" | "set_null" | "restrict"` on a resource field with `references`, `:on_delete(...)` on a column, `ref=projects:on_delete=cascade` in the generator). It becomes `ON DELETE ...` in the migration, so deleting a project removes its tasks in the database and no table is forgotten in a hand-written cleanup.
+- **`router.rate_limit({ methods = { "POST" } })`**: only these methods count, so opening a login page is not an attempt. With `page = true`, a refused browser request (`Accept: text/html`) gets a small page instead of plain text; without it the answer is the plain text it always was.
+- **Lint `W009`**: `{{ }}` inside an event attribute (`onclick`, `onsubmit`...), where HTML escaping does not protect JavaScript.
+
+### Changed
+
+- **`ob test` warns when an exported `DATABASE_URL` or `CACHE_DRIVER` overrides `config.test.toml`.**
+- **`ob test --coverage` measures route files and leaves the test files out of the totals.** The percentage drops to what the app code really has.
+- **Template errors inside an attribute name the attribute and the line.**
+- **The generated model of a resource with `expires_in` fills the expiry on `Model:create`**, as the routes already did.
+
 ### Fixed
 
+- **`[storage] root` and `[mail]` follow the active profile.** `config.test.toml` now reaches the default disk and the mail settings; a test upload no longer lands in the development folder.
 - **A function written on one line compiles in islands.** `local function inc() state.n = state.n + 1 end` left its block open in the generated JavaScript, so the next function nested inside it and the island never ran, with no error from the compiler. One-line functions (including empty ones and `return function() ... end`) now close themselves.
 - **`style` as a table in islands.** `style={{ display = "none" }}` was written as `style="[object Object]"`; each property is now set on the element.
 - **A conditional inside a tag is an error that says what to do.** `<input @if (on) { checked } />` was copied into the page as loose text and the browser dropped the attribute. It is now a template error pointing to `:checked="cond"`. A page that did this and kept working before now answers `500` until the tag is fixed.

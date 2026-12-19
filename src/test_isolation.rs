@@ -59,6 +59,29 @@ fn project_uses_a_database(dir: &Path) -> bool {
 /// Warnings for a test run that would write to a real database. Empty when the run is isolated:
 /// `--database` was given, `config.test.toml` exists, or the project has no database.
 pub fn isolation_warnings(dir: &Path, database_flag: bool) -> Vec<String> {
+    let mut shadowed = shadowed_by_environment(dir, |k| std::env::var(k).ok());
+    shadowed.extend(isolation_warnings_for_config(dir, database_flag));
+    shadowed
+}
+
+/// Environment variables win over `config.test.toml`: an exported `DATABASE_URL` makes `ob test` use the
+/// development database without a word, and a test that passed on one machine fails on another.
+fn shadowed_by_environment(dir: &Path, env: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let Ok(test_cfg) = std::fs::read_to_string(dir.join("config.test.toml")) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (var, section) in [("DATABASE_URL", "[database]"), ("CACHE_DRIVER", "[cache]")] {
+        if env(var).is_some_and(|v| !v.trim().is_empty()) && test_cfg.contains(section) {
+            out.push(format!(
+                "{var} is set in your environment and overrides the {section} section of config.test.toml: the tests will not use the test configuration. Unset it (`unset {var}`) to run them in isolation."
+            ));
+        }
+    }
+    out
+}
+
+fn isolation_warnings_for_config(dir: &Path, database_flag: bool) -> Vec<String> {
     if database_flag || dir.join("config.test.toml").is_file() || !project_uses_a_database(dir) {
         return Vec::new();
     }
@@ -85,6 +108,23 @@ pub fn isolation_warnings(dir: &Path, database_flag: bool) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_exported_variable_that_shadows_the_test_config_is_reported() {
+        let dir = std::env::temp_dir().join(format!("ob-shadow-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("config.test.toml"),
+            "[database]\nurl = \":memory:\"\n",
+        )
+        .unwrap();
+        let env = |k: &str| (k == "DATABASE_URL" || k == "CACHE_DRIVER").then(|| "x".to_string());
+        let w = shadowed_by_environment(&dir, env);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("DATABASE_URL") && w[0].contains("unset"));
+        assert!(shadowed_by_environment(&dir, |_| None).is_empty());
+    }
 
     #[test]
     fn names_are_read_from_urls_and_paths() {

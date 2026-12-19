@@ -151,6 +151,9 @@ pub fn render_model(r: &Resource) -> String {
         }
         if let Some(t) = &f.references {
             line.push_str(&format!(":references({}, \"id\")", lua_str(t)));
+            if let Some(a) = &f.on_delete {
+                line.push_str(&format!(":on_delete({})", lua_str(a)));
+            }
         }
         out.push_str(&line);
         out.push_str(",\n");
@@ -160,14 +163,15 @@ pub fn render_model(r: &Resource) -> String {
         out.push_str("    updated_at = db.datetime(),\n");
     }
     out.push_str(&format!("}})\n\nconn:create_tables({class})\n\n"));
-    if let Some((f, _)) = r.expiry() {
+    if let Some((f, secs)) = r.expiry() {
         // A table object cannot be given methods, so the model is wrapped: the two new functions,
         // and every other call goes to the table. `os.date("!...")` is UTC in the format the
         // datetime columns hold, so the comparison is textual.
         out.push_str(&format!(
-            "-- Rows past their `{n}`. `expired()` is a query you can count or read; `prune_expired()` deletes\n-- them and returns how many went (`ob db prune` calls it for every resource that has one).\nlocal base = {class}\n\nlocal function cutoff()\n    return os.date(\"!%Y-%m-%d %H:%M:%S\")\nend\n\n{class} = setmetatable({{\n    expired = function()\n        return base:select():where(\"{n}\", \"<\", cutoff())\n    end,\n    prune_expired = function()\n        return conn:exec(\"DELETE FROM {t} WHERE {n} < ?\", {{ cutoff() }})\n    end,\n}}, {{\n    __index = function(_, key)\n        local member = base[key]\n        if type(member) == \"function\" then\n            return function(_, ...)\n                return member(base, ...)\n            end\n        end\n        return member\n    end,\n}})\n\n",
+            "-- Rows past their `{n}`. `expired()` is a query you can count or read; `prune_expired()` deletes\n-- them and returns how many went (`ob db prune` calls it for every resource that has one).\nlocal base = {class}\n\nlocal function cutoff()\n    return os.date(\"!%Y-%m-%d %H:%M:%S\")\nend\n\n{class} = setmetatable({{\n    -- `create` fills `{n}` (now plus its `expires_in`) when the caller sends none, so a row made from the model\n    -- expires like one made from the routes.\n    create = function(_, data)\n        data = data or {{}}\n        if data.{n} == nil then\n            data.{n} = os.date(\"!%Y-%m-%d %H:%M:%S\", os.time() + {secs})\n        end\n        return base:create(data)\n    end,\n    expired = function()\n        return base:select():where(\"{n}\", \"<\", cutoff())\n    end,\n    prune_expired = function()\n        return conn:exec(\"DELETE FROM {t} WHERE {n} < ?\", {{ cutoff() }})\n    end,\n}}, {{\n    __index = function(_, key)\n        local member = base[key]\n        if type(member) == \"function\" then\n            return function(_, ...)\n                return member(base, ...)\n            end\n        end\n        return member\n    end,\n}})\n\n",
             n = f.name,
-            t = table
+            t = table,
+            secs = secs
         ));
     }
     out.push_str(&format!("return {class}\n"));
