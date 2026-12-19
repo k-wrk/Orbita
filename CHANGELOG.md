@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ob test` writes a failed `to_equal` as `expected:` (green) and `received:` (red) with the tables spelled out.
 - `ob run <script>` and `ob cmd <name>` suggest the closest name when it is a typo.
 - The documentation links the benchmarks from the home page and the menu.
+- `ob` runs its commands on a thread with a 32 MiB stack: the 1 MiB stack of the Windows main thread overflowed in `ob init` once the command definition grew.
 - Tests: no escape codes in a pipe for 11 commands, `--color` over the environment, `--json` never painted.
 
 

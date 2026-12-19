@@ -47,8 +47,30 @@ fn exit_quietly_on_closed_stdout() {
     }));
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+/// The command runs on a thread with a roomy stack: the main thread of Windows has 1 MiB, and the
+/// future that dispatches every command (large in a debug build) does not fit in it.
+fn main() -> ExitCode {
+    let work = std::thread::Builder::new()
+        .name("ob-main".into())
+        .stack_size(32 * 1024 * 1024)
+        .spawn(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .map(|rt| rt.block_on(async_main()))
+        })
+        .expect("failed to start the main thread");
+    match work.join() {
+        Ok(Ok(code)) => code,
+        Ok(Err(e)) => {
+            eprintln!("failed to start the async runtime: {e}");
+            ExitCode::from(1)
+        }
+        Err(_) => ExitCode::from(101),
+    }
+}
+
+async fn async_main() -> ExitCode {
     exit_quietly_on_closed_stdout();
     let started = std::time::Instant::now();
     let args: Vec<String> = std::env::args().collect();
