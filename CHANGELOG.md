@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.22] - 2026-12-19
+
 ### Fixed
 
 - **`ob:broadcast` crosses workers** (RT-01). With `workers > 1`, a message published in one worker reached only the clients of that worker, and presence listed only its members (24% to 33% of the messages arrived with four workers). The parent process now relays what the workers publish over a loopback connection protected by a token: every worker delivers it, in the order it was published, presence is shared, a worker that starts later is told who is present, and a worker that dies takes its members off the list. `broadcast.to` still returns the subscribers of its own worker. The docs no longer say to use `workers = 1`.
@@ -1013,7 +1015,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.21...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.22...HEAD
+[0.9.22]: https://github.com/k-wrk/Orbita/compare/v0.9.21...v0.9.22
 [0.9.21]: https://github.com/k-wrk/Orbita/compare/v0.9.20...v0.9.21
 [0.9.20]: https://github.com/k-wrk/Orbita/compare/v0.9.19...v0.9.20
 [0.9.19]: https://github.com/k-wrk/Orbita/compare/v0.9.17...v0.9.19
