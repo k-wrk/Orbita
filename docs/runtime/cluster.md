@@ -50,6 +50,18 @@ same moment.
 and waits for all of them under **one deadline**, 8 seconds by default. Whatever still runs when it passes is killed.
 Set it with `ORBITA_SHUTDOWN_TIMEOUT` (seconds).
 
+## Channels across workers
+
+`ob:broadcast` keeps its subscribers in the memory of each worker. To make a message reach all of them, the parent runs a
+small relay on the loopback interface: a worker that uses `ob:broadcast` connects to it, sends what it publishes, and
+delivers what the others publish. Messages keep the order they were published in. The parent also holds the presence
+lists: a worker that starts later is told who is present, and when a worker dies its members leave and the others see
+`presence.left`.
+
+The connection is protected by a token that the parent puts in the environment of its workers
+(`ORBITA_RELAY`, `ORBITA_RELAY_TOKEN`); a process that does not have it is ignored. A server with `workers = 1` has no
+parent and no relay, and a worker started by hand does not connect. The relay covers the workers of one machine.
+
 ## Threads per worker
 
 Each worker runs the async runtime on its share of the CPUs: the CPUs the process may use divided by the number of workers, at least one. `TOKIO_WORKER_THREADS`, when set, is passed to the workers unchanged.

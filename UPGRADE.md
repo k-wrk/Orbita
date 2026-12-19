@@ -40,6 +40,15 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 0.9.22
+
+### 🟢 `ob:broadcast` crosses workers
+
+With `workers > 1`, a message published with `broadcast.to(...)` now reaches the clients of every worker, and presence
+lists are shared. Before, only the clients of the worker that ran the route received it. Nothing to change in your code;
+the `workers = 1` advice for realtime servers no longer applies. `broadcast.to` still returns the subscribers of its own
+worker, and a message now takes one extra hop through the parent. See [Workers](docs/runtime/cluster.md).
+
 ## 0.9.21
 
 ### 🟢 The agent kit says "generate first, edit second"

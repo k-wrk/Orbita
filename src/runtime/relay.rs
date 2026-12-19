@@ -434,6 +434,44 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_worker_that_dies_takes_its_members_off_the_list_and_the_others_hear_it() {
+        let addr = relay_with("t").await;
+        let b = leaked();
+        start(b, addr.clone(), "t".into());
+        let mut on_b = b.subscribe("presence:room");
+        settle().await;
+
+        // A stand-in for a worker: it says hello, announces a member and then disappears.
+        let mut raw = TcpStream::connect(&addr).await.unwrap();
+        let frames = [
+            Frame::Hello { token: "t".into() },
+            Frame::PresenceJoin {
+                channel: "presence:room".into(),
+                id: "ghost".into(),
+                info: serde_json::json!({ "name": "Gus" }),
+            },
+        ];
+        for f in frames {
+            let mut line = serde_json::to_string(&f).unwrap();
+            line.push('\n');
+            raw.write_all(line.as_bytes()).await.unwrap();
+        }
+        settle().await;
+        assert_eq!(b.members("presence:room").len(), 1);
+        drop(raw);
+        settle().await;
+        assert!(b.members("presence:room").is_empty(), "the member stayed");
+        let heard = tokio::time::timeout(Duration::from_secs(2), on_b.recv())
+            .await
+            .expect("nobody was told")
+            .unwrap();
+        assert!(
+            heard.contains("presence.left") && heard.contains("ghost"),
+            "{heard}"
+        );
+    }
+
     #[test]
     fn tokens_differ_and_are_long_enough() {
         let (a, b) = (new_token(), new_token());

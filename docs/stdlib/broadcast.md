@@ -2,10 +2,11 @@
 
 While raw WebSockets (`ob:http`) and SSE (`ctx:sse()`) give you low-level connections, **`ob:broadcast`** adds a high-level **channel, room, authorization, and presence** layer right inside the Orbita binary — no external Reverb or Pusher server required.
 
-> **Workers:** the channels, the subscribers and the presence lists live in the memory of one process. With `workers > 1`
-> (or `"auto"`) each worker has its own, so `broadcast.to(...)` reaches only the clients connected to the worker that ran
-> it, and a presence list shows only that worker's members. Run the realtime server with `workers = 1` until messages
-> cross workers (planned; not in this version).
+> **Workers:** with `workers > 1` (or `"auto"`) each worker keeps its own subscribers, and the parent process relays what
+> is published so that `broadcast.to(...)` reaches the clients of every worker, in the order it was published. Presence
+> lists are shared too, and a worker that dies takes its members off them. `broadcast.to(...)` still returns the number
+> of subscribers **in the worker that ran it**. The relay joins the workers of one machine; several machines need
+> something outside Orbita. See [Workers](../runtime/cluster.md).
 
 ## Channel Types
 

@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`ob:broadcast` crosses workers** (RT-01). With `workers > 1`, a message published in one worker reached only the clients of that worker, and presence listed only its members (24% to 33% of the messages arrived with four workers). The parent process now relays what the workers publish over a loopback connection protected by a token: every worker delivers it, in the order it was published, presence is shared, a worker that starts later is told who is present, and a worker that dies takes its members off the list. `broadcast.to` still returns the subscribers of its own worker. The docs no longer say to use `workers = 1`.
+
 ## [0.9.21] - 2026-12-19
 
 ### Added
