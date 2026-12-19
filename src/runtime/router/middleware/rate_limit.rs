@@ -107,7 +107,12 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                 Arc::new(Mutex::new(HashMap::new()));
             #[cfg(feature = "redis")]
             let redis_client: Option<Arc<redis::Client>> = if store == "redis" {
-                redis::Client::open(redis_url.as_str()).ok().map(Arc::new)
+                // A URL that cannot be parsed is a mistake to report now, not a limit to switch off in silence.
+                Some(Arc::new(redis::Client::open(redis_url.as_str()).map_err(|e| {
+                    mlua::Error::RuntimeError(format!(
+                        "router.rate_limit: invalid redis_url '{redis_url}': {e}"
+                    ))
+                })?))
             } else {
                 None
             };

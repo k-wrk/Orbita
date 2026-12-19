@@ -158,7 +158,7 @@ pub fn print_info(text: impl Display) {
     println!("{}", log_line(&Style::stdout(), Level::Info, text));
 }
 
-/// `ob 0.9.23 · dev · config.dev.toml`: the first line of `ob run` on a terminal.
+/// `ob 0.9.24 · dev · config.dev.toml`: the first line of `ob run` on a terminal.
 pub fn run_banner(st: &Style, project_dir: &std::path::Path) -> String {
     let (env, file) = crate::config_profile::active_profile(project_dir);
     let file = file.unwrap_or_else(|| "config.toml".to_string());

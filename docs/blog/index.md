@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.24: Hardening TLS](v0.9.24.md)** *(2026-12-19)*
+  TLS no longer falls back to plain HTTP when half-configured, `ob doctor` checks expiry and key, and the Redis rate limit gets its integration test.
 - **[Orbita v0.9.23: Closing the gaps](v0.9.23.md)** *(2026-12-19)*
   Islands get `ref`, `onMount` and `onCleanup` and redraw by patching; resources get nested membership and `on_delete`; a language per request; and a dozen fixes found while building a real app on Orbita.
 - **[Orbita v0.9.22: Realtime across workers](v0.9.22.md)** *(2026-12-19)*

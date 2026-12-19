@@ -14,6 +14,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.24] - 2026-12-19
+
+### Fixed
+
+- **A half-set TLS setting no longer starts the server on plain HTTP.** An incomplete or misspelled `tls` table, a lone `tls_cert`/`tls_key`, or `tls = false` is now an error that names the problem.
+- **`ob doctor` checks the certificate.** It fails on an expired certificate or a key that does not match, and warns when it expires in under 14 days; the server warns at startup too.
+- **A connection that never finishes the TLS handshake is dropped after 10 s**, and plain HTTP sent to the HTTPS port is named in the log.
+- **`router.rate_limit` with an invalid `redis_url` is an error at startup** instead of switching the limit off.
+
+### Added
+
+- Tests: a real TLS handshake (HTTP/1.1 and HTTP/2) with a self-signed certificate, the fail-closed cases, `ob doctor` on an expired certificate, and two processes sharing one Redis limit (runs when `ORBITA_TEST_REDIS_URL` is set).
+
+### Changed
+
+- The operating contract says that the Redis rate-limit store counts in a fixed window.
+
 ## [0.9.23] - 2026-12-19
 
 ### Added
@@ -1045,7 +1062,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.23...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.24...HEAD
+[0.9.24]: https://github.com/k-wrk/Orbita/compare/v0.9.23...v0.9.24
 [0.9.23]: https://github.com/k-wrk/Orbita/compare/v0.9.22...v0.9.23
 [0.9.22]: https://github.com/k-wrk/Orbita/compare/v0.9.21...v0.9.22
 [0.9.21]: https://github.com/k-wrk/Orbita/compare/v0.9.20...v0.9.21

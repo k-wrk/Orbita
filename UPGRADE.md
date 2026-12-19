@@ -40,6 +40,15 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 0.9.24
+
+### 🟡 An incomplete TLS setting is now an error
+
+`[server] tls_cert` without `tls_key` (or the reverse), `tls = { cert = "..." }` without `key`, a misspelled field
+(`certificate`) or `tls = false` used to start the server on plain HTTP without a word. They now stop it with a message
+that says what is wrong. If your app relied on that by accident, remove the setting or complete it. A valid pair is
+unchanged. `router.rate_limit` with an unparsable `redis_url` is an error too, instead of a limit that never applies.
+
 ## 0.9.23
 
 ### 🟡 `@if` or `@for` inside an HTML tag is now an error

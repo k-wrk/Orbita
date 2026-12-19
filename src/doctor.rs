@@ -125,11 +125,25 @@ fn check_tls(project_dir: &Path, cfg: &AppConfig) -> Vec<Check> {
     };
     let cert_p = resolve(cert_s);
     let key_p = resolve(key_s);
-    match crate::runtime::stdlib::http::tls::validate_tls_files(&cert_p, &key_p) {
-        Ok(n) => vec![Check::ok(
-            "tls",
-            format!("loaded {n} PEM certificate(s) from {cert_s}"),
-        )],
+    use crate::runtime::stdlib::http::tls::{Expiry, inspect_tls_files};
+    match inspect_tls_files(&cert_p, &key_p) {
+        Ok(info) => match info.expiry() {
+            Expiry::Expired => vec![Check::fail(
+                "tls",
+                format!("the certificate in {cert_s} has expired"),
+            )],
+            Expiry::Soon(days) => vec![Check::warn(
+                "tls",
+                format!("the certificate in {cert_s} expires in {days} day(s)"),
+            )],
+            Expiry::Fine => vec![Check::ok(
+                "tls",
+                format!(
+                    "loaded {} PEM certificate(s) from {cert_s}; the key matches",
+                    info.certificates
+                ),
+            )],
+        },
         Err(e) => vec![Check::fail("tls", format!("{e:#}"))],
     }
 }
