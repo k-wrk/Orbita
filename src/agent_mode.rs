@@ -114,7 +114,7 @@ fn inside_project(items: &[String], project_dir: &Path) -> PermissionState {
 /// The hint that replaces "run again with --allow-*" while the mode is on.
 pub fn hint(kind: &str, target: &str) -> String {
     let example = match kind {
-        "net" => format!("net = [\"{target}\"]"),
+        "net" => format!("net = [\"{}\"]", host_of(target)),
         "write" => "write = [\"storage\"]".to_string(),
         other => format!("{other} = [\"{target}\"]"),
     };
@@ -126,6 +126,13 @@ pub fn hint(kind: &str, target: &str) -> String {
             ""
         }
     )
+}
+
+/// `host:port` of a URL, or the text itself when it is not one: what a `net` entry names.
+fn host_of(target: &str) -> &str {
+    let rest = target.split_once("://").map_or(target, |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    authority.rsplit('@').next().unwrap_or(authority)
 }
 
 /// Agent mode does not take permissions from the command line.
@@ -376,6 +383,14 @@ mod tests {
             inside_project(&args(&["/etc"]), project),
             PermissionState::Denied
         );
+    }
+
+    #[test]
+    fn the_net_hint_names_a_host_and_not_a_url() {
+        assert_eq!(host_of("http://127.0.0.1:3000/path?x=1"), "127.0.0.1:3000");
+        assert_eq!(host_of("https://u:p@api.example.com/x"), "api.example.com");
+        assert_eq!(host_of("db.example.com:5432"), "db.example.com:5432");
+        assert!(hint("net", "https://api.example.com/v1").contains("net = [\"api.example.com\"]"));
     }
 
     #[test]
