@@ -6,6 +6,8 @@ This guide explains how to scale cleanly to multi-core machines and avoid common
 
 ---
 
+The numbers for each release, measured against other stacks with the method written down, are in the [benchmarks](https://k-wrk.github.io/orbita-bench/) repository (`k-wrk/orbita-bench`): HTTP, PostgreSQL and WebSockets, at one and four vCPU.
+
 ## 1. Multi-Core Architecture (`SO_REUSEPORT` Workers)
 
 A single Orbita process runs one Luau VM (with native JIT) inside a multi-threaded Tokio runtime. To utilize **4, 8, or 16+ CPU cores**, enable multi-core cluster mode via `workers` or `ORBITA_WORKERS`:

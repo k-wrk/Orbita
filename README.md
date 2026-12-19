@@ -22,7 +22,8 @@
     <a href="https://k-wrk.github.io/Orbita/typelua/">Learn TypeLua</a> •
     <a href="https://k-wrk.github.io/Orbita/fullstack/">Fullstack Guide</a> •
     <a href="https://k-wrk.github.io/Orbita/stdlib/overview/"><code>ob:*</code> Stdlib</a> •
-    <a href="https://k-wrk.github.io/Orbita/llms.txt"><code>llms.txt</code></a>
+    <a href="https://k-wrk.github.io/Orbita/llms.txt"><code>llms.txt</code></a> •
+    <a href="https://k-wrk.github.io/orbita-bench/">Benchmarks</a>
   </p>
 </div>
 

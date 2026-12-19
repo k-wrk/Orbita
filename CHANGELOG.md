@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The README and the performance guide link the benchmarks repository, `k-wrk/orbita-bench`, with the numbers of each release.
+
 ## [0.9.20] - 2026-12-18
 
 ### Changed
