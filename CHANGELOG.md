@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.21] - 2026-12-19
+
 ### Added
 
 - **Agent mode and an audit log** (AG-05). `ORBITA_AGENT=1` or `[agent] mode = true` in `ob.toml`: permissions come from `[permissions]` only (the `--allow-*` flags and `allow_all` are refused or ignored, no network unless `net` is listed, writes stay inside the project), and a denial names the key to add. Every `ob` command run in the mode appends one JSON line (time, command without secrets, exit code, duration) to `storage/logs/agent.log`; `ob agent log` (and `--json`) shows them, newest first. Without the mode nothing changes. The page [Agent mode and the audit log](docs/guides/agent-mode.md) says what it does not stop.
@@ -1007,7 +1009,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.20...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.21...HEAD
+[0.9.21]: https://github.com/k-wrk/Orbita/compare/v0.9.20...v0.9.21
 [0.9.20]: https://github.com/k-wrk/Orbita/compare/v0.9.19...v0.9.20
 [0.9.19]: https://github.com/k-wrk/Orbita/compare/v0.9.17...v0.9.19
 [0.9.17]: https://github.com/k-wrk/Orbita/compare/v0.9.16...v0.9.17

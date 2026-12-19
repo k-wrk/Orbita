@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.21: Agents on a leash](v0.9.21.md)** *(2026-12-19)*
+  Agent mode with narrower permissions and an audit log, `ob agent log`, and a clear "generate first, edit second" rule for agents.
 - **[Orbita v0.9.20: Faster under load](v0.9.20.md)** *(2026-12-18)*
   PostgreSQL waits release the worker, `db:batch`, supervised workers, a lighter request path, and `ob:broadcast` that delivers over WebSockets.
 - **[Orbita v0.9.19: Everyday work](v0.9.19.md)** *(2026-12-16)*

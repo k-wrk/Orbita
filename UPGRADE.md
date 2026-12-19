@@ -42,6 +42,10 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ## 0.9.21
 
+### 🟢 The agent kit says "generate first, edit second"
+
+The `AGENTS.md` that `ob init` writes and the `writing-orbita-apps` skill list the generators and say what to do after one runs. An existing `AGENTS.md` is never rewritten; `ob agent skills --update` brings the skill to a project that already has them.
+
 ### 🟢 Agent mode and an audit log (optional)
 
 `ORBITA_AGENT=1`, or `[agent] mode = true` in `ob.toml`, turns on agent mode: permissions come from `[permissions]` alone
