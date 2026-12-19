@@ -106,13 +106,14 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
             let buckets: Arc<Mutex<HashMap<String, Vec<std::time::Instant>>>> =
                 Arc::new(Mutex::new(HashMap::new()));
             #[cfg(feature = "redis")]
-            let redis_client: Option<Arc<redis::Client>> = if store == "redis" {
+            let redis_client: Option<Arc<super::redis_pool::Pool>> = if store == "redis" {
                 // A URL that cannot be parsed is a mistake to report now, not a limit to switch off in silence.
-                Some(Arc::new(redis::Client::open(redis_url.as_str()).map_err(|e| {
+                let client = redis::Client::open(redis_url.as_str()).map_err(|e| {
                     mlua::Error::RuntimeError(format!(
                         "router.rate_limit: invalid redis_url '{redis_url}': {e}"
                     ))
-                })?))
+                })?;
+                Some(Arc::new(super::redis_pool::Pool::new(client)))
             } else {
                 None
             };
@@ -176,26 +177,12 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                             let key = format!("{prefix}{ip}");
                             let fail_allow = on_error == "allow";
                             Some(match redis_client {
-                                Some(client) => {
-                                    let res =
-                                        tokio::task::spawn_blocking(move || -> Result<bool, String> {
-                                            let mut conn = client
-                                                .get_connection_with_timeout(
-                                                    std::time::Duration::from_secs(2),
-                                                )
-                                                .map_err(|e| e.to_string())?;
-                                            let count: i64 = redis::Script::new(
-                                                "local c = redis.call('INCR', KEYS[1]); \
-                                                 if c == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end; \
-                                                 return c",
-                                            )
-                                            .key(&key)
-                                            .arg(window_secs as i64)
-                                            .invoke(&mut conn)
-                                            .map_err(|e| e.to_string())?;
-                                            Ok((count as usize) <= max_req)
-                                        })
-                                        .await;
+                                Some(pool) => {
+                                    let res = tokio::task::spawn_blocking(move || {
+                                        pool.hit(&key, window_secs)
+                                            .map(|count| (count as usize) <= max_req)
+                                    })
+                                    .await;
                                     match res {
                                         Ok(Ok(ok)) => ok,
                                         _ => fail_allow,

@@ -59,10 +59,6 @@ fn the_current_version_has_all_its_release_pieces() {
         format!("README.md version badge for v{v}"),
     );
     need(
-        readme.contains(&format!("| **{v}** |")),
-        format!("README.md table row for {v}"),
-    );
-    need(
         read("docs/index.md").contains(&format!("v{v} • ")),
         format!("docs/index.md badge for v{v}"),
     );

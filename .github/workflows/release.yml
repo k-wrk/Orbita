@@ -4,11 +4,15 @@ on:
   push:
     tags:
       - "v*"
+  # Without a tag, a run only builds: it fills the dependency cache of the default branch, which the
+  # next tag can read (a tag cannot read the cache of an older tag, so every release started cold).
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to attach binaries to (e.g. v0.5.0)"
-        required: true
+        description: "Release tag to attach binaries to (e.g. v0.5.0). Leave empty to only warm the build cache."
+        required: false
+  schedule:
+    - cron: "0 5 * * 0"
 
 permissions:
   contents: write
@@ -42,6 +46,9 @@ jobs:
             archive: ob-windows-arm64.zip
 
     runs-on: ${{ matrix.os }}
+    env:
+      # A tag push or a manual run with a tag publishes; a scheduled or tagless run only warms the cache.
+      PUBLISH: ${{ (github.event_name == 'push' || inputs.tag != '') && 'true' || 'false' }}
     steps:
       # A manual run builds the tag it attaches to, not whatever main is.
       - uses: actions/checkout@v4
@@ -55,6 +62,8 @@ jobs:
 
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
 
       # The musl binary is built inside Alpine, where musl is the native libc: the vendored C and C++
       # code (aws-lc-sys, Luau) needs a musl-targeting g++ that Ubuntu's musl-tools does not provide.
@@ -73,7 +82,7 @@ jobs:
         run: cargo build --release --target ${{ matrix.target }}
 
       - name: Package (Unix)
-        if: runner.os != 'Windows'
+        if: env.PUBLISH == 'true' && runner.os != 'Windows'
         shell: bash
         run: |
           mkdir -p dist
@@ -82,7 +91,7 @@ jobs:
           shasum -a 256 "${{ matrix.archive }}" > "${{ matrix.archive }}.sha256"
 
       - name: Package (Windows)
-        if: runner.os == 'Windows'
+        if: env.PUBLISH == 'true' && runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
@@ -91,6 +100,7 @@ jobs:
           (Get-FileHash "${{ matrix.archive }}" -Algorithm SHA256).Hash + "  ${{ matrix.archive }}" | Out-File -Encoding ascii "${{ matrix.archive }}.sha256"
 
       - name: Upload to GitHub Release
+        if: env.PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -101,6 +111,7 @@ jobs:
   # One file with every checksum, so `sha256sum -c SHA256SUMS` verifies a whole download folder.
   checksums:
     needs: build
+    if: github.event_name == 'push' || inputs.tag != ''
     runs-on: ubuntu-latest
     steps:
       - name: Publish SHA256SUMS

@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://k-wrk.github.io/Orbita/"><img src="https://img.shields.io/badge/docs-k--wrk.github.io%2FOrbita-1d4ed8?style=flat-square" alt="Documentation" /></a>
-    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.25"><img src="https://img.shields.io/badge/version-v0.9.25-f59e0b?style=flat-square" alt="Version v0.9.25" /></a>
+    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.26"><img src="https://img.shields.io/badge/version-v0.9.26-f59e0b?style=flat-square" alt="Version v0.9.26" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/ci.yml?label=ci&style=flat-square" alt="CI Workflow" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/docs.yml?label=docs&style=flat-square" alt="Docs Workflow" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache-2.0 License" /></a>
@@ -184,41 +184,7 @@ ob worker --queue default --concurrency 8   # retries, timeouts and graceful SIG
 
 ---
 
-## Roadmap
-
-Orbita is heading to **v1.0.0**. Every release is summarised in
-[`CHANGELOG.md`](CHANGELOG.md):
-
-| Milestone | Theme |
-| :--- | :--- |
-| **0.6.0** | Foundations — CI gates, `ob doctor`, `ob routes`, security hardening, fuzzing, CLI tests |
-| **0.7.0** | Developer kit — full guides bundled in the binary, project scaffolding with `just`/`infra`, `ob g model`, schema-derived migrations |
-| **0.8.0** | Operations — health endpoints, Problem+JSON, `ob test --database`, `ob config show`, `ob db prepare` |
-| **0.9.0** | Stabilisation — task-oriented guides, polish, feature freeze |
-| **0.9.1** | English & safe defaults — English messages, `ob g locale`, secret checked at boot, tests off the dev database, surface snapshot |
-| **0.9.2** | Operability — request ids, migration lock, SIGTERM drain, the operating contract, PostgreSQL/MySQL fixes |
-| **0.9.3** | Distribution & tooling — `ob test --filter`, Linux ARM64 and checksums, MSRV in CI |
-| **0.9.4** | Column types — dates, decimals, JSON and UUIDs read and write on PostgreSQL and MySQL |
-| **0.9.5** | Trust — access log, guides checked by running them, tests on macOS and Windows, the 1.0 promise |
-| **0.9.7** | Resources — `resources/<name>.toml` generates model, CRUD routes, validation, migration and test for SQL or MongoDB; `ob resource diff` and `apply` follow your edits |
-| **0.9.6** | Queues — `ob worker`, retries and backoff, unique jobs, chains, batches, middleware, schedules; database, Redis, SQS and RabbitMQ drivers, or your own in Lua |
-| **0.9.8** | One version per project — `[project] orbita` in `ob.toml`, `ob` hands the command to the installed version that satisfies it, `ob install` and `ob self list`; the fixes of the first real app built end to end (resources with relations, async middlewares, `[cache]` applied) |
-| **0.9.9** | Security & reliability hardening — Mongo `update_one`/`delete_one` and filter recursion, non-blocking broadcast WebSockets, HTTP/2 cookie preservation, `check_net` authority parsing & queue enforcement, Redis/MySQL TLS via `rustls`, resource/admin hardening, Tailwind & installer fixes |
-| **0.9.10** | Async & testing — async page routes/layouts, real streaming SSE (`ctx:sse`), `ob test` auto-migrations, `--watch`, `--coverage`/`--lcov`, and derived network permissions |
-| **0.9.11** | Resources & queries — `[membership]` per-parent roles, `expires_in` + `ob db prune`, `ob:db` `:where_in()`, and `src/app.tyl` web scaffold |
-| **0.9.12** | Admin UI graduated — store-agnostic `admin.sources` (SQL, Mongo, memory), resource auto-config, offline themes, FK dropdowns, and `/admin/queue` |
-| **0.9.13** | Toolchain & Windows — `install.ps1` PowerShell installer, `ob upgrade`, `ob self prune`, and `ob.lock` Orbita version locking |
-| **0.9.14** | Production operations — shared Redis rate limiting, native TLS + ACME HTTP-01, Windows ARM64 & Linux musl binaries, and optional Cargo features per backend |
-| **0.9.16** | Distribution — the `orbita-cli` package name (Orbita is not published on crates.io), musl/Win-ARM64 targets, and Homebrew/Scoop/Winget manifest generator |
-| **0.9.17** | Surface audit — deprecated names and ACME serving removed, `ob_sha256$` hashes no longer verify, `problem+json` shape and module stability frozen, `UPGRADE.md` tied to the surface |
-| **0.9.25** | The terminal — colors and formatting on every command, `--color`, examples in `--help` |
-| **0.9.24** | Hardening — TLS fails closed, `ob doctor` checks the certificate, tests for TLS and the Redis rate limit |
-| **0.9.23** | Closing the gaps — islands with `ref`/`onMount` that redraw by patching, nested membership, `on_delete`, a language per request |
-| **0.9.22** | Realtime across workers — `ob:broadcast` and presence reach every worker, through a relay in the parent process |
-| **0.9.21** | Agents on a leash — agent mode with narrower permissions, an audit log and `ob agent log`; "generate first, edit second" in the agent kit |
-| **0.9.20** | Faster under load — PostgreSQL waits no longer hold a worker, `db:batch`, supervised workers, a faster request path, `ob:broadcast` delivers over WebSockets |
-| **0.9.19** | Everyday work — pages that update (`data-live`), validation with typed values, safer `ob db` commands, uploads, `ob:time`, Heroicons, a terminal panel for `ob run dev`, `--json` on `ob test`/`ob lint`/`ob db status`, `AGENTS.md` by default |
-| **1.0.0** | Stable — semantic versioning guarantee, distribution everywhere |
+## Stability
 
 Until 1.0, a minor version may change public APIs; a patch release never does. Breaking
 changes are always called out in the release notes and, with the steps to take, in

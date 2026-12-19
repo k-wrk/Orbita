@@ -40,6 +40,13 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 0.9.26
+
+### 🟢 Redis rate limit: connections kept, and a silent Redis no longer holds requests
+
+Nothing to change. `router.rate_limit` with `store = "redis"` now keeps up to 16 connections between requests and,
+when Redis does not answer, follows `on_error` after at most 3 seconds, then skips Redis for a second before trying again.
+
 ## 0.9.25
 
 ### 🟢 Colors on every command, and `--color`

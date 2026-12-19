@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.26: Steadier Redis, faster releases](v0.9.26.md)** *(2026-12-19)*
+  The Redis rate limit keeps its connections and no longer hangs on a silent Redis; the release workflow warms its build cache.
 - **[Orbita v0.9.25: The terminal](v0.9.25.md)** *(2026-12-19)*
   Colors and formatting on every command, `--color`, examples at the end of `--help`, and a spinner while it downloads.
 - **[Orbita v0.9.24: Hardening TLS](v0.9.24.md)** *(2026-12-19)*

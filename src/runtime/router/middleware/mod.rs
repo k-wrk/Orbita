@@ -5,6 +5,8 @@ mod csrf;
 mod locale;
 mod metrics;
 mod rate_limit;
+#[cfg(feature = "redis")]
+mod redis_pool;
 mod security_headers;
 mod signed_urls;
 

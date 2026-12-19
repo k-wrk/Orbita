@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.26] - 2026-12-19
+
+### Changed
+
+- **The Redis rate limit keeps its connections** (up to 16 idle) instead of opening one per request; a connection closed by the server is replaced once.
+- **A Redis that does not answer no longer holds requests**: connecting is capped at 3 s, reads and writes at 2 s, and after a failure the limit skips Redis for 1 s and follows `on_error` at once. At most one stuck connection attempt stays behind.
+- **The release workflow can warm its build cache** (weekly, or on demand without a tag), so a tag no longer compiles every dependency from nothing.
+- The README drops its `## Roadmap` table (the changelog has every release) and keeps the compatibility promise under `## Stability`.
+- Tests: connections reused (`total_connections_received`), a Redis that never answers costs one wait.
+
 ## [0.9.25] - 2026-12-19
 
 ### Added
@@ -1081,7 +1091,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.25...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.26...HEAD
+[0.9.26]: https://github.com/k-wrk/Orbita/compare/v0.9.25...v0.9.26
 [0.9.25]: https://github.com/k-wrk/Orbita/compare/v0.9.24...v0.9.25
 [0.9.24]: https://github.com/k-wrk/Orbita/compare/v0.9.23...v0.9.24
 [0.9.23]: https://github.com/k-wrk/Orbita/compare/v0.9.22...v0.9.23

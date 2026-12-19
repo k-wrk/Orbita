@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Prepare a release: bump the version and write every piece `tests/release_ready.rs` looks for.
 #
-#   scripts/release.sh X.Y.Z "Short title" "One line for the README table"
+#   scripts/release.sh X.Y.Z "Short title" "One line for the blog index"
 #
 # It changes files only. It never commits, pushes, tags or publishes: that stays with you
 # (see the steps in docs/ or your release guide). Run it on the release branch.
 set -euo pipefail
 
 if [ "$#" -ne 3 ]; then
-  echo "usage: scripts/release.sh X.Y.Z \"Short title\" \"One line for the README table\"" >&2
+  echo "usage: scripts/release.sh X.Y.Z \"Short title\" \"One line for the blog index\"" >&2
   exit 2
 fi
 NEW="$1"; TITLE="$2"; SUMMARY="$3"
@@ -84,7 +84,7 @@ edit("zensical.toml", nav)
 
 def readme(s):
     s = s.replace(f"releases/tag/v{old}", f"releases/tag/v{new}").replace(f"version-v{old}-", f"version-v{new}-").replace(f'alt="Version v{old}"', f'alt="Version v{new}"')
-    return once(s, "| **1.0.0** |", f"| **{new}** | {summary} |\n| **1.0.0** |", "the README table")
+    return s
 edit("README.md", readme)
 edit("docs/index.md", lambda s: once(s, f"v{old} • ", f"v{new} • ", "the docs badge"))
 print(f"{old} -> {new}: files written")
