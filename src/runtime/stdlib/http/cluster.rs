@@ -172,6 +172,7 @@ fn spawn_worker(
     args: &[String],
     id: usize,
     threads: Option<usize>,
+    relay: Option<&(String, String)>,
     events: &mut Events,
     pids: &mut HashMap<usize, u32>,
 ) -> std::io::Result<()> {
@@ -183,6 +184,11 @@ fn spawn_worker(
         .kill_on_drop(true);
     if let Some(n) = threads {
         command.env("TOKIO_WORKER_THREADS", n.to_string());
+    }
+    if let Some((addr, token)) = relay {
+        command
+            .env(crate::runtime::relay::ENV_ADDR, addr)
+            .env(crate::runtime::relay::ENV_TOKEN, token);
     }
     let mut child = command.spawn()?;
     if let Some(pid) = child.id() {
@@ -217,9 +223,31 @@ pub(super) async fn run(
         let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
         threads_per_worker(cpus, workers)
     });
+    // The workers keep their channels and presence in their own memory; the relay in this process joins them.
+    let relay = match crate::runtime::relay::bind().await {
+        Ok((listener, addr)) => {
+            let token = crate::runtime::relay::new_token();
+            tokio::spawn(crate::runtime::relay::serve(listener, token.clone()));
+            Some((addr, token))
+        }
+        Err(e) => {
+            eprintln!(
+                "ob: the broadcast relay could not start ({e}); channels stay inside each worker"
+            );
+            None
+        }
+    };
     for id in 1..=workers {
-        spawn_worker(&exe, &args, id, threads, &mut events, &mut pids)
-            .map_err(|e| mlua::Error::RuntimeError(format!("spawn worker {id}: {e}")))?;
+        spawn_worker(
+            &exe,
+            &args,
+            id,
+            threads,
+            relay.as_ref(),
+            &mut events,
+            &mut pids,
+        )
+        .map_err(|e| mlua::Error::RuntimeError(format!("spawn worker {id}: {e}")))?;
     }
 
     let mut stop = std::pin::pin!(shutdown_signal());
@@ -259,7 +287,15 @@ pub(super) async fn run(
                 schedule(&mut events, id, decision, &mut given_up, &policy);
             }
             Event::Spawn { id } => {
-                if let Err(e) = spawn_worker(&exe, &args, id, threads, &mut events, &mut pids) {
+                if let Err(e) = spawn_worker(
+                    &exe,
+                    &args,
+                    id,
+                    threads,
+                    relay.as_ref(),
+                    &mut events,
+                    &mut pids,
+                ) {
                     eprintln!("ob: could not start worker #{id}: {e}");
                     let decision = history.entry(id).or_default().decide(
                         Instant::now(),

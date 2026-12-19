@@ -1,10 +1,13 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, Once, OnceLock, RwLock};
 
 use mlua::{
     Function, Lua, LuaSerdeExt, ObjectLike, RegistryKey, Result as LuaResult, Table, Value,
 };
 use tokio::sync::broadcast;
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::runtime::relay::Frame;
 
 #[derive(Clone, Debug, serde::Serialize)]
 struct BroadcastRecord {
@@ -16,13 +19,54 @@ struct BroadcastRecord {
 pub(crate) struct BroadcastHub {
     channels: RwLock<HashMap<String, broadcast::Sender<String>>>,
     presence: RwLock<HashMap<String, HashMap<String, serde_json::Value>>>,
+    /// Where a worker of a cluster sends what it publishes; empty in a process that serves alone.
+    relay: OnceLock<UnboundedSender<Frame>>,
 }
 
 impl BroadcastHub {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             channels: RwLock::new(HashMap::new()),
             presence: RwLock::new(HashMap::new()),
+            relay: OnceLock::new(),
+        }
+    }
+
+    /// Connects this hub to the cluster relay. False when it already is.
+    pub(crate) fn attach_relay(&self, tx: UnboundedSender<Frame>) -> bool {
+        self.relay.set(tx).is_ok()
+    }
+
+    fn relay_send(&self, frame: Frame) {
+        if let Some(tx) = self.relay.get() {
+            let _ = tx.send(frame);
+        }
+    }
+
+    /// What another worker published or changed: applied here and not sent on again.
+    pub(crate) fn apply_remote(&self, frame: Frame) {
+        match frame {
+            Frame::Msg {
+                channel,
+                event,
+                data,
+            } => {
+                self.deliver(&channel, &event, data);
+            }
+            Frame::PresenceJoin { channel, id, info } => {
+                self.presence
+                    .write()
+                    .unwrap()
+                    .entry(channel)
+                    .or_default()
+                    .insert(id, info);
+            }
+            Frame::PresenceLeave { channel, id } => {
+                if let Some(members) = self.presence.write().unwrap().get_mut(&channel) {
+                    members.remove(&id);
+                }
+            }
+            Frame::Hello { .. } => {}
         }
     }
 
@@ -36,7 +80,18 @@ impl BroadcastHub {
             .clone()
     }
 
-    fn publish(&self, channel: &str, event: &str, data: serde_json::Value) -> usize {
+    /// Publishes to the subscribers of this process and, in a cluster, to those of the other workers.
+    pub(crate) fn publish(&self, channel: &str, event: &str, data: serde_json::Value) -> usize {
+        self.relay_send(Frame::Msg {
+            channel: channel.to_string(),
+            event: event.to_string(),
+            data: data.clone(),
+        });
+        self.deliver(channel, event, data)
+    }
+
+    /// Delivery to the subscribers of this process only.
+    fn deliver(&self, channel: &str, event: &str, data: serde_json::Value) -> usize {
         let envelope = serde_json::json!({
             "channel": channel,
             "event": event,
@@ -52,6 +107,11 @@ impl BroadcastHub {
     }
 
     pub(crate) fn join_presence(&self, channel: &str, member_id: String, info: serde_json::Value) {
+        self.relay_send(Frame::PresenceJoin {
+            channel: channel.to_string(),
+            id: member_id.clone(),
+            info: info.clone(),
+        });
         {
             let mut p = self.presence.write().unwrap();
             p.entry(channel.to_string())
@@ -71,6 +131,10 @@ impl BroadcastHub {
             p.get_mut(channel).and_then(|m| m.remove(member_id))
         };
         if let Some(info) = removed {
+            self.relay_send(Frame::PresenceLeave {
+                channel: channel.to_string(),
+                id: member_id.to_string(),
+            });
             self.publish(
                 channel,
                 "presence.left",
@@ -79,7 +143,7 @@ impl BroadcastHub {
         }
     }
 
-    fn members(&self, channel: &str) -> Vec<serde_json::Value> {
+    pub(crate) fn members(&self, channel: &str) -> Vec<serde_json::Value> {
         self.presence
             .read()
             .unwrap()
@@ -93,7 +157,11 @@ static HUB: OnceLock<BroadcastHub> = OnceLock::new();
 static FAKE_BROADCAST: OnceLock<Mutex<Option<Vec<BroadcastRecord>>>> = OnceLock::new();
 
 pub(crate) fn hub() -> &'static BroadcastHub {
-    HUB.get_or_init(BroadcastHub::new)
+    static RELAY: Once = Once::new();
+    let hub = HUB.get_or_init(BroadcastHub::new);
+    // A worker of a cluster connects to the parent's relay the first time the hub is used.
+    RELAY.call_once(|| crate::runtime::relay::start_from_env(hub));
+    hub
 }
 
 fn fake_broadcast_store() -> &'static Mutex<Option<Vec<BroadcastRecord>>> {

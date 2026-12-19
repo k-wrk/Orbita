@@ -22,12 +22,16 @@ impl Drop for Server {
 }
 
 fn start() -> Server {
+    start_workers(1)
+}
+
+fn start_workers(workers: usize) -> Server {
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
         .unwrap()
         .port();
-    let dir = std::env::temp_dir().join(format!("ob-realtime-ws-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ob-realtime-ws-{}-{workers}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -39,7 +43,7 @@ local broadcast = require("ob:broadcast")
 local app = router.new():post("/publish", function(ctx)
     return ctx:text(tostring(broadcast.to("public:t", "news", {{ n = 7 }})))
 end)
-http.serve({{ host = "127.0.0.1", port = {port}, ws = broadcast.ws_handler() }}, app:handler())
+http.serve({{ host = "127.0.0.1", port = {port}, workers = {workers}, ws = broadcast.ws_handler() }}, app:handler())
 "#
         ),
     )
@@ -127,4 +131,28 @@ fn a_subscriber_receives_what_a_route_publishes() {
     // the subscription survives: a second publish arrives too
     assert_eq!(publish(server.port), "1");
     assert!(ws_recv(&mut client).contains("news"));
+}
+
+/// With two workers the subscribers are spread over both, and a message published through one connection must reach all
+/// of them. Without the relay only the ones that share the publisher's worker got it (a quarter to a third with four
+/// workers). On a system that hands every connection to one worker (macOS) this cannot tell the difference; Linux can.
+#[cfg(unix)]
+#[test]
+fn with_several_workers_every_subscriber_gets_what_is_published() {
+    let server = start_workers(2);
+    let mut clients: Vec<TcpStream> = (0..16).map(|_| ws_connect(server.port)).collect();
+    for c in &mut clients {
+        ws_send(c, r#"{"action":"subscribe","channel":"public:t"}"#);
+        assert!(ws_recv(c).contains("subscribed"));
+    }
+    // The relay connects when a worker first uses the hub, which is the first subscription.
+    std::thread::sleep(Duration::from_millis(500));
+    publish(server.port);
+    for (i, c) in clients.iter_mut().enumerate() {
+        let message = ws_recv(c);
+        assert!(
+            message.contains(r#""event":"news""#),
+            "subscriber {i} of 16 got {message}"
+        );
+    }
 }
