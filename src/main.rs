@@ -114,6 +114,7 @@ fn padding_for(is_terminal: bool, command: &Commands) -> bool {
             | Commands::Doctor { json: true, .. }
             | Commands::Routes { json: true, .. }
             | Commands::Tasks { json: true }
+            | Commands::Completions { .. }
     )
 }
 
@@ -180,7 +181,10 @@ async fn run() -> Result<ExitCode> {
     // refusing.
     if !matches!(
         command,
-        Commands::Install { .. } | Commands::SelfCmd { .. } | Commands::Upgrade { .. }
+        Commands::Install { .. }
+            | Commands::SelfCmd { .. }
+            | Commands::Upgrade { .. }
+            | Commands::Completions { .. }
     ) {
         orbita::toolchain::dispatch_if_needed(&cwd, matches!(command, Commands::Doctor { .. }))?;
     }
@@ -242,6 +246,10 @@ async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
             return exec::run_target(&cwd, target, watch, no_tui, perms, args).await;
         }
         Commands::Config { command } => config::config(&cwd, command)?,
+        Commands::Completions { shell } => {
+            use clap::CommandFactory;
+            print!("{}", orbita::completions::script(shell, &Cli::command()));
+        }
         Commands::Tasks { json } => tasks::tasks(&cwd, json)?,
         Commands::Doctor { json, strict } => return doctor::doctor(&cwd, json, strict).await,
         Commands::Routes { file, json, perms } => routes::routes(&cwd, file, json, perms).await?,

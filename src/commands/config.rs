@@ -9,7 +9,12 @@ use crate::config_check;
 pub fn config(cwd: &Path, command: ConfigCommands) -> Result<()> {
     match command {
         ConfigCommands::Show { json } => {
-            print!("{}", config_check::show(cwd, json)?);
+            let text = config_check::show(cwd, json)?;
+            if json {
+                print!("{text}");
+            } else {
+                print!("{}", crate::style::toml(&text));
+            }
             config_check::enforce(cwd)
         }
     }

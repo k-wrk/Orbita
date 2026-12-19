@@ -35,7 +35,11 @@ pub async fn run_script(
             String::from(" (no scripts defined)")
         } else {
             let names: Vec<&str> = manifest.scripts.keys().map(String::as_str).collect();
-            format!("\n  available scripts: {}", names.join(", "))
+            format!(
+                "\n  available scripts: {}{}",
+                names.join(", "),
+                crate::style::did_you_mean(script_name, names.iter().copied())
+            )
         };
         return Err(RunnerError::ScriptNotFound {
             name: script_name.to_string(),

@@ -377,6 +377,8 @@ ob cache clean
 ob cache clean --color
 ob cmd
 ob cmd --allow-all
+ob completions
+ob completions --color
 ob config
 ob config --color
 ob config show

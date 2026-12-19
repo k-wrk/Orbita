@@ -115,3 +115,87 @@ fn json_is_one_document_and_never_painted() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn config_show_and_build_are_painted_on_request_and_plain_in_a_pipe() {
+    let dir = project("cfg");
+    let plain = ob(&dir, &["config", "show"], &[]);
+    assert!(
+        !plain.contains(ESC),
+        "config show leaked escapes: {plain:?}"
+    );
+    let colored = ob(&dir, &["--color", "always", "config", "show"], &[]);
+    assert!(colored.contains(ESC), "config show not painted");
+    // The same text once the escapes are gone.
+    let mut stripped = String::new();
+    let mut chars = colored.chars();
+    while let Some(c) = chars.next() {
+        if c == ESC {
+            for n in chars.by_ref() {
+                if n == 'm' {
+                    break;
+                }
+            }
+        } else {
+            stripped.push(c);
+        }
+    }
+    assert_eq!(stripped.trim(), plain.trim());
+    let json = ob(
+        &dir,
+        &["--color", "always", "config", "show", "--json"],
+        &[],
+    );
+    assert!(!json.contains(ESC), "--json must stay plain");
+}
+
+#[test]
+fn a_mistyped_script_name_gets_a_suggestion() {
+    let dir = project("didyoumean");
+    let manifest = dir.join("ob.toml");
+    let mut text = std::fs::read_to_string(&manifest).unwrap();
+    assert!(
+        text.contains("[scripts]"),
+        "init no longer writes [scripts]"
+    );
+    text = text.replacen("[scripts]", "[scripts]\ndeploy = \"echo deploying\"", 1);
+    std::fs::write(&manifest, text).unwrap();
+    let out = ob(&dir, &["run", "deplyo"], &[]);
+    assert!(
+        out.contains("did you mean `deploy`"),
+        "no suggestion: {out}"
+    );
+}
+
+#[test]
+fn completions_cover_every_shell_and_nested_commands() {
+    let dir = project("completions");
+    for shell in ["bash", "zsh", "fish", "powershell"] {
+        let out = ob(&dir, &["completions", shell], &[]);
+        assert!(out.contains("migrate"), "{shell}: no db migrate");
+        let flag = if shell == "fish" {
+            "-l color"
+        } else {
+            "--color"
+        };
+        assert!(out.contains(flag), "{shell}: no --color");
+        assert!(!out.contains(ESC), "{shell}: escapes in the script");
+    }
+}
+
+#[test]
+fn a_failed_to_equal_shows_expected_and_received() {
+    let dir = project("diff");
+    std::fs::write(
+        dir.join("eq_test.lua"),
+        "test('same', function() expect({a = 1, b = {2}}).to_equal({a = 1, b = {3}}) end)\n",
+    )
+    .unwrap();
+    let out = ob(&dir, &["test", "eq_test.lua"], &[]);
+    assert!(out.contains("expected:"), "no expected line: {out}");
+    assert!(out.contains("received:"), "no received line: {out}");
+    assert!(
+        out.contains("b = { 3 }") || out.contains("[1] = 3"),
+        "{out}"
+    );
+}

@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A spinner** on a terminal while `ob install`/`ob upgrade` download. A pipe or a CI log sees none.
 - **`--json`** on `ob tree` and `ob self list`.
 - On Windows the console is put in ANSI mode at start.
+- **`ob completions bash|zsh|fish|powershell`**: a completion script for subcommands (nested too) and flags, generated from the same definition as `--help`.
+- `ob config show` colors the TOML (sections, keys, strings, numbers, masked secrets); `ob build` ends with a summary line (what, size, time); `ob queue failed` and the other `ob queue` and `ob db` messages follow the palette.
+- `ob test` writes a failed `to_equal` as `expected:` (green) and `received:` (red) with the tables spelled out.
+- `ob run <script>` and `ob cmd <name>` suggest the closest name when it is a typo.
+- The documentation links the benchmarks from the home page and the menu.
 - Tests: no escape codes in a pipe for 11 commands, `--color` over the environment, `--json` never painted.
 
 

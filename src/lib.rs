@@ -19,6 +19,7 @@ pub mod agent_skills;
 pub mod bundler;
 pub mod cli;
 pub mod commands;
+pub mod completions;
 pub mod config;
 pub mod config_check;
 pub mod config_profile;

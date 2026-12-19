@@ -192,14 +192,14 @@ pub fn command(lua: &Lua, args: &[String]) -> anyhow::Result<()> {
                     .as_deref()
                     .and_then(|e| e.lines().next())
                     .unwrap_or("");
+                let st = crate::style::Style::stdout();
                 println!(
-                    "{:>6}  {:<10} {:<24} {}/{} tries  {}",
-                    j.id.text(),
-                    j.queue,
-                    j.name,
-                    j.attempts,
-                    j.tries,
-                    first_line
+                    "{}  {} {} {}  {}",
+                    st.bold(format!("{:>6}", j.id.text())),
+                    st.cyan(format!("{:<10}", j.queue)),
+                    format_args!("{:<24}", j.name),
+                    st.yellow(format!("{}/{} tries", j.attempts, j.tries)),
+                    st.red(first_line)
                 );
             }
         }
@@ -211,20 +211,26 @@ pub fn command(lua: &Lua, args: &[String]) -> anyhow::Result<()> {
                 rt.driver.retry(lua, Some(&job_id(target)))
             }
             .map_err(map)?;
-            println!("{n} job(s) put back in the queue");
+            println!(
+                "{}",
+                crate::style::ok(format!("{n} job(s) put back in the queue"))
+            );
         }
         "forget" => {
             let target = arg(1).ok_or_else(|| anyhow::anyhow!("usage: ob queue forget <id>"))?;
             let id = job_id(target);
             if rt.driver.forget(lua, &id).map_err(map)? {
-                println!("forgot job {target}");
+                println!("{}", crate::style::ok(format!("forgot job {target}")));
             } else {
                 anyhow::bail!("no failed job with id {target}");
             }
         }
         "flush" => println!(
-            "{} failed job(s) removed",
-            rt.driver.flush(lua).map_err(map)?
+            "{}",
+            crate::style::ok(format!(
+                "{} failed job(s) removed",
+                rt.driver.flush(lua).map_err(map)?
+            ))
         ),
         "prune" => {
             let (done, failed) = retention(&ctx);
@@ -237,13 +243,18 @@ pub fn command(lua: &Lua, args: &[String]) -> anyhow::Result<()> {
                     now - (failed as i64) * 1000,
                 )
                 .map_err(map)?;
-            println!("{n} job(s) removed");
+            println!("{}", crate::style::ok(format!("{n} job(s) removed")));
         }
         "pause" | "resume" => {
             let paused = arg(0) == Some("pause");
             let q = queue_arg.unwrap_or("default");
             rt.driver.set_paused(lua, q, paused).map_err(map)?;
-            println!("queue {q} {}", if paused { "paused" } else { "resumed" });
+            let word = if paused {
+                crate::style::warn("paused")
+            } else {
+                crate::style::ok("resumed")
+            };
+            println!("queue {} {word}", crate::style::Style::stdout().cyan(q));
         }
         other => anyhow::bail!(
             "unknown queue command '{other}'. Try: stats, failed, retry, forget, flush, prune, pause, resume, check-driver"

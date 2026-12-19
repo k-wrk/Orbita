@@ -105,3 +105,25 @@ From 0.9.25 every command is painted the same way, not only `ob test` and `ob do
 
 The colors are the 16 standard ones, so they follow the theme of your terminal, light or dark.
 
+### More in 0.9.25
+
+- `ob config show` tells the TOML apart: sections in bold cyan, keys in cyan, strings green, numbers and booleans
+  yellow, and masked secrets (`"***"`) in bold red. `--json` stays plain.
+- `ob build` ends with one line: what it wrote, the size and how long it took.
+- `ob queue failed` colors the queue, the tries and the error; the other `ob queue` and `ob db` messages follow the palette.
+- `ob test` shows a failed `expect(...).to_equal(...)` as two lines, `expected:` in green and `received:` in red,
+  with the tables written out.
+- `ob run <script>` and `ob cmd <name>` suggest the closest name (`did you mean`) when it is a typo.
+
+## Shell completions
+
+`ob completions <bash|zsh|fish|powershell>` prints a script that completes subcommands (nested ones too, such as
+`ob db migrate`) and flags. It is generated from the same definition as `--help`, so it never lags behind.
+
+```bash
+ob completions zsh > ~/.zfunc/_ob     # zsh: put ~/.zfunc in fpath, then run compinit
+eval "$(ob completions bash)"         # bash: try it in this session; add the line to ~/.bashrc
+ob completions fish | source          # fish: try it in this session
+```
+
+For zsh the script uses `bashcompinit`, so it completes words but does not show the one-line description of each.

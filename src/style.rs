@@ -245,6 +245,93 @@ pub fn kept(path: impl Display, note: impl Display) {
     println!("  {} {} {}", st.dim("="), st.cyan(path), st.dim(note));
 }
 
+/// `ob config show` output with the TOML told apart: sections in bold cyan, keys in cyan,
+/// strings green, numbers and booleans yellow, comments dimmed and masked secrets in bold red.
+pub fn toml(text: &str) -> String {
+    let st = Style::stdout();
+    if !st.is_on() {
+        return text.to_string();
+    }
+    text.lines()
+        .map(|line| toml_line(&st, line))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
+fn toml_line(st: &Style, line: &str) -> String {
+    let trimmed = line.trim_start();
+    let indent = &line[..line.len() - trimmed.len()];
+    if trimmed.starts_with('#') {
+        return format!("{indent}{}", st.dim(trimmed));
+    }
+    if trimmed.starts_with('[') {
+        return format!("{indent}{}", st.bold_cyan(trimmed));
+    }
+    match trimmed.split_once(" = ") {
+        Some((key, value)) => format!("{indent}{} = {}", st.cyan(key), toml_value(st, value)),
+        None => format!("{indent}{}", toml_value(st, trimmed)),
+    }
+}
+
+fn toml_value(st: &Style, value: &str) -> String {
+    let v = value.trim();
+    if v == "\"***\"" {
+        st.bold_red(value)
+    } else if v.starts_with('"') || v.starts_with('\'') {
+        st.green(value)
+    } else if v == "true" || v == "false" || v.parse::<f64>().is_ok() {
+        st.yellow(value)
+    } else {
+        value.to_string()
+    }
+}
+
+/// A line that reports success.
+pub fn ok(text: impl Display) -> String {
+    Style::stdout().green(text)
+}
+
+/// A line that reports something to look at.
+pub fn warn(text: impl Display) -> String {
+    Style::stdout().yellow(text)
+}
+
+/// The candidate closest to `name` when it is near enough to be a typo (a few edits), for a
+/// `did you mean` line.
+pub fn closest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let limit = (name.chars().count() / 3).clamp(2, 3);
+    candidates
+        .into_iter()
+        .map(|c| (edit_distance(name, c), c))
+        .filter(|(d, _)| *d <= limit)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, c)| c)
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cur = row[j + 1];
+            row[j + 1] = (prev + usize::from(ca != *cb)).min(row[j] + 1).min(cur + 1);
+            prev = cur;
+        }
+    }
+    row[b.len()]
+}
+
+/// ` Did you mean `x`?` for the end of an error, or nothing.
+pub fn did_you_mean<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> String {
+    match closest(name, candidates) {
+        Some(c) => format!("\n  did you mean `{c}`?"),
+        None => String::new(),
+    }
+}
+
 /// A line of guidance, such as the next command to run: dimmed, with `backticked` commands in cyan.
 pub fn hint(text: impl Display) -> String {
     let st = Style::stdout();
@@ -474,5 +561,14 @@ mod tests {
     fn plain_style_returns_the_text_untouched() {
         assert_eq!(Style::plain().bold_red("x"), "x");
         assert_eq!(Style::colored().bold_red("x"), "\x1b[1;31mx\x1b[0m");
+    }
+
+    #[test]
+    fn closest_finds_a_typo_and_ignores_the_unrelated() {
+        let names = ["build", "test", "deploy"];
+        assert_eq!(closest("biuld", names), Some("build"));
+        assert_eq!(closest("tset", names), Some("test"));
+        assert_eq!(closest("zzzzzz", names), None);
+        assert!(did_you_mean("deplyo", names).contains("`deploy`"));
     }
 }

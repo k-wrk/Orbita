@@ -211,6 +211,16 @@ pub enum Commands {
     /// Sync dependencies according to ob.toml and ob.lock
     Sync,
 
+    /// Print a completion script for a shell (bash, zsh, fish, powershell)
+    #[command(
+        after_help = "Examples:\n  ob completions zsh > ~/.zfunc/_ob      Install for zsh\n  eval \"$(ob completions bash)\"          Try it in the current bash session\n  ob completions fish | source           Try it in the current fish session"
+    )]
+    Completions {
+        /// The shell to generate the script for
+        #[arg(value_enum)]
+        shell: crate::completions::Shell,
+    },
+
     /// List the scripts of [scripts] in ob.toml, the ones `ob run <name>` runs
     Tasks {
         /// Machine-readable JSON output

@@ -25,6 +25,22 @@ local function __deep_equal(a, b)
     return true
 end
 
+local function __show(v, depth)
+    depth = depth or 0
+    if type(v) == "string" then return string.format("%q", v) end
+    if type(v) ~= "table" then return tostring(v) end
+    if depth >= 3 then return "{...}" end
+    local keys = {}
+    for k in pairs(v) do table.insert(keys, k) end
+    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    local parts = {}
+    for _, k in ipairs(keys) do
+        local key = type(k) == "string" and k or "[" .. tostring(k) .. "]"
+        table.insert(parts, key .. " = " .. __show(v[k], depth + 1))
+    end
+    return "{ " .. table.concat(parts, ", ") .. " }"
+end
+
 function describe(name, fn)
     local prev = __orb_suite
     if prev == "" then
@@ -55,7 +71,7 @@ function expect(actual)
         end,
         to_equal = function(expected)
             if not __deep_equal(actual, expected) then
-                error("tables/values are not equal", 2)
+                error("expected " .. __show(expected) .. ", got " .. __show(actual), 2)
             end
         end,
         to_contain = function(needle)
@@ -383,7 +399,9 @@ pub async fn run_tests(
                 total_failed += 1;
                 let err: String = entry.get("error")?;
                 say!("  {} {}", st.bold_red("[FAIL]"), st.bold(&name));
-                say!("         {}", st.red(&err));
+                for line in failure_lines(&st, &err) {
+                    say!("         {line}");
+                }
             }
         }
     }
@@ -447,6 +465,32 @@ pub async fn run_tests(
     }
 
     Ok(total_failed == 0 && !none_matched)
+}
+
+/// How a failure reads: `expected X, got Y` becomes two aligned lines, the wanted value in green and
+/// the received one in red; any other message stays one red line.
+fn failure_lines(st: &Style, err: &str) -> Vec<String> {
+    let first = err.lines().next().unwrap_or(err);
+    if let Some(rest) = first
+        .split_once(": ")
+        .map(|(_, r)| r)
+        .filter(|r| r.starts_with("expected "))
+    {
+        return split_expected(st, rest).unwrap_or_else(|| vec![st.red(err)]);
+    }
+    match split_expected(st, first) {
+        Some(lines) => lines,
+        None => vec![st.red(err)],
+    }
+}
+
+fn split_expected(st: &Style, text: &str) -> Option<Vec<String>> {
+    let body = text.strip_prefix("expected ")?;
+    let (want, got) = body.rsplit_once(", got ")?;
+    Some(vec![
+        format!("{} {}", st.dim("expected:"), st.green(want)),
+        format!("{} {}", st.dim("received:"), st.red(got)),
+    ])
 }
 
 /// Runs tests in `--watch` mode, re-running automatically when source or test files change.

@@ -15,6 +15,7 @@ pub fn cmd_build(
     embed: &[String],
     perms: crate::cli::PermissionFlags,
 ) -> Result<()> {
+    let started = std::time::Instant::now();
     let entry_path = if entry.is_absolute() {
         entry.to_path_buf()
     } else {
@@ -25,7 +26,11 @@ pub fn cmd_build(
         if let Ok(n) = js_compiler::compile_project_islands(project_dir)
             && n > 0
         {
-            println!("Compiled {n} island module(s) into public/islands/.");
+            println!(
+                "{} {n} island module(s) into {}",
+                crate::style::ok("Compiled"),
+                crate::style::Style::stdout().cyan("public/islands/")
+            );
         }
         let out_path = output.unwrap_or_else(|| {
             let stem = entry_path
@@ -47,12 +52,18 @@ pub fn cmd_build(
             perms.resolve_with_manifest(project_dir),
             embed,
         )?;
+        let st = crate::style::Style::stdout();
         println!(
-            "Compiled executable at {} ({}, {} script(s), {} embedded asset(s)).",
-            report.output_path.display(),
-            format_bytes(report.total_bytes),
-            report.script_files,
-            report.embedded_assets
+            "{} {} {}",
+            st.bold_green("Compiled executable"),
+            st.cyan(report.output_path.display()),
+            st.dim(format!(
+                "({}, {} script(s), {} embedded asset(s), {})",
+                format_bytes(report.total_bytes),
+                report.script_files,
+                report.embedded_assets,
+                elapsed(started)
+            ))
         );
         return Ok(());
     }
@@ -76,8 +87,15 @@ pub fn cmd_build(
             {
                 std::fs::create_dir_all(parent)?;
             }
+            let size = js.len() as u64;
             std::fs::write(&out_path, js)?;
-            println!("JavaScript generated at {}", out_path.display());
+            let st = crate::style::Style::stdout();
+            println!(
+                "{} {} {}",
+                st.bold_green("JavaScript"),
+                st.cyan(out_path.display()),
+                st.dim(format!("({}, {})", format_bytes(size), elapsed(started)))
+            );
         }
         BuildTarget::Luau => {
             let transpiled = if luax::is_luax_extension(&entry_str) {
@@ -97,10 +115,27 @@ pub fn cmd_build(
             {
                 std::fs::create_dir_all(parent)?;
             }
+            let size = transpiled.len() as u64;
             std::fs::write(&out_path, transpiled)?;
-            println!("Luau output generated at {}", out_path.display());
+            let st = crate::style::Style::stdout();
+            println!(
+                "{} {} {}",
+                st.bold_green("Luau"),
+                st.cyan(out_path.display()),
+                st.dim(format!("({}, {})", format_bytes(size), elapsed(started)))
+            );
         }
     }
 
     Ok(())
+}
+
+/// `1.2s` or `340ms`: how long a build took.
+fn elapsed(started: std::time::Instant) -> String {
+    let d = started.elapsed();
+    if d.as_secs() >= 1 {
+        format!("{:.1}s", d.as_secs_f64())
+    } else {
+        format!("{}ms", d.as_millis())
+    }
 }

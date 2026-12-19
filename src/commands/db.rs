@@ -92,7 +92,10 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
         DbCommands::Status { json: false } => {
             let list = blocking(|| migrations::migration_status(cwd))?;
             if list.is_empty() {
-                println!("No migrations found in migrations/.");
+                println!(
+                    "{}",
+                    crate::style::warn("No migrations found in migrations/.")
+                );
             } else {
                 for m in list {
                     let st = crate::style::Style::stdout();
@@ -106,7 +109,7 @@ pub async fn db(cwd: &Path, command: DbCommands) -> Result<()> {
             }
             let seeds = blocking(|| migrations::seed_status(cwd))?;
             if !seeds.is_empty() {
-                println!("Seeds:");
+                println!("{}", crate::style::heading("Seeds:"));
                 for s in seeds {
                     let st = crate::style::Style::stdout();
                     let tag = match s.state {
@@ -199,7 +202,7 @@ fn rollback(cwd: &Path, steps: usize, dry_run: bool, yes: bool, no_backup: bool)
     let plan = blocking(|| migrations::migration_plan(cwd))?;
     let names: Vec<&String> = plan.applied.iter().rev().take(steps).collect();
     if names.is_empty() || steps == 0 {
-        println!("Nothing to roll back.");
+        println!("{}", crate::style::ok("Nothing to roll back."));
         return Ok(());
     }
     let target = migrations::describe_target(cwd);
@@ -225,11 +228,15 @@ fn rollback(cwd: &Path, steps: usize, dry_run: bool, yes: bool, no_backup: bool)
 }
 
 fn dry_run_report(target: &str, lines: &[String]) {
-    println!("Target: {target}");
+    println!(
+        "{} {}",
+        crate::style::heading("Target:"),
+        crate::style::Style::stdout().cyan(target)
+    );
     for l in lines {
         println!("  {l}");
     }
-    println!("Dry run: nothing was changed.");
+    println!("{}", crate::style::warn("Dry run: nothing was changed."));
 }
 
 /// `ob db backup`: a SQLite file is copied with SQLite's online backup, which also keeps the rows
@@ -248,7 +255,10 @@ fn backup(cwd: &Path) -> Result<()> {
             "Backup written to {}",
             path.strip_prefix(cwd).unwrap_or(&path).display()
         ),
-        None => println!("Nothing to back up: the SQLite database does not exist yet."),
+        None => println!(
+            "{}",
+            crate::style::warn("Nothing to back up: the SQLite database does not exist yet.")
+        ),
     }
     Ok(())
 }
@@ -293,11 +303,17 @@ async fn generate_from_models(cwd: &Path, name: Option<String>) -> Result<()> {
     if plan.is_empty() {
         if plan.notes.is_empty() {
             println!(
-                "The database already matches {} model table(s); nothing to generate.",
-                models.len()
+                "{}",
+                crate::style::ok(format!(
+                    "The database already matches {} model table(s); nothing to generate.",
+                    models.len()
+                ))
             );
         } else {
-            println!("No safe change to generate; see the notes above.");
+            println!(
+                "{}",
+                crate::style::warn("No safe change to generate; see the notes above.")
+            );
         }
         return Ok(());
     }
@@ -307,8 +323,16 @@ async fn generate_from_models(cwd: &Path, name: Option<String>) -> Result<()> {
         &plan.up.join("\n\n"),
         &plan.down.join("\n"),
     )?;
-    println!("Wrote {} ({} statement(s)).", path.display(), plan.up.len());
-    println!("Review it, then apply it with `ob db migrate`.");
+    println!(
+        "{} {} {}",
+        crate::style::ok("Wrote"),
+        crate::style::Style::stdout().cyan(path.display()),
+        crate::style::Style::stdout().dim(format!("({} statement(s))", plan.up.len()))
+    );
+    println!(
+        "{}",
+        crate::style::hint("Review it, then apply it with `ob db migrate`.")
+    );
     Ok(())
 }
 
@@ -393,7 +417,7 @@ async fn seed(
     }
     let ran = run_recorded(cwd, &files, only.as_deref(), force, true).await?;
     match ran.as_slice() {
-        [] => println!("Nothing to seed."),
+        [] => println!("{}", crate::style::warn("Nothing to seed.")),
         [one] => println!("Database seeded via {}", one.path.display()),
         many => println!("Database seeded: {} seed(s).", many.len()),
     }
@@ -483,7 +507,10 @@ async fn prune_expired(cwd: &Path, dry_run: bool) -> Result<()> {
         }
     }
     if targets.is_empty() {
-        println!("No resource has an expires_in field: nothing to prune.");
+        println!(
+            "{}",
+            crate::style::warn("No resource has an expires_in field: nothing to prune.")
+        );
         return Ok(());
     }
     let rt = OrbRuntime::new(
@@ -538,7 +565,11 @@ async fn prepare(
     }
     let applied = blocking(|| migrations::run_migrations(cwd))?;
     if applied.is_empty() {
-        println!("Migrations: up to date.");
+        println!(
+            "{} {}",
+            crate::style::heading("Migrations:"),
+            crate::style::ok("up to date.")
+        );
     } else {
         println!("Migrations: applied {}.", applied.len());
         for name in &applied {
@@ -549,7 +580,11 @@ async fn prepare(
     // Seed only a database this run just initialised; never reseed one that already has data.
     if was_fresh && !applied.is_empty() {
         if no_seed {
-            println!("Seed: skipped (--no-seed).");
+            println!(
+                "{} {}",
+                crate::style::heading("Seed:"),
+                crate::style::Style::stdout().dim("skipped (--no-seed).")
+            );
         } else if files.is_empty() {
             println!("Seed: no seed script (seeds/seed.tyl or database/seed.tyl).");
         } else {
@@ -560,7 +595,11 @@ async fn prepare(
             }
         }
     } else {
-        println!("Seed: skipped (database already initialised).");
+        println!(
+            "{} {}",
+            crate::style::heading("Seed:"),
+            crate::style::Style::stdout().dim("skipped (database already initialised).")
+        );
     }
     println!(
         "{}",

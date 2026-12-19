@@ -198,8 +198,17 @@ pub async fn custom(
                 cmd_dir.join(format!("{}.tyl", cmd_name.replace(':', "/"))),
             ];
             let target = candidates.into_iter().find(|p| p.is_file()).ok_or_else(|| {
+                        let known: Vec<String> = std::fs::read_dir(&cmd_dir)
+                            .into_iter()
+                            .flatten()
+                            .flatten()
+                            .filter_map(|e| {
+                                e.path().file_stem().and_then(|s| s.to_str()).map(String::from)
+                            })
+                            .collect();
                         anyhow::anyhow!(
-                            "custom command '{cmd_name}' not found in src/commands/ (create one with `ob g command {cmd_name}`)"
+                            "custom command '{cmd_name}' not found in src/commands/ (create one with `ob g command {cmd_name}`){}",
+                            crate::style::did_you_mean(&cmd_name, known.iter().map(String::as_str))
                         )
                     })?;
             let p = permissions_or_allow_all(&perms);
