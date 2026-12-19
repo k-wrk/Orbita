@@ -372,7 +372,7 @@ This project uses **Orbita (`ob`)** with **TypeLua (`.tyl`)** — modern Lua wit
 - **Security:** Always pass `ctx:validate(rules)` on input, keep `router.csrf()` enabled on HTML forms, use `ob:crypto` Argon2id for passwords, and `ob:auth` for HS256 JWT, signed cookies, and Policies/Gates.
 
 ## Working Rules
-- **Generate before you write by hand:** use `ob g ...` and `ob resource apply` (it prints the migration it will write) instead of creating those files yourself.
+- **Generate first, edit second.** Before you create a file by hand, check whether a generator writes it: `ob g app`, `route`, `component`, `model`, `resource`, `auth`, `migration`, `locale`, `icon`, `command`, and `ob resource apply` (it prints the migration it will write). Run the generator, run `ob test`, then edit only what is specific to this project. Do not rewrite a generated file from scratch; if the structure changes, generate again and merge. If no generator covers the case, write it by hand and tell the user that you did.
 - **Check before a commit:** run `ob fmt && ob test && ob lint`. Use `--json` when you need to read the result (`ob test --json`, `ob lint --json`, `ob db status --json`).
 - **Say what was not checked.** `ob test` and `ob lint` end with a "Not verified" / "Not checked" line (and `summary.not_verified` in JSON). Pass it on to the user; do not describe a green run as more than it is. Look at a page in a browser before you say a page is done.
 - **Commit locally. Never push, publish, deploy or delete data unless the user asked for that exact action.**

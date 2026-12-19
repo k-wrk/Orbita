@@ -8,6 +8,26 @@ description: Use when adding or changing routes, middleware, validation, templat
 Look things up before guessing an API: `ob docs ob:router`, `ob docs typelua`, `ob docs templates`,
 and `ob search <term>`. Full guides: https://k-wrk.github.io/Orbita/llms.txt
 
+## Generate first, edit second
+
+Before you create a file by hand, find the generator for it. Run it, run `ob test`, then edit the output.
+
+| I want | Run |
+| :--- | :--- |
+| a feature with model, service and routes | `ob g app <name>` |
+| a page or endpoint | `ob g route <app>/<path>` |
+| a reusable piece of a page | `ob g component <app>/<name>` |
+| a table with its model and test | `ob g model <Name> field:type...` |
+| CRUD with validation, routes and migration | `ob g resource <name> field:type...`, then `ob resource apply` |
+| sign in, register, sign out | `ob g auth` |
+| a schema change | `ob g migration <name>` |
+| translations | `ob g locale <lang>` |
+| an icon | `ob g icon <name>` |
+| a project command | `ob g command <name>` |
+
+Edit only what is specific to the project. Do not rewrite a generated file from scratch; if the shape changes,
+generate again and merge. If no generator covers the case, write it by hand and say so.
+
 ## Layout
 
 - Features live in `src/apps/<name>/` (`model.tyl`, `routes.tyl` or `routes/`, `middleware.tyl`,

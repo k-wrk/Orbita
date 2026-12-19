@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Generate first, edit second** is now a rule with the list of generators and what to do after one runs: in the `AGENTS.md` that `ob init` writes, in the `writing-orbita-apps` skill (a table of "I want X, run Y") and in the generators page. `ob agent skills --update` carries the skill to existing projects; an existing `AGENTS.md` is never rewritten.
 - The README and the performance guide link the benchmarks repository, `k-wrk/orbita-bench`, with the numbers of each release.
 
 ## [0.9.20] - 2026-12-18

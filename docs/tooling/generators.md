@@ -6,6 +6,8 @@
 resources, authentication, migrations, message catalogues, and custom CLI commands. Every generator
 follows Orbita's project layout and never overwrites existing hand-written files without telling you.
 
+Reach for a generator before you create a file by hand, whether you or an agent is writing the code: run it, run `ob test`, then edit only what is specific to the project. Do not rewrite a generated file from scratch; if the shape changes, generate again and merge. When no generator covers the case, write it by hand.
+
 | Subcommand | What it creates |
 | :--- | :--- |
 | `ob g app <name>` | Modular feature app under `src/apps/<name>/` (`model.tyl`, `service.tyl`, `routes/`) |
