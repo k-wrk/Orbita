@@ -88,4 +88,20 @@ only when the stream is a terminal, so a pipe or a redirected file gets plain te
 | `NO_COLOR` (any non-empty value) | No colors, whatever else is set |
 | `CLICOLOR_FORCE=1` or `FORCE_COLOR=1` | Colors even when piped (a CI log that renders ANSI) |
 | `CLICOLOR=0` or `TERM=dumb` | No colors on a terminal |
+| `--color auto|always|never` (any command) | Wins over all of the above, `NO_COLOR` included |
+
+From 0.9.25 every command is painted the same way, not only `ob test` and `ob doctor`:
+
+- **Green** for what worked or was created (`+ file`), **yellow** for a warning or a change (`~ file`), **red** for an
+  error, **cyan** for paths and commands, **dim** for what is secondary, **bold** for headings.
+- `ob --help` and `ob <command> --help` have colored headings, flags and placeholders, and the main commands end with
+  examples. A usage error shows the command it suggests in the same style.
+- `ob routes` colors the method (`GET` green, `POST` yellow, `PUT`/`PATCH` blue, `DELETE` red); `ob lint` colors the file,
+  line and rule; `ob db status`, `ob tree`, `ob self list`, `ob generate`, `ob init` and `ob resource apply` mark what was
+  created, changed or kept; `ob install`, `ob upgrade` and `ob sync` show a spinner on a terminal while they download.
+- `--json` is never painted, and a pipe or a redirected file never gets escape codes. `ob tree --json` and
+  `ob self list --json` join the commands that have it.
+- On Windows the console is switched to ANSI mode at start, so classic consoles show colors instead of `←[32m`.
+
+The colors are the 16 standard ones, so they follow the theme of your terminal, light or dark.
 

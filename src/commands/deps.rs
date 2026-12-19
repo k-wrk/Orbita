@@ -14,11 +14,11 @@ use crate::pkg_cache::{
 use crate::spec::{DependencySpec, PackageSpec};
 use crate::{pkg_cache, runner};
 
-pub async fn tree(cwd: &Path) -> Result<()> {
+pub async fn tree(cwd: &Path, json: bool) -> Result<()> {
     let manifest = Manifest::load(cwd)?;
     let lockfile = Lockfile::load_or_default(cwd)?;
     let cache = GlobalCache::open()?;
-    runner::print_tree(cwd, &manifest, &lockfile, &cache);
+    runner::print_tree(cwd, &manifest, &lockfile, &cache, json);
     Ok(())
 }
 
@@ -36,8 +36,10 @@ pub async fn cmd_add(project_dir: &Path, raw_spec: &str) -> Result<()> {
     }
 
     println!(
-        "Added and synced dependency '{}' ({}).",
-        dep.alias, dep.package
+        "{} {} {}",
+        crate::style::Style::stdout().bold_green("Added and synced dependency"),
+        crate::style::Style::stdout().cyan(format!("'{}'", dep.alias)),
+        crate::style::Style::stdout().dim(format!("({}).", dep.package))
     );
     Ok(())
 }
@@ -137,27 +139,39 @@ async fn sync_project(project_dir: &Path) -> Result<()> {
     for outcome in outcomes {
         if outcome.from_cache {
             cached_count += 1;
+            let st = crate::style::Style::stdout();
             println!(
-                "  [cache] {} ({}@{}) sha256:{} ({} hardlinks, {} copies)",
-                outcome.locked.name,
-                outcome.locked.source,
-                outcome.locked.requested,
-                outcome.locked.short_sha256(),
-                outcome.hardlinked_files,
-                outcome.copied_files
+                "  {} {} {} {} {}",
+                st.cyan("[cache]"),
+                st.bold(&outcome.locked.name),
+                st.dim(format!(
+                    "({}@{})",
+                    outcome.locked.source, outcome.locked.requested
+                )),
+                st.dim(format!("sha256:{}", outcome.locked.short_sha256())),
+                st.dim(format!(
+                    "({} hardlinks, {} copies)",
+                    outcome.hardlinked_files, outcome.copied_files
+                ))
             );
         } else {
             downloaded_count += 1;
             total_bytes += outcome.downloaded_bytes;
+            let st = crate::style::Style::stdout();
             println!(
-                "  [fetch] {} ({}@{}) {} sha256:{} ({} hardlinks, {} copies)",
-                outcome.locked.name,
-                outcome.locked.source,
-                outcome.locked.requested,
+                "  {} {} {} {} {} {}",
+                st.green("[fetch]"),
+                st.bold(&outcome.locked.name),
+                st.dim(format!(
+                    "({}@{})",
+                    outcome.locked.source, outcome.locked.requested
+                )),
                 format_bytes(outcome.downloaded_bytes),
-                outcome.locked.short_sha256(),
-                outcome.hardlinked_files,
-                outcome.copied_files
+                st.dim(format!("sha256:{}", outcome.locked.short_sha256())),
+                st.dim(format!(
+                    "({} hardlinks, {} copies)",
+                    outcome.hardlinked_files, outcome.copied_files
+                ))
             );
         }
         lockfile.upsert(outcome.locked);
@@ -169,17 +183,28 @@ async fn sync_project(project_dir: &Path) -> Result<()> {
 
     let pruned = prune_materialized(project_dir, &active_aliases)?;
     for removed in pruned {
-        println!("  [prune] .ob/packages/{removed}/ removido");
+        println!(
+            "  {} .ob/packages/{removed}/ removido",
+            crate::style::Style::stdout().yellow("[prune]")
+        );
     }
 
     let elapsed_ms = started.elapsed().as_millis();
     if downloaded_count > 0 {
         println!(
-            "Synced in {elapsed_ms}ms ({downloaded_count} fetched [{}], {cached_count} from cache).",
-            format_bytes(total_bytes)
+            "{} {}",
+            crate::style::Style::stdout().bold_green(format!("Synced in {elapsed_ms}ms")),
+            crate::style::Style::stdout().dim(format!(
+                "({downloaded_count} fetched [{}], {cached_count} from cache).",
+                format_bytes(total_bytes)
+            ))
         );
     } else {
-        println!("Synced in {elapsed_ms}ms ({cached_count} from cache).");
+        println!(
+            "{} {}",
+            crate::style::Style::stdout().bold_green(format!("Synced in {elapsed_ms}ms")),
+            crate::style::Style::stdout().dim(format!("({cached_count} from cache)."))
+        );
     }
 
     Ok(())

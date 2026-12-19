@@ -6,7 +6,6 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
-use clap::Parser;
 
 #[cfg(feature = "mimalloc")]
 #[global_allocator]
@@ -139,7 +138,25 @@ async fn run() -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    let command = match Cli::try_parse() {
+    orbita::style::enable_ansi();
+    // `--color` applies to the parser's own output too, so it is read before parsing.
+    let raw_args: Vec<String> = std::env::args().collect();
+    if let Some(c) = orbita::style::choice_from_args(&raw_args) {
+        orbita::style::set_choice(c);
+    }
+    let clap_color = match orbita::style::choice() {
+        orbita::style::ColorChoice::Always => clap::ColorChoice::Always,
+        orbita::style::ColorChoice::Never => clap::ColorChoice::Never,
+        orbita::style::ColorChoice::Auto => clap::ColorChoice::Auto,
+    };
+    let parsed = {
+        use clap::{CommandFactory, FromArgMatches};
+        Cli::command()
+            .color(clap_color)
+            .try_get_matches_from(&raw_args)
+            .and_then(|m| Cli::from_arg_matches(&m))
+    };
+    let command = match parsed {
         Ok(cli) => cli.command,
         // `--help`, `--version` and usage errors are commands too: same blank lines around them.
         Err(e) => {
@@ -214,7 +231,7 @@ async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
         Commands::Add { spec } => deps::cmd_add(&cwd, &spec).await?,
         Commands::Remove { alias } => deps::cmd_remove(&cwd, &alias)?,
         Commands::Sync => deps::cmd_sync(&cwd).await?,
-        Commands::Tree => deps::tree(&cwd).await?,
+        Commands::Tree { json } => deps::tree(&cwd, json).await?,
         Commands::Run {
             target,
             watch,
@@ -302,7 +319,7 @@ async fn execute(cwd: &Path, command: Commands) -> Result<ExitCode> {
             orbita::toolchain::upgrade::upgrade(&cwd, to, check, yes).await?
         }
         Commands::SelfCmd { command } => match command {
-            SelfCommands::List => toolchain::list(&cwd)?,
+            SelfCommands::List { json } => toolchain::list(&cwd, json)?,
             SelfCommands::Lock => toolchain::lock(&cwd)?,
             SelfCommands::Prune { dry_run, keep, yes } => {
                 orbita::toolchain::prune::prune(dry_run, keep, yes)?

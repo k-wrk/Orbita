@@ -30,35 +30,63 @@ pub fn init(
         }
         let path = docs_cli::generate_agents_md(cwd)?;
         let rel = path.strip_prefix(cwd).unwrap_or(&path);
-        println!("Generated AI agent guide:\n  + {}", rel.display());
+        println!(
+            "{}",
+            crate::style::heading(format!("Generated AI agent guide:\n  + {}", rel.display()))
+        );
     } else {
         if web {
             let files = generator::init_web_project(cwd, name)?;
-            println!("Initialized Orbita web project ({} file(s)):", files.len());
+            println!(
+                "{}",
+                crate::style::heading(format!(
+                    "Initialized Orbita web project ({} file(s)):",
+                    files.len()
+                ))
+            );
             for f in files {
                 let rel = f.strip_prefix(cwd).unwrap_or(&f);
-                println!("  + {}", rel.display());
+                crate::style::created(rel.display());
             }
-            println!("\nRun `ob run dev` to start the server with live reload.");
+            println!(
+                "\n{}",
+                crate::style::hint("Run `ob run dev` to start the server with live reload.")
+            );
         } else if api {
             let files = generator::init_api_project(cwd, name)?;
-            println!("Initialized Orbita API project ({} file(s)):", files.len());
+            println!(
+                "{}",
+                crate::style::heading(format!(
+                    "Initialized Orbita API project ({} file(s)):",
+                    files.len()
+                ))
+            );
             for f in files {
                 let rel = f.strip_prefix(cwd).unwrap_or(&f);
-                println!("  + {}", rel.display());
+                crate::style::created(rel.display());
             }
             println!(
                 "\nRun `ob run dev` to start the JSON API server (or `ob test` to run tests)."
             );
         } else if cli {
             let files = generator::init_cli_project(cwd, name)?;
-            println!("Initialized Orbita CLI project ({} file(s)):", files.len());
+            println!(
+                "{}",
+                crate::style::heading(format!(
+                    "Initialized Orbita CLI project ({} file(s)):",
+                    files.len()
+                ))
+            );
             for f in files {
                 let rel = f.strip_prefix(cwd).unwrap_or(&f);
-                println!("  + {}", rel.display());
+                crate::style::created(rel.display());
             }
             println!(
-                "\nRun `ob run src/main.tyl -- greet --name Orbita` or `ob run build` for a single binary."
+                "
+{}",
+                crate::style::hint(
+                    "Run `ob run src/main.tyl -- greet --name Orbita` or `ob run build` for a single binary."
+                )
             );
         } else {
             cmd_init(cwd, name)?;
@@ -67,7 +95,7 @@ pub fn init(
             let existed = cwd.join("AGENTS.md").exists();
             let path = docs_cli::generate_agents_md(cwd)?;
             if existed {
-                println!("  = AGENTS.md (kept: it already exists)");
+                crate::style::kept("AGENTS.md", "(kept: it already exists)");
                 return Ok(());
             }
             let rel = path.strip_prefix(cwd).unwrap_or(&path);
@@ -79,7 +107,11 @@ pub fn init(
 
 fn cmd_init(project_dir: &Path, name: Option<String>) -> Result<()> {
     let (manifest_path, gitignore_updated) = init_project(project_dir, name)?;
-    println!("Created manifest at {}", manifest_path.display());
+    println!(
+        "{} {}",
+        crate::style::Style::stdout().bold_green("Created manifest at"),
+        crate::style::Style::stdout().cyan(manifest_path.display())
+    );
     if gitignore_updated {
         println!("Added '.ob/' entry to .gitignore");
     }
@@ -93,7 +125,11 @@ fn cmd_init(project_dir: &Path, name: Option<String>) -> Result<()> {
             &entry_path,
             "-- Orbita Project (TypeLua)\nlocal function greet(name: string): string\n    return \"Hello from Orbita, \" .. name .. \"!\"\nend\n\nprint(greet(\"world\"))\n",
         )?;
-        println!("Created entry file at {}", entry_path.display());
+        println!(
+            "{} {}",
+            crate::style::Style::stdout().bold_green("Created entry file at"),
+            crate::style::Style::stdout().cyan(entry_path.display())
+        );
     }
 
     Ok(())

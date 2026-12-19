@@ -149,18 +149,32 @@ pub async fn upgrade(cwd: &Path, to: Option<String>, check: bool, yes: bool) -> 
             .context("the list of releases is empty")?,
     };
     if target <= current {
-        println!("Orbita {current} is already the newest (latest release: {target}).");
+        println!(
+            "{}",
+            crate::style::Style::stdout().green(format!(
+                "Orbita {current} is already the newest (latest release: {target})."
+            ))
+        );
         return Ok(());
     }
-    println!("Orbita {current} -> {target}");
+    let st = crate::style::Style::stdout();
+    println!(
+        "{} {} {}",
+        st.bold("Orbita"),
+        st.dim(&current),
+        st.bold_green(format!("-> {target}"))
+    );
     let breaking = breaking_between(&all, &current, &target);
     if breaking.is_empty() {
-        println!("\nNo BREAKING entries between these versions.");
+        println!(
+            "\n{}",
+            st.green("No BREAKING entries between these versions.")
+        );
     } else {
-        println!("\nBREAKING entries on the way:");
+        println!("\n{}", st.bold_yellow("BREAKING entries on the way:"));
         for (version, sections) in &breaking {
             for s in sections {
-                println!("\n[{version}] {s}");
+                println!("\n{} {s}", st.bold_red(format!("[{version}]")));
             }
         }
     }

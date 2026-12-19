@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.25: The terminal](v0.9.25.md)** *(2026-12-19)*
+  Colors and formatting on every command, `--color`, examples at the end of `--help`, and a spinner while it downloads.
 - **[Orbita v0.9.24: Hardening TLS](v0.9.24.md)** *(2026-12-19)*
   TLS no longer falls back to plain HTTP when half-configured, `ob doctor` checks expiry and key, and the Redis rate limit gets its integration test.
 - **[Orbita v0.9.23: Closing the gaps](v0.9.23.md)** *(2026-12-19)*

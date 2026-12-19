@@ -120,11 +120,22 @@ pub async fn install(version: &Version, yes: bool) -> Result<PathBuf> {
     }
 
     let client = http_client()?;
-    println!("Downloading {url}");
-    let sums = fetch(&client, &sums_url).await?;
+    let st = crate::style::Style::stdout();
+    println!("{} {}", st.bold("Downloading"), st.cyan(&url));
+    let spinner = crate::style::Spinner::start(format!("downloading Orbita {version}"));
+    let sums = fetch(&client, &sums_url).await;
+    let sums = match sums {
+        Ok(s) => s,
+        Err(e) => {
+            spinner.finish();
+            return Err(e);
+        }
+    };
     let expected = expected_hash(&String::from_utf8_lossy(&sums), asset)
         .with_context(|| format!("SHA256SUMS of v{version} does not list {asset}"))?;
-    let bytes = fetch(&client, &url).await?;
+    let bytes = fetch(&client, &url).await;
+    spinner.finish();
+    let bytes = bytes?;
     let actual = sha256_hex(&bytes);
     if actual != expected {
         bail!(
@@ -172,7 +183,11 @@ pub async fn install(version: &Version, yes: bool) -> Result<PathBuf> {
         let _ = std::fs::remove_dir_all(&staging);
         return Err(e).with_context(|| format!("could not install into {}", target.display()));
     }
-    println!("Installed Orbita {version} in {}", target.display());
+    println!(
+        "{} {}",
+        crate::style::Style::stdout().bold_green(format!("Installed Orbita {version} in")),
+        crate::style::Style::stdout().cyan(target.display())
+    );
     Ok(bin)
 }
 

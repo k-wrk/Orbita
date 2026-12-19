@@ -187,11 +187,27 @@ pub fn print_tree(
     manifest: &Manifest,
     lockfile: &Lockfile,
     cache: &GlobalCache,
+    json: bool,
 ) {
-    println!("{} v{}", manifest.package.name, manifest.package.version);
+    let st = crate::style::Style::stdout();
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    if !json {
+        println!(
+            "{} {}",
+            st.bold(&manifest.package.name),
+            st.dim(format!("v{}", manifest.package.version))
+        );
+    }
 
     if manifest.dependencies.is_empty() {
-        println!("└── (no dependencies declared)");
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({ "name": manifest.package.name, "version": manifest.package.version, "dependencies": [] })
+            );
+        } else {
+            println!("└── {}", st.dim("(no dependencies declared)"));
+        }
         return;
     }
 
@@ -236,7 +252,35 @@ pub fn print_tree(
             (None, _) => ("invalid spec", "check ob.toml".to_string()),
         };
 
-        println!("{branch} {alias} ({raw_spec}) [{status}] {hash_info}");
+        if json {
+            rows.push(serde_json::json!({
+                "alias": alias, "spec": raw_spec, "status": status, "detail": hash_info
+            }));
+            continue;
+        }
+        let status_painted = match status {
+            "synced" => st.green(status),
+            "cached" | "local (uncached)" => st.cyan(status),
+            "outdated" | "pending" | "pending (locked)" => st.yellow(status),
+            _ => st.red(status),
+        };
+        println!(
+            "{} {} {} [{status_painted}] {}",
+            st.dim(branch),
+            st.bold(alias),
+            st.dim(format!("({raw_spec})")),
+            st.dim(hash_info)
+        );
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "name": manifest.package.name,
+                "version": manifest.package.version,
+                "dependencies": rows,
+            })
+        );
     }
 }
 

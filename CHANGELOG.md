@@ -14,6 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.25] - 2026-12-19
+
+### Added
+
+- **Colors and formatting on every command**, not only `ob test` and `ob doctor`: `ob --help` and each `--help` (colored headings, flags and placeholders), usage errors, `ob routes` (method by color), `ob lint`, `ob init`, `ob generate`, `ob db migrate`/`rollback`, `ob tree`, `ob self list`, `ob sync`, `ob install`, `ob upgrade` and `ob cache clean`. One palette: green worked, yellow warns, red fails, cyan for paths and commands, dim for the secondary.
+- **`--color auto|always|never`** on every command. It wins over `NO_COLOR` and `FORCE_COLOR`, and also paints or plains the parser's own output.
+- **Examples at the end of `--help`** for `ob`, `init`, `generate`, `resource`, `add`, `doctor`, `routes`, `run`, `test`, `build`, `lint`, `fmt` and `upgrade`.
+- **A spinner** on a terminal while `ob install`/`ob upgrade` download. A pipe or a CI log sees none.
+- **`--json`** on `ob tree` and `ob self list`.
+- On Windows the console is put in ANSI mode at start.
+- Tests: no escape codes in a pipe for 11 commands, `--color` over the environment, `--json` never painted.
+
+
 ## [0.9.24] - 2026-12-19
 
 ### Fixed
@@ -1062,7 +1075,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.24...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.25...HEAD
+[0.9.25]: https://github.com/k-wrk/Orbita/compare/v0.9.24...v0.9.25
 [0.9.24]: https://github.com/k-wrk/Orbita/compare/v0.9.23...v0.9.24
 [0.9.23]: https://github.com/k-wrk/Orbita/compare/v0.9.22...v0.9.23
 [0.9.22]: https://github.com/k-wrk/Orbita/compare/v0.9.21...v0.9.22

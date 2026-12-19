@@ -47,43 +47,88 @@ pub fn lock(cwd: &Path) -> Result<()> {
 }
 
 /// `ob self list`.
-pub fn list(cwd: &Path) -> Result<()> {
+pub fn list(cwd: &Path, json: bool) -> Result<()> {
     let running = toolchain::running_version();
     let pin = toolchain::project_requirement(cwd)?;
     let installed = toolchain::installed();
+    let exe = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    let locked = toolchain::locked_version(cwd).ok().flatten();
+    if json {
+        let versions: Vec<_> = installed
+            .iter()
+            .map(|(v, _)| {
+                serde_json::json!({
+                    "version": v.to_string(),
+                    "running": *v == running,
+                    "matches_project": pin.as_ref().is_some_and(|r| r.matches(v)),
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({
+                "installed": versions,
+                "running": { "version": running.to_string(), "path": exe },
+                "locked": locked.map(|v| v.to_string()),
+                "project_pin": pin.map(|r| r.to_string()),
+            })
+        );
+        return Ok(());
+    }
+    let st = crate::style::Style::stdout();
     match toolchain::versions_dir() {
-        Some(dir) => println!("Installed versions ({}):", dir.display()),
-        None => println!("Installed versions:"),
+        Some(dir) => println!(
+            "{} {}",
+            st.bold("Installed versions"),
+            st.dim(format!("({}):", dir.display()))
+        ),
+        None => println!("{}", st.bold("Installed versions:")),
     }
     if installed.is_empty() {
-        println!("  (none; `ob install <version>` adds one)");
+        println!(
+            "  {}",
+            crate::style::hint("(none; `ob install <version>` adds one)")
+        );
     }
     for (version, _) in &installed {
         let mut notes = Vec::new();
         if *version == running {
-            notes.push("running".to_string());
+            notes.push(st.bold_green("running"));
         }
         if pin.as_ref().is_some_and(|r| r.matches(version)) {
-            notes.push("matches the project".to_string());
+            notes.push(st.cyan("matches the project"));
         }
         let notes = if notes.is_empty() {
             String::new()
         } else {
             format!("  ({})", notes.join(", "))
         };
-        println!("  {version}{notes}");
+        println!("  {}{notes}", st.bold(version));
     }
-    let exe = std::env::current_exe()
-        .map(|p| p.display().to_string())
-        .unwrap_or_default();
-    println!("Running: ob {running} ({exe})");
-    match toolchain::locked_version(cwd) {
-        Ok(Some(v)) => println!("Locked in ob.lock: {v}"),
-        _ => println!("Locked in ob.lock: nothing (`ob self lock` records the running version)"),
+    println!(
+        "{} ob {running} {}",
+        st.bold("Running:"),
+        st.dim(format!("({exe})"))
+    );
+    match locked {
+        Some(v) => println!("{} {v}", st.bold("Locked in ob.lock:")),
+        None => println!(
+            "{} {}",
+            st.bold("Locked in ob.lock:"),
+            crate::style::hint("nothing (`ob self lock` records the running version)")
+        ),
     }
     match pin {
-        Some(req) => println!("Project pin: {req}"),
-        None => println!("Project pin: none (add [project] orbita = \"^{running}\" to ob.toml)"),
+        Some(req) => println!("{} {req}", st.bold("Project pin:")),
+        None => println!(
+            "{} {}",
+            st.bold("Project pin:"),
+            crate::style::hint(format!(
+                "none (add [project] orbita = \"^{running}\" to ob.toml)"
+            ))
+        ),
     }
     Ok(())
 }

@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: c7a809339684c45c -->
+<!-- surface-hash: f7fdf1af0c81c5ee -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -39,6 +39,15 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 `ob fmt --check` catch syntax and layout drift.
 
 ---
+
+## 0.9.25
+
+### 🟢 Colors on every command, and `--color`
+
+Output on a terminal is now painted by every command, and `ob --help` has colors and examples. A pipe, a redirected
+file and `--json` stay plain, so scripts are not affected. If a log viewer shows `[32m` instead of colors, use
+`--color never` or `NO_COLOR=1`. `ob tree` and `ob self list` take `--json`. See
+[Doctor & routes](docs/tooling/doctor-and-routes.md).
 
 ## 0.9.24
 

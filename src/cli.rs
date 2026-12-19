@@ -6,11 +6,31 @@ use crate::permissions::Permissions;
 
 /// ob (Orbita) — All-in-one runtime, package manager, and compiler for Lua, TypeLua (.tyl), and Luax (.luax)
 #[derive(Debug, Parser)]
-#[command(name = "ob", version, about, long_about = None)]
+#[command(name = "ob", version, about, long_about = None, styles = crate::style::CLAP_STYLES, after_help = TOP_EXAMPLES)]
 pub struct Cli {
+    /// When to use colors in the output (`NO_COLOR` and `FORCE_COLOR` are honoured under `auto`)
+    #[arg(
+        long,
+        global = true,
+        value_enum,
+        default_value = "auto",
+        value_name = "WHEN"
+    )]
+    pub color: crate::style::ColorChoice,
+
     #[command(subcommand)]
     pub command: Commands,
 }
+
+const TOP_EXAMPLES: &str = "\
+Examples:
+  ob init --web            Start a web project
+  ob run src/main.tyl      Run it
+  ob test                  Run the tests
+  ob doctor                Check the environment
+  ob generate model post   Scaffold a model
+
+Run `ob <command> --help` for the options of one command.";
 
 /// Deno-style capability permission flags (`--allow-*` and `-A`).
 #[derive(Debug, Clone, Default, Args)]
@@ -123,6 +143,9 @@ pub enum BuildTarget {
 #[derive(Debug, Subcommand)]
 pub enum Commands {
     /// Initialize a new Orbita project (ob.toml + src/main.tyl, --web, --api, or --cli)
+    #[command(
+        after_help = "Examples:\n  ob init --web        A web app with pages and live reload\n  ob init --api        A JSON API\n  ob init --cli        A command-line tool"
+    )]
     Init {
         /// Project name (defaults to the current directory name)
         name: Option<String>,
@@ -155,18 +178,25 @@ pub enum Commands {
 
     /// Generate apps, routes, or components (Rails/Angular-style scaffolding)
     #[command(alias = "g")]
+    #[command(
+        after_help = "Examples:\n  ob generate model Post title:string body:text\n  ob generate route /about\n  ob generate app blog"
+    )]
     Generate {
         #[command(subcommand)]
         kind: GenerateKind,
     },
 
     /// Keep generated code in step with resources/<name>.toml: `diff` shows the changes, `apply` writes them
+    #[command(
+        after_help = "Examples:\n  ob resource diff      What would change, without writing\n  ob resource apply     Write the models, routes, migration and tests"
+    )]
     Resource {
         #[command(subcommand)]
         command: ResourceCommand,
     },
 
     /// Add a dependency to ob.toml and sync the project
+    #[command(after_help = "Examples:\n  ob add owner/repo\n  ob add owner/repo@v1.2.0")]
     Add {
         /// Package spec in `owner/repo@version` or `alias=owner/repo@version` format
         spec: String,
@@ -189,6 +219,9 @@ pub enum Commands {
     },
 
     /// Check that the project environment is sane (config, secrets, database, migrations, lockfile)
+    #[command(
+        after_help = "Examples:\n  ob doctor             Check the project\n  ob doctor --json      The same, for a script or an agent"
+    )]
     Doctor {
         /// Machine-readable JSON output
         #[arg(long)]
@@ -206,6 +239,7 @@ pub enum Commands {
     },
 
     /// Print the routing table (method, path, kind, source). Runs the entry point without serving.
+    #[command(after_help = "Examples:\n  ob routes\n  ob routes --json")]
     Routes {
         /// Entry file to run (default: src/main.tyl, src/main.lua or src/server.tyl)
         file: Option<PathBuf>,
@@ -266,6 +300,9 @@ pub enum Commands {
     },
 
     /// Run a file (.lua, .tyl, .luax) in the Luau runtime or a script from [scripts] in ob.toml
+    #[command(
+        after_help = "Examples:\n  ob run src/main.tyl\n  ob run --watch src/main.tyl     Restart on every change\n  ob run dev                      A script from [scripts] in ob.toml"
+    )]
     Run {
         /// Lua/TypeLua/Luax file path or script name defined in [scripts]
         target: String,
@@ -296,6 +333,9 @@ pub enum Commands {
     },
 
     /// Run the test suite (*_test.lua, *_test.tyl, *.test.lua, *.test.tyl)
+    #[command(
+        after_help = "Examples:\n  ob test\n  ob test --coverage\n  ob test src/models/post_test.tyl"
+    )]
     Test {
         /// Specific test file or directory (optional)
         path: Option<PathBuf>,
@@ -354,6 +394,9 @@ pub enum Commands {
     },
 
     /// Compile to a single-file executable (--compile) or to JavaScript (--target js)
+    #[command(
+        after_help = "Examples:\n  ob build src/main.tyl --compile -o dist/app     One self-contained binary\n  ob build src/main.tyl --target js               JavaScript instead of a binary"
+    )]
     Build {
         /// Entry file (.lua, .tyl, .luax, .tylx)
         entry: PathBuf,
@@ -379,7 +422,11 @@ pub enum Commands {
     },
 
     /// Display the dependency tree, sync status, and SHA-256 hashes
-    Tree,
+    Tree {
+        /// Machine-readable JSON output
+        #[arg(long)]
+        json: bool,
+    },
 
     /// Manage SQL database migrations for SQLite, PostgreSQL and MySQL
     /// (`ob db migrate`, `ob db rollback`, `ob db seed`, `ob db status`)
@@ -406,6 +453,9 @@ pub enum Commands {
     },
 
     /// Move this project to a newer Orbita and list the BREAKING changes on the way
+    #[command(
+        after_help = "Examples:\n  ob upgrade --check      See what changes without installing\n  ob upgrade --yes"
+    )]
     Upgrade {
         /// Upgrade to this version instead of the latest release
         #[arg(long)]
@@ -433,6 +483,9 @@ pub enum Commands {
     },
 
     /// Format Lua, TypeLua (.tyl), and Luax (.luax) source files
+    #[command(
+        after_help = "Examples:\n  ob fmt\n  ob fmt --check          Fail when a file needs formatting"
+    )]
     Fmt {
         /// Check formatting without modifying files (exits non-zero if unformatted)
         #[arg(long)]
@@ -443,6 +496,7 @@ pub enum Commands {
     },
 
     /// Lint Lua, TypeLua (.tyl), Luax (.luax), and Orbita .html templates
+    #[command(after_help = "Examples:\n  ob lint\n  ob lint --json")]
     Lint {
         /// Files or directories to lint (defaults to current directory)
         paths: Vec<PathBuf>,
@@ -665,7 +719,11 @@ pub enum DbCommands {
 #[derive(Debug, Subcommand)]
 pub enum SelfCommands {
     /// List the installed versions, the running one and the pin of this project
-    List,
+    List {
+        /// Machine-readable JSON output
+        #[arg(long)]
+        json: bool,
+    },
     /// Record the running version in ob.lock as the one this project is built with
     Lock,
     /// Remove installed versions that no known project and no ob.lock needs

@@ -53,7 +53,9 @@ use trie::*;
 use validation::*;
 
 pub use forms::{fuzz_multipart, url_decode};
-pub use inspect::{RouteInfo, collect_routes, dump_mode, format_table, set_dump_mode};
+pub use inspect::{
+    RouteInfo, collect_routes, dump_mode, format_table, format_table_styled, set_dump_mode,
+};
 pub use module::build_router_module;
 pub(crate) use response::format_sse_item;
 

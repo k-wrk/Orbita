@@ -170,7 +170,10 @@ fn keep_backup(cwd: &Path, no_backup: bool) -> Result<()> {
 fn migrate(cwd: &Path, dry_run: bool, yes: bool, no_backup: bool) -> Result<()> {
     let plan = blocking(|| migrations::migration_plan(cwd))?;
     if plan.pending.is_empty() {
-        println!("Database is up to date (no pending migrations).");
+        println!(
+            "{}",
+            crate::style::Style::stdout().green("Database is up to date (no pending migrations).")
+        );
         return Ok(());
     }
     let target = migrations::describe_target(cwd);
@@ -182,7 +185,10 @@ fn migrate(cwd: &Path, dry_run: bool, yes: bool, no_backup: bool) -> Result<()> 
     db_guard::confirm("ob db migrate", &target, &lines, yes)?;
     keep_backup(cwd, no_backup)?;
     let applied = blocking(|| migrations::run_migrations(cwd))?;
-    println!("Applied {} migration(s):", applied.len());
+    println!(
+        "{}",
+        crate::style::heading(format!("Applied {} migration(s):", applied.len()))
+    );
     for name in applied {
         println!("  [{}] {name}", crate::style::Style::stdout().green("OK"));
     }
@@ -205,7 +211,10 @@ fn rollback(cwd: &Path, steps: usize, dry_run: bool, yes: bool, no_backup: bool)
     db_guard::confirm("ob db rollback", &target, &lines, yes)?;
     keep_backup(cwd, no_backup)?;
     let rolled = blocking(|| migrations::rollback_migrations(cwd, steps))?;
-    println!("Rolled back {} migration(s):", rolled.len());
+    println!(
+        "{}",
+        crate::style::heading(format!("Rolled back {} migration(s):", rolled.len()))
+    );
     for name in rolled {
         println!(
             "  [{}] {name}",
@@ -553,6 +562,9 @@ async fn prepare(
     } else {
         println!("Seed: skipped (database already initialised).");
     }
-    println!("Database is ready.");
+    println!(
+        "{}",
+        crate::style::Style::stdout().bold_green("Database is ready.")
+    );
     Ok(())
 }

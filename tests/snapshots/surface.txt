@@ -358,181 +358,125 @@ storage.region
 storage.root
 
 [cli]
+ob --color
 ob add
+ob add --color
 ob agent
+ob agent --color
 ob agent ignore
+ob agent ignore --color
 ob agent log
-ob agent log --json
+ob agent log --color
 ob agent skills
-ob agent skills --update
-ob agent skills --yes
+ob agent skills --color
 ob build
-ob build --compile
+ob build --color
 ob cache
+ob cache --color
 ob cache clean
-ob cache clean --dry-run
+ob cache clean --color
 ob cmd
 ob cmd --allow-all
-ob cmd --allow-env
-ob cmd --allow-net
-ob cmd --allow-read
-ob cmd --allow-run
-ob cmd --allow-write
 ob config
+ob config --color
 ob config show
-ob config show --json
+ob config show --color
 ob console
 ob console --allow-all
-ob console --allow-env
-ob console --allow-net
-ob console --allow-read
-ob console --allow-run
-ob console --allow-write
 ob db
+ob db --color
 ob db backup
+ob db backup --color
 ob db migrate
-ob db migrate --dry-run
-ob db migrate --generate
-ob db migrate --name
-ob db migrate --no-backup
-ob db migrate --yes
+ob db migrate --color
 ob db prepare
-ob db prepare --dry-run
-ob db prepare --no-backup
-ob db prepare --no-seed
-ob db prepare --yes
+ob db prepare --color
 ob db prune
-ob db prune --dry-run
+ob db prune --color
 ob db rollback
-ob db rollback --dry-run
-ob db rollback --no-backup
-ob db rollback --steps
-ob db rollback --yes
+ob db rollback --color
 ob db seed
-ob db seed --force
-ob db seed --only
-ob db seed --yes
+ob db seed --color
 ob db status
-ob db status --json
+ob db status --color
 ob docs
+ob docs --color
 ob doctor
-ob doctor --json
-ob doctor --strict
+ob doctor --color
 ob eval
 ob eval --allow-all
-ob eval --allow-env
-ob eval --allow-net
-ob eval --allow-read
-ob eval --allow-run
-ob eval --allow-write
 ob fmt
 ob fmt --check
 ob generate
+ob generate --color
 ob generate app
+ob generate app --color
 ob generate auth
+ob generate auth --color
 ob generate command
+ob generate command --color
 ob generate component
+ob generate component --color
 ob generate icon
-ob generate icon --solid
+ob generate icon --color
 ob generate locale
+ob generate locale --color
 ob generate migration
+ob generate migration --color
 ob generate model
+ob generate model --color
 ob generate resource
-ob generate resource --store
+ob generate resource --color
 ob generate route
+ob generate route --color
 ob init
-ob init --agent
-ob init --api
-ob init --cli
-ob init --no-agent
-ob init --web
+ob init --color
 ob install
-ob install --yes
+ob install --color
 ob lint
-ob lint --json
+ob lint --color
 ob lsp
+ob lsp --color
 ob queue
 ob queue --allow-all
-ob queue --allow-env
-ob queue --allow-net
-ob queue --allow-read
-ob queue --allow-run
-ob queue --allow-write
 ob remove
+ob remove --color
 ob repl
 ob repl --allow-all
-ob repl --allow-env
-ob repl --allow-net
-ob repl --allow-read
-ob repl --allow-run
-ob repl --allow-write
 ob resource
+ob resource --color
 ob resource apply
-ob resource apply --yes
+ob resource apply --color
 ob resource diff
+ob resource diff --color
 ob routes
-ob routes --allow-all
-ob routes --allow-env
-ob routes --allow-net
-ob routes --allow-read
-ob routes --allow-run
-ob routes --allow-write
-ob routes --json
+ob routes --color
 ob run
-ob run --allow-all
-ob run --allow-env
-ob run --allow-net
-ob run --allow-read
-ob run --allow-run
-ob run --allow-write
-ob run --no-tui
-ob run --watch
+ob run --color
 ob search
+ob search --color
 ob self
+ob self --color
 ob self list
+ob self list --color
 ob self lock
+ob self lock --color
 ob self prune
-ob self prune --dry-run
-ob self prune --keep
-ob self prune --yes
+ob self prune --color
 ob sync
+ob sync --color
 ob tailwind
+ob tailwind --color
 ob tasks
-ob tasks --json
+ob tasks --color
 ob test
-ob test --allow-all
-ob test --allow-env
-ob test --allow-net
-ob test --allow-read
-ob test --allow-run
-ob test --allow-write
-ob test --coverage
-ob test --database
-ob test --filter
-ob test --json
-ob test --lcov
-ob test --no-migrate
-ob test --reset
-ob test --watch
+ob test --color
 ob tree
+ob tree --color
 ob upgrade
-ob upgrade --check
-ob upgrade --to
-ob upgrade --yes
+ob upgrade --color
 ob worker
-ob worker --allow-all
-ob worker --allow-env
-ob worker --allow-net
-ob worker --allow-read
-ob worker --allow-run
-ob worker --allow-write
-ob worker --concurrency
-ob worker --grace
-ob worker --max-jobs
-ob worker --max-time
-ob worker --queue
-ob worker --sleep
-ob worker --stop-when-empty
+ob worker --color
 
 [userdata]
 conn:batch

@@ -9,10 +9,13 @@ pub fn generate(cwd: &Path, kind: GenerateKind) -> Result<()> {
     match kind {
         GenerateKind::App { name } => {
             let files = generator::generate_app(cwd, &name)?;
-            println!("Generated app '{name}' ({} file(s)):", files.len());
+            println!(
+                "{}",
+                crate::style::heading(format!("Generated app '{name}' ({} file(s)):", files.len()))
+            );
             for f in files {
                 let rel = f.strip_prefix(cwd).unwrap_or(&f);
-                println!("  + {}", rel.display());
+                crate::style::created(rel.display());
             }
             // The scaffolds use src/main.tyl; older projects may have src/server.tyl.
             let entry = ["src/main.tyl", "src/main.lua", "src/server.tyl"]
@@ -23,28 +26,51 @@ pub fn generate(cwd: &Path, kind: GenerateKind) -> Result<()> {
         }
         GenerateKind::Route { spec } => {
             let files = generator::generate_route(cwd, &spec)?;
-            println!("Generated route '{spec}' ({} file(s)):", files.len());
+            println!(
+                "{}",
+                crate::style::heading(format!(
+                    "Generated route '{spec}' ({} file(s)):",
+                    files.len()
+                ))
+            );
             for f in files {
                 let rel = f.strip_prefix(cwd).unwrap_or(&f);
-                println!("  + {}", rel.display());
+                crate::style::created(rel.display());
             }
         }
         GenerateKind::Component { spec } => {
             let files = generator::generate_component(cwd, &spec)?;
-            println!("Generated component '{spec}' ({} file(s)):", files.len());
+            println!(
+                "{}",
+                crate::style::heading(format!(
+                    "Generated component '{spec}' ({} file(s)):",
+                    files.len()
+                ))
+            );
             for f in files {
                 let rel = f.strip_prefix(cwd).unwrap_or(&f);
-                println!("  + {}", rel.display());
+                crate::style::created(rel.display());
             }
         }
         GenerateKind::Model { name, fields } => {
             let files = generator::generate_model(cwd, &name, &fields)?;
-            println!("Generated model '{name}' ({} file(s)):", files.len());
+            println!(
+                "{}",
+                crate::style::heading(format!(
+                    "Generated model '{name}' ({} file(s)):",
+                    files.len()
+                ))
+            );
             for f in files {
                 let rel = f.strip_prefix(cwd).unwrap_or(&f);
-                println!("  + {}", rel.display());
+                crate::style::created(rel.display());
             }
-            println!("\nApply the migration with `ob db migrate`; run the test with `ob test`.");
+            println!(
+                "\n{}",
+                crate::style::hint(
+                    "Apply the migration with `ob db migrate`; run the test with `ob test`."
+                )
+            );
         }
         GenerateKind::Resource {
             name,
@@ -62,20 +88,29 @@ pub fn generate(cwd: &Path, kind: GenerateKind) -> Result<()> {
         GenerateKind::Migration { name } => {
             let path = migrations::generate_migration(cwd, &name)?;
             let rel = path.strip_prefix(cwd).unwrap_or(&path);
-            println!("Generated migration:\n  + {}", rel.display());
+            println!(
+                "{}",
+                crate::style::heading(format!("Generated migration:\n  + {}", rel.display()))
+            );
         }
         GenerateKind::Auth => {
             let files = generator::generate_auth(cwd)?;
-            println!("Generated Auth module ({} file(s)):", files.len());
+            println!(
+                "{}",
+                crate::style::heading(format!("Generated Auth module ({} file(s)):", files.len()))
+            );
             for f in files {
                 let rel = f.strip_prefix(cwd).unwrap_or(&f);
-                println!("  + {}", rel.display());
+                crate::style::created(rel.display());
             }
         }
         GenerateKind::Locale { language } => {
             let (path, translated) = generator::generate_locale(cwd, &language)?;
             let rel = path.strip_prefix(cwd).unwrap_or(&path);
-            println!("Published messages:\n  + {}", rel.display());
+            println!(
+                "{}",
+                crate::style::heading(format!("Published messages:\n  + {}", rel.display()))
+            );
             if !translated {
                 println!(
                     "\nNo translation ships for '{language}': the file holds the English defaults to translate."
@@ -91,7 +126,7 @@ pub fn generate(cwd: &Path, kind: GenerateKind) -> Result<()> {
             } else {
                 println!("Icon:");
                 if r.svg_written {
-                    println!("  + {}", rel(&r.svg));
+                    crate::style::created(rel(&r.svg));
                 }
                 if r.css_added {
                     println!("  ~ {}", rel(&r.css));
@@ -105,7 +140,10 @@ pub fn generate(cwd: &Path, kind: GenerateKind) -> Result<()> {
         GenerateKind::Command { name } => {
             let path = generator::generate_command(cwd, &name)?;
             let rel = path.strip_prefix(cwd).unwrap_or(&path);
-            println!("Generated custom command:\n  + {}", rel.display());
+            println!(
+                "{}",
+                crate::style::heading(format!("Generated custom command:\n  + {}", rel.display()))
+            );
         }
     }
     Ok(())

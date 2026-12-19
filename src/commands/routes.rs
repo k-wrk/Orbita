@@ -61,7 +61,10 @@ pub async fn routes(
     if json {
         println!("{}", serde_json::to_string_pretty(&table)?);
     } else {
-        print!("{}", router::format_table(&table));
+        print!(
+            "{}",
+            router::format_table_styled(&table, &crate::style::Style::stdout())
+        );
     }
     Ok(())
 }

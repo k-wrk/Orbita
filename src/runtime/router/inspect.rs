@@ -87,6 +87,11 @@ fn route_info(entry: &RouteEntry) -> RouteInfo {
 
 /// Renders the table as aligned text.
 pub fn format_table(routes: &[RouteInfo]) -> String {
+    format_table_styled(routes, &crate::style::Style::plain())
+}
+
+/// The same table, painted: the method by what it does, the path in cyan, the rest dimmed.
+pub fn format_table_styled(routes: &[RouteInfo], st: &crate::style::Style) -> String {
     if routes.is_empty() {
         return "No routes registered.\n".to_string();
     }
@@ -103,16 +108,19 @@ pub fn format_table(routes: &[RouteInfo]) -> String {
         .unwrap_or(4)
         .max(4);
     let mut out = format!(
-        "{:<mw$}  {:<pw$}  {:<7}  SOURCE\n",
-        "METHOD", "PATH", "KIND"
+        "{}  {}  {}  {}\n",
+        st.bold(format!("{:<mw$}", "METHOD")),
+        st.bold(format!("{:<pw$}", "PATH")),
+        st.bold(format!("{:<7}", "KIND")),
+        st.bold("SOURCE")
     );
     for r in routes {
         out.push_str(&format!(
-            "{:<mw$}  {:<pw$}  {:<7}  {}\n",
-            r.method,
-            r.path,
-            r.kind,
-            r.source.as_deref().unwrap_or("-")
+            "{}  {}  {}  {}\n",
+            crate::style::method(st, &r.method, mw),
+            st.cyan(format!("{:<pw$}", r.path)),
+            st.dim(format!("{:<7}", r.kind)),
+            st.dim(r.source.as_deref().unwrap_or("-"))
         ));
     }
     out

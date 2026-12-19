@@ -8,6 +8,57 @@
 use std::fmt::Display;
 use std::io::IsTerminal;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+/// `--color`: set once at start-up, before the first `Style` is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum ColorChoice {
+    /// Colors on a terminal, honouring `NO_COLOR`, `CLICOLOR` and `FORCE_COLOR`.
+    Auto,
+    /// Colors even in a pipe.
+    Always,
+    /// Never.
+    Never,
+}
+
+static CHOICE: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_choice(c: ColorChoice) {
+    CHOICE.store(c as u8, Ordering::Relaxed);
+}
+
+pub fn choice() -> ColorChoice {
+    match CHOICE.load(Ordering::Relaxed) {
+        1 => ColorChoice::Always,
+        2 => ColorChoice::Never,
+        _ => ColorChoice::Auto,
+    }
+}
+
+/// Reads `--color <when>` / `--color=<when>` from the raw arguments, so it applies to the parser's own output
+/// (`--help`, usage errors) as well.
+pub fn choice_from_args(args: &[String]) -> Option<ColorChoice> {
+    let mut it = args.iter().skip(1);
+    while let Some(a) = it.next() {
+        if a == "--" {
+            break;
+        }
+        let v = if let Some(v) = a.strip_prefix("--color=") {
+            v
+        } else if a == "--color" {
+            it.next()?.as_str()
+        } else {
+            continue;
+        };
+        return match v {
+            "always" => Some(ColorChoice::Always),
+            "never" => Some(ColorChoice::Never),
+            "auto" => Some(ColorChoice::Auto),
+            _ => None,
+        };
+    }
+    None
+}
 
 /// What the environment says, so the decision can be tested without touching the real one.
 #[derive(Debug, Default, Clone, Copy)]
@@ -22,6 +73,8 @@ pub struct Env {
     pub dumb_term: bool,
     /// The stream is a terminal.
     pub is_tty: bool,
+    /// `--color always` (true) or `--color never` (false) overrides everything, `NO_COLOR` included.
+    pub flag: Option<bool>,
 }
 
 impl Env {
@@ -34,12 +87,20 @@ impl Env {
             clicolor_off: std::env::var("CLICOLOR").is_ok_and(|v| v == "0"),
             dumb_term: std::env::var("TERM").is_ok_and(|v| v == "dumb"),
             is_tty,
+            flag: match choice() {
+                ColorChoice::Always => Some(true),
+                ColorChoice::Never => Some(false),
+                ColorChoice::Auto => None,
+            },
         }
     }
 }
 
-/// Whether colors are wanted. `NO_COLOR` wins over everything, then a force switch, then the terminal.
+/// Whether colors are wanted. `--color` wins, then `NO_COLOR`, over everything, then a force switch, then the terminal.
 pub fn decide(env: Env) -> bool {
+    if let Some(on) = env.flag {
+        return on;
+    }
     if env.no_color {
         return false;
     }
@@ -134,6 +195,159 @@ impl Style {
     }
 }
 
+/// Turns on ANSI escape processing for the console on Windows (older consoles print the codes as text
+/// otherwise). Safe to call more than once; does nothing elsewhere.
+#[cfg(windows)]
+pub fn enable_ansi() {
+    use std::os::windows::io::AsRawHandle;
+    unsafe extern "system" {
+        fn GetConsoleMode(handle: *mut core::ffi::c_void, mode: *mut u32) -> i32;
+        fn SetConsoleMode(handle: *mut core::ffi::c_void, mode: u32) -> i32;
+    }
+    const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
+    for handle in [
+        std::io::stdout().as_raw_handle(),
+        std::io::stderr().as_raw_handle(),
+    ] {
+        let mut mode = 0u32;
+        // SAFETY: the handles are the process's own standard streams; a failure (not a console) is ignored.
+        unsafe {
+            if GetConsoleMode(handle.cast(), &mut mode) != 0 {
+                SetConsoleMode(handle.cast(), mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn enable_ansi() {}
+
+/// The words of the command line in one place, so every command paints the same thing the same way.
+pub fn heading(text: impl Display) -> String {
+    Style::stdout().bold(text)
+}
+
+/// `  + path`: a file that was created.
+pub fn created(path: impl Display) {
+    let st = Style::stdout();
+    println!("  {} {}", st.green("+"), st.cyan(path));
+}
+
+/// `  ~ path`: a file that was changed.
+pub fn modified(path: impl Display) {
+    let st = Style::stdout();
+    println!("  {} {}", st.yellow("~"), st.cyan(path));
+}
+
+/// `  = path (note)`: a file that was left as it is.
+pub fn kept(path: impl Display, note: impl Display) {
+    let st = Style::stdout();
+    println!("  {} {} {}", st.dim("="), st.cyan(path), st.dim(note));
+}
+
+/// A line of guidance, such as the next command to run: dimmed, with `backticked` commands in cyan.
+pub fn hint(text: impl Display) -> String {
+    let st = Style::stdout();
+    if !st.is_on() {
+        return text.to_string();
+    }
+    let text = text.to_string();
+    let mut out = String::new();
+    for (i, part) in text.split('`').enumerate() {
+        if i % 2 == 1 {
+            out.push_str(&st.cyan(part));
+        } else {
+            out.push_str(&st.dim(part));
+        }
+    }
+    out
+}
+
+/// The HTTP method of a route, colored by what it does.
+pub fn method(st: &Style, m: &str, width: usize) -> String {
+    let padded = format!("{m:<width$}");
+    match m {
+        "GET" | "HEAD" => st.green(padded),
+        "POST" => st.yellow(padded),
+        "PUT" | "PATCH" => st.blue(padded),
+        "DELETE" => st.red(padded),
+        _ => st.dim(padded),
+    }
+}
+
+/// An HTTP status code, colored by class.
+pub fn status_code(st: &Style, code: u16) -> String {
+    match code {
+        200..=299 => st.green(code),
+        300..=399 => st.cyan(code),
+        400..=499 => st.yellow(code),
+        500..=599 => st.bold_red(code),
+        _ => st.dim(code),
+    }
+}
+
+/// A spinner on stderr for a slow step. It draws only on a terminal with colors on, so a pipe and a CI log see
+/// nothing at all (the caller prints its own result line).
+pub struct Spinner {
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Spinner {
+    pub fn start(message: impl Into<String>) -> Self {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let st = Style::stderr();
+        let live = st.is_on() && std::io::stderr().is_terminal();
+        let handle = if live {
+            let stop = stop.clone();
+            let message = message.into();
+            Some(std::thread::spawn(move || {
+                let frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+                let mut i = 0;
+                while !stop.load(Ordering::Relaxed) {
+                    eprint!("\r{} {message}", st.cyan(frames[i % frames.len()]));
+                    i += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(80));
+                }
+                eprint!("\r\x1b[2K");
+            }))
+        } else {
+            None
+        };
+        Spinner { stop, handle }
+    }
+
+    pub fn finish(mut self) {
+        self.halt();
+    }
+
+    fn halt(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+impl Drop for Spinner {
+    fn drop(&mut self) {
+        self.halt();
+    }
+}
+
+/// How `ob --help` and the usage errors are painted.
+pub const CLAP_STYLES: clap::builder::Styles = {
+    use clap::builder::styling::{AnsiColor, Effects, Styles};
+    Styles::styled()
+        .header(AnsiColor::Green.on_default().effects(Effects::BOLD))
+        .usage(AnsiColor::Green.on_default().effects(Effects::BOLD))
+        .literal(AnsiColor::Cyan.on_default().effects(Effects::BOLD))
+        .placeholder(AnsiColor::Yellow.on_default())
+        .error(AnsiColor::Red.on_default().effects(Effects::BOLD))
+        .valid(AnsiColor::Green.on_default())
+        .invalid(AnsiColor::Yellow.on_default().effects(Effects::BOLD))
+};
+
 /// The level of a status line printed by `ob run` and the other long-running commands.
 #[derive(Debug, Clone, Copy)]
 pub enum Level {
@@ -158,7 +372,7 @@ pub fn print_info(text: impl Display) {
     println!("{}", log_line(&Style::stdout(), Level::Info, text));
 }
 
-/// `ob 0.9.24 · dev · config.dev.toml`: the first line of `ob run` on a terminal.
+/// `ob 0.9.25 · dev · config.dev.toml`: the first line of `ob run` on a terminal.
 pub fn run_banner(st: &Style, project_dir: &std::path::Path) -> String {
     let (env, file) = crate::config_profile::active_profile(project_dir);
     let file = file.unwrap_or_else(|| "config.toml".to_string());
@@ -213,6 +427,47 @@ mod tests {
             log_line(&Style::colored(), Level::Info, "x"),
             "\x1b[1;32m info\x1b[0m  x"
         );
+    }
+
+    #[test]
+    fn the_color_flag_beats_the_environment() {
+        assert!(decide(env(|e| {
+            e.flag = Some(true);
+            e.no_color = true;
+        })));
+        assert!(!decide(env(|e| {
+            e.flag = Some(false);
+            e.is_tty = true;
+            e.force = true;
+        })));
+    }
+
+    #[test]
+    fn the_color_flag_is_read_from_the_raw_arguments() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            choice_from_args(&a(&["ob", "--color", "never", "doctor"])),
+            Some(ColorChoice::Never)
+        );
+        assert_eq!(
+            choice_from_args(&a(&["ob", "doctor", "--color=always"])),
+            Some(ColorChoice::Always)
+        );
+        assert_eq!(
+            choice_from_args(&a(&["ob", "run", "--", "--color=never"])),
+            None
+        );
+        assert_eq!(choice_from_args(&a(&["ob", "doctor"])), None);
+    }
+
+    #[test]
+    fn methods_and_statuses_are_painted_by_class() {
+        let p = Style::plain();
+        assert_eq!(method(&p, "GET", 6), "GET   ");
+        assert_eq!(status_code(&p, 404), "404");
+        let c = Style::colored();
+        assert!(method(&c, "DELETE", 6).starts_with("\x1b[31m"));
+        assert!(status_code(&c, 500).starts_with("\x1b[1;31m"));
     }
 
     #[test]

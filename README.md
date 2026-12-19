@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://k-wrk.github.io/Orbita/"><img src="https://img.shields.io/badge/docs-k--wrk.github.io%2FOrbita-1d4ed8?style=flat-square" alt="Documentation" /></a>
-    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.24"><img src="https://img.shields.io/badge/version-v0.9.24-f59e0b?style=flat-square" alt="Version v0.9.24" /></a>
+    <a href="https://github.com/k-wrk/Orbita/releases/tag/v0.9.25"><img src="https://img.shields.io/badge/version-v0.9.25-f59e0b?style=flat-square" alt="Version v0.9.25" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/ci.yml?label=ci&style=flat-square" alt="CI Workflow" /></a>
     <a href="https://github.com/k-wrk/Orbita/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/k-wrk/Orbita/docs.yml?label=docs&style=flat-square" alt="Docs Workflow" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-22c55e?style=flat-square" alt="Apache-2.0 License" /></a>
@@ -211,6 +211,7 @@ Orbita is heading to **v1.0.0**. Every release is summarised in
 | **0.9.14** | Production operations — shared Redis rate limiting, native TLS + ACME HTTP-01, Windows ARM64 & Linux musl binaries, and optional Cargo features per backend |
 | **0.9.16** | Distribution — the `orbita-cli` package name (Orbita is not published on crates.io), musl/Win-ARM64 targets, and Homebrew/Scoop/Winget manifest generator |
 | **0.9.17** | Surface audit — deprecated names and ACME serving removed, `ob_sha256$` hashes no longer verify, `problem+json` shape and module stability frozen, `UPGRADE.md` tied to the surface |
+| **0.9.25** | The terminal — colors and formatting on every command, `--color`, examples in `--help` |
 | **0.9.24** | Hardening — TLS fails closed, `ob doctor` checks the certificate, tests for TLS and the Redis rate limit |
 | **0.9.23** | Closing the gaps — islands with `ref`/`onMount` that redraw by patching, nested membership, `on_delete`, a language per request |
 | **0.9.22** | Realtime across workers — `ob:broadcast` and presence reach every worker, through a relay in the parent process |

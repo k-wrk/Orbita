@@ -5,6 +5,9 @@ use mlua::Lua;
 
 use crate::runtime::prepare_source;
 
+mod lint_checks;
+use lint_checks::{lint_hand_written_version, lint_inline_secret, lint_raw_interpolation};
+
 const LUA_EXTS: &[&str] = &["lua", "tyl", "luax", "tylx"];
 
 fn collect_targets(paths: &[PathBuf], include_html: bool) -> Result<Vec<PathBuf>> {
@@ -315,7 +318,11 @@ pub fn run_fmt(paths: &[PathBuf], check: bool) -> Result<()> {
             } else {
                 std::fs::write(file, formatted)
                     .with_context(|| format!("failed to write '{}'", file.display()))?;
-                println!("  formatted {}", file.display());
+                println!(
+                    "  {} {}",
+                    crate::style::Style::stdout().green("formatted"),
+                    crate::style::Style::stdout().cyan(file.display())
+                );
                 formatted_count += 1;
             }
         }
@@ -324,7 +331,11 @@ pub fn run_fmt(paths: &[PathBuf], check: bool) -> Result<()> {
     if check {
         if !unformatted.is_empty() {
             for f in &unformatted {
-                eprintln!("  needs formatting: {f}");
+                eprintln!(
+                    "  {} {}",
+                    crate::style::Style::stderr().yellow("needs formatting:"),
+                    crate::style::Style::stderr().cyan(f)
+                );
             }
             bail!(
                 "{} file(s) are not formatted (run `ob fmt`)",
@@ -337,140 +348,6 @@ pub fn run_fmt(paths: &[PathBuf], check: bool) -> Result<()> {
     }
 
     Ok(())
-}
-
-/// Flags raw interpolation (`{{{ … }}}`) in templates.
-///
-/// A raw interpolation emits the value **unescaped**, which is an XSS vector
-/// inside `<script>` and breaks out of an HTML attribute. It is a legitimate
-/// tool for trusted markup, so it is reported as a warning — and a file can opt
-/// out with the `ob:trusted-html` marker at the top.
-fn lint_raw_interpolation(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
-    if raw.contains("ob:trusted-html") {
-        return Vec::new();
-    }
-
-    let mut diags = Vec::new();
-    for (idx, line) in raw.lines().enumerate() {
-        if !line.contains("{{{") {
-            continue;
-        }
-        diags.push(LintDiagnostic {
-            file: filename.to_string(),
-            line: idx + 1,
-            severity: "warning",
-            code: "W001",
-            message: "raw interpolation {{{ … }}} is not escaped: use {{ … }} for values, \
-                      or add the 'ob:trusted-html' marker if the content is trusted"
-                .to_string(),
-        });
-    }
-    diags
-}
-
-/// Flags a local `href`/`src` with a hand-written `?v=`: the version is stale the day the file
-/// changes. `{{ asset("file") }}` computes it from the content.
-fn lint_hand_written_version(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
-    let mut diags = Vec::new();
-    for (idx, line) in raw.lines().enumerate() {
-        let hand_written = ["href=\"/", "src=\"/", "href='/", "src='/"]
-            .iter()
-            .filter_map(|a| line.find(a).map(|p| &line[p..]))
-            .any(|rest| {
-                let url_end = rest[6..].find(['"', '\'']).map_or(rest.len(), |e| e + 6);
-                rest[..url_end].contains("?v=")
-            });
-        if hand_written {
-            diags.push(LintDiagnostic {
-                file: filename.to_string(),
-                line: idx + 1,
-                severity: "warning",
-                code: "W004",
-                message:
-                    "hand-written ?v= goes stale when the file changes: use {{ asset('name') }}"
-                        .to_string(),
-            });
-        }
-    }
-    diags
-}
-
-/// Splits the arguments of a call at top level (commas inside parentheses, braces or strings do not
-/// count). `text` starts right after the opening parenthesis; the call ends at its closing one.
-fn top_level_args(text: &str) -> Vec<String> {
-    let mut args = Vec::new();
-    let mut cur = String::new();
-    let mut depth = 0i32;
-    let mut quote: Option<char> = None;
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if let Some(q) = quote {
-            cur.push(c);
-            if c == '\\' {
-                if let Some(n) = chars.next() {
-                    cur.push(n);
-                }
-            } else if c == q {
-                quote = None;
-            }
-            continue;
-        }
-        match c {
-            '"' | '\'' => {
-                quote = Some(c);
-                cur.push(c);
-            }
-            '(' | '{' | '[' => {
-                depth += 1;
-                cur.push(c);
-            }
-            ')' | '}' | ']' => {
-                if depth == 0 {
-                    args.push(cur.trim().to_string());
-                    return args;
-                }
-                depth -= 1;
-                cur.push(c);
-            }
-            ',' if depth == 0 => {
-                args.push(cur.trim().to_string());
-                cur = String::new();
-            }
-            _ => cur.push(c),
-        }
-    }
-    args.push(cur.trim().to_string());
-    args
-}
-
-/// Flags a signing secret written as a string literal in code (`auth.jwt_sign(p, "secret")`).
-///
-/// A literal secret is committed to version control, and it bypasses the production check that
-/// `APP_SECRET` is set and long enough. Leave the argument out to use `APP_SECRET`.
-fn lint_inline_secret(filename: &str, raw: &str) -> Vec<LintDiagnostic> {
-    let mut diags = Vec::new();
-    for (idx, line) in raw.lines().enumerate() {
-        for call in ["jwt_sign(", "jwt_verify(", "sign_value(", "verify_value("] {
-            let Some(at) = line.find(call) else { continue };
-            let args = top_level_args(&line[at + call.len()..]);
-            if let Some(secret) = args.get(1)
-                && (secret.starts_with('"') || secret.starts_with('\''))
-            {
-                diags.push(LintDiagnostic {
-                    file: filename.to_string(),
-                    line: idx + 1,
-                    severity: "warning",
-                    code: "W003",
-                    message: format!(
-                        "{} is given a string literal as the signing secret: it ends up in version \
-                         control and skips the production check. Omit it to use APP_SECRET",
-                        call.trim_end_matches('(')
-                    ),
-                });
-            }
-        }
-    }
-    diags
 }
 
 #[derive(Debug)]
@@ -626,9 +503,19 @@ pub fn run_lint(paths: &[PathBuf], json: bool) -> Result<()> {
                     "message": d.message,
                 }));
             } else {
+                let st = crate::style::Style::stderr();
+                let sev = if d.severity == "error" {
+                    st.bold_red(d.severity)
+                } else {
+                    st.bold_yellow(d.severity)
+                };
                 eprintln!(
                     "{}:{}: [{}] {}: {}",
-                    d.file, d.line, d.severity, d.code, d.message
+                    st.cyan(&d.file),
+                    st.dim(d.line),
+                    sev,
+                    st.bold(d.code),
+                    d.message
                 );
             }
         }
@@ -672,13 +559,25 @@ pub fn run_lint(paths: &[PathBuf], json: bool) -> Result<()> {
             files.len()
         );
     }
-    println!(
-        "Lint passed: 0 errors, {warnings} warning(s) across {} file(s).",
+    let st = crate::style::Style::stdout();
+    let counts = format!(
+        "0 errors, {warnings} warning(s) across {} file(s).",
         files.len()
     );
     println!(
-        "Checked: {verified}. Not checked: {}.",
-        not_verified.join("; ")
+        "{} {}",
+        st.bold_green("Lint passed:"),
+        if warnings > 0 {
+            st.yellow(counts)
+        } else {
+            counts
+        }
+    );
+    println!(
+        "{} {verified}. {} {}.",
+        st.bold("Checked:"),
+        st.bold("Not checked:"),
+        st.dim(not_verified.join("; "))
     );
     Ok(())
 }
