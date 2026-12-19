@@ -184,8 +184,6 @@ ob worker --queue default --concurrency 8   # retries, timeouts and graceful SIG
 
 ---
 
----
-
 ## License
 
 Apache-2.0 — see [LICENSE](LICENSE).
