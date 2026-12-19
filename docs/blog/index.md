@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v0.9.23: Closing the gaps](v0.9.23.md)** *(2026-12-19)*
+  Islands get `ref`, `onMount` and `onCleanup` and redraw by patching; resources get nested membership and `on_delete`; a language per request; and a dozen fixes found while building a real app on Orbita.
 - **[Orbita v0.9.22: Realtime across workers](v0.9.22.md)** *(2026-12-19)*
   `ob:broadcast` and presence reach every worker: the parent process relays what the workers publish. A message arrived at 26% to 29% of the subscribers with four workers before; now at all of them.
 - **[Orbita v0.9.21: Agents on a leash](v0.9.21.md)** *(2026-12-19)*

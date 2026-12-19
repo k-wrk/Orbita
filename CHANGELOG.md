@@ -14,12 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.23] - 2026-12-19
+
 ### Added
 
 - **`on_delete` for foreign keys** (`on_delete = "cascade" | "set_null" | "restrict"` on a resource field with `references`, `:on_delete(...)` on a column, `ref=projects:on_delete=cascade` in the generator). It becomes `ON DELETE ...` in the migration, so deleting a project removes its tasks in the database and no table is forgotten in a hand-written cleanup.
 - **`router.rate_limit({ methods = { "POST" } })`**: only these methods count, so opening a login page is not an attempt. With `page = true`, a refused browser request (`Accept: text/html`) gets a small page instead of plain text; without it the answer is the plain text it always was.
 - **Lint `W009`**: `{{ }}` inside an event attribute (`onclick`, `onsubmit`...), where HTML escaping does not protect JavaScript.
-
 - **Nested membership: `[membership.via]`.** A resource whose rows belong to a row of another resource (a subtask of a task) takes the role from the parent of that row (the project), so the permission check no longer has to be written by hand for each level.
 - **A language per request.** `router.locale({ supported, default })` sets `ctx.locale` from `?lang=`, a cookie or `Accept-Language`; templates get `t("text", params?)`; `ctx:validate` writes its messages in that language. A whole sentence is tried as the key before it is read as a path, so the English text can be the key, and `pt-BR` falls back to `pt`.
 - **Layouts can read the page's data** as `ctx.page` (`{{ ctx.page.title }}`).
@@ -1044,7 +1045,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.22...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v0.9.23...HEAD
+[0.9.23]: https://github.com/k-wrk/Orbita/compare/v0.9.22...v0.9.23
 [0.9.22]: https://github.com/k-wrk/Orbita/compare/v0.9.21...v0.9.22
 [0.9.21]: https://github.com/k-wrk/Orbita/compare/v0.9.20...v0.9.21
 [0.9.20]: https://github.com/k-wrk/Orbita/compare/v0.9.19...v0.9.20
