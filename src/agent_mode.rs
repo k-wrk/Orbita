@@ -94,7 +94,10 @@ fn inside_project(items: &[String], project_dir: &Path) -> PermissionState {
         }
         let path = Path::new(item);
         let escapes = path.components().any(|c| matches!(c, Component::ParentDir));
-        let outside = path.is_absolute() && !path.starts_with(project_dir) && {
+        let anchored = path.is_absolute()
+            || path.has_root()
+            || matches!(path.components().next(), Some(Component::Prefix(_)));
+        let outside = anchored && !path.starts_with(project_dir) && {
             let canon = project_dir
                 .canonicalize()
                 .unwrap_or_else(|_| project_dir.to_path_buf());
