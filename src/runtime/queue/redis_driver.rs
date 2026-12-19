@@ -29,6 +29,17 @@ pub(super) fn rt(what: &str, e: impl std::fmt::Display) -> mlua::Error {
     mlua::Error::RuntimeError(format!("ob:queue redis {what}: {e}"))
 }
 
+/// A connection whose connect, reads and writes all end: a Redis that goes quiet is an error in
+/// the job that met it, not a worker that never comes back.
+pub(super) fn connect(client: &redis::Client) -> LuaResult<redis::Connection> {
+    crate::runtime::redis_conn::open_bounded(
+        client,
+        std::time::Duration::from_secs(10),
+        std::time::Duration::from_secs(12),
+    )
+    .map_err(|e| rt("connect", e))
+}
+
 pub(super) type Conn = Arc<Mutex<redis::Connection>>;
 
 pub(super) fn with<T>(
@@ -55,9 +66,7 @@ pub struct RedisDriver {
 impl RedisDriver {
     pub fn open(url: &str, prefix: &str, keep_done: u64, keep_failed: u64) -> LuaResult<Self> {
         let client = redis::Client::open(url).map_err(|e| rt("connect", e))?;
-        let conn: Conn = Arc::new(Mutex::new(
-            client.get_connection().map_err(|e| rt("connect", e))?,
-        ));
+        let conn: Conn = Arc::new(Mutex::new(connect(&client)?));
         let prefix = if prefix.is_empty() { "orbita" } else { prefix }.to_string();
         Ok(Self {
             store: Arc::new(RedisStore {

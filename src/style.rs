@@ -332,6 +332,42 @@ pub fn did_you_mean<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str
     }
 }
 
+/// `\n  did you mean `src/main.tyl`?` when `path` does not exist but a file next to it has almost the
+/// same name (a typo); nothing otherwise. Shown relative to the current directory.
+pub fn missing_file_hint(path: &std::path::Path) -> String {
+    if path.exists() {
+        return String::new();
+    }
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return String::new();
+    };
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return String::new();
+    };
+    let names: Vec<String> = read
+        .flatten()
+        .filter_map(|e| e.file_name().to_str().map(String::from))
+        .collect();
+    match closest(name, names.iter().map(String::as_str)) {
+        Some(found) => {
+            let full = dir.join(found);
+            let shown = std::env::current_dir()
+                .ok()
+                .and_then(|cwd| {
+                    let cwd = cwd.canonicalize().unwrap_or(cwd);
+                    let full = full.canonicalize().unwrap_or_else(|_| full.clone());
+                    full.strip_prefix(&cwd).ok().map(|p| p.to_path_buf())
+                })
+                .unwrap_or(full);
+            format!(
+                "\n  did you mean `{}`?",
+                shown.display().to_string().replace('\\', "/")
+            )
+        }
+        None => String::new(),
+    }
+}
+
 /// A line of guidance, such as the next command to run: dimmed, with `backticked` commands in cyan.
 pub fn hint(text: impl Display) -> String {
     let st = Style::stdout();
@@ -370,6 +406,57 @@ pub fn status_code(st: &Style, code: u16) -> String {
         400..=499 => st.yellow(code),
         500..=599 => st.bold_red(code),
         _ => st.dim(code),
+    }
+}
+
+/// One status line on stderr that the caller redraws at points of its own choosing (no thread, so
+/// nothing races with what is printed on stdout between two calls). It draws only on a terminal
+/// with colors on: a pipe and a CI log see nothing.
+pub struct Progress {
+    live: bool,
+}
+
+impl Progress {
+    pub fn new() -> Self {
+        let st = Style::stderr();
+        Progress {
+            live: st.is_on() && std::io::stderr().is_terminal(),
+        }
+    }
+
+    /// A status line that never draws.
+    pub fn default_off() -> Self {
+        Progress { live: false }
+    }
+
+    /// `[3/10] text`, replacing the previous status line.
+    pub fn show(&self, done: usize, total: usize, text: impl Display) {
+        if self.live {
+            let st = Style::stderr();
+            eprint!(
+                "\r\x1b[2K{} {text}",
+                st.dim(format!("[{}/{}]", done + 1, total))
+            );
+        }
+    }
+
+    /// Wipes the status line, before the caller prints its own lines.
+    pub fn clear(&self) {
+        if self.live {
+            eprint!("\r\x1b[2K");
+        }
+    }
+}
+
+impl Drop for Progress {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+impl Default for Progress {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -570,5 +657,17 @@ mod tests {
         assert_eq!(closest("tset", names), Some("test"));
         assert_eq!(closest("zzzzzz", names), None);
         assert!(did_you_mean("deplyo", names).contains("`deploy`"));
+    }
+
+    #[test]
+    fn a_mistyped_file_name_gets_the_neighbour() {
+        let dir = std::env::temp_dir().join(format!("ob-style-hint-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.tyl"), "").unwrap();
+        assert!(missing_file_hint(&dir.join("mian.tyl")).contains("main.tyl"));
+        assert_eq!(missing_file_hint(&dir.join("main.tyl")), "");
+        assert_eq!(missing_file_hint(&dir.join("zzzzzzzz.tyl")), "");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

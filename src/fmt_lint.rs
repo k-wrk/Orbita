@@ -301,7 +301,14 @@ pub fn format_lua_source(src: &str, indent_width: usize) -> String {
 pub fn run_fmt(paths: &[PathBuf], check: bool) -> Result<()> {
     let files = collect_targets(paths, false)?;
     if files.is_empty() {
-        println!("No .lua/.tyl/.luax files found to format.");
+        println!(
+            "No .lua/.tyl/.luax files found to format.{}",
+            paths
+                .iter()
+                .map(|p| crate::style::missing_file_hint(p))
+                .find(|h| !h.is_empty())
+                .unwrap_or_default()
+        );
         return Ok(());
     }
 
@@ -471,7 +478,14 @@ pub fn run_lint(paths: &[PathBuf], json: bool) -> Result<()> {
                 serde_json::json!({ "ok": true, "items": [], "files": 0 })
             );
         } else {
-            println!("No files found to lint.");
+            println!(
+                "No files found to lint.{}",
+                paths
+                    .iter()
+                    .map(|p| crate::style::missing_file_hint(p))
+                    .find(|h| !h.is_empty())
+                    .unwrap_or_default()
+            );
         }
         return Ok(());
     }

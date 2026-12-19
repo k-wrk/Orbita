@@ -9,6 +9,12 @@ use sha2::{Digest, Sha256};
 
 use crate::runtime::stdlib::RuntimeContext;
 
+/// A cache that waits on Redis for ever would hold every request that asks it: bound the connect and each command.
+#[cfg(feature = "redis")]
+const REDIS_IO: Duration = Duration::from_secs(5);
+#[cfg(feature = "redis")]
+const REDIS_CONNECT: Duration = Duration::from_secs(7);
+
 mod assets;
 mod store;
 mod templates;
@@ -52,9 +58,10 @@ fn apply_configured_driver(project_dir: &Path) -> LuaResult<()> {
             let client = redis::Client::open(cfg.url.as_str()).map_err(|e| {
                 mlua::Error::RuntimeError(format!("ob:cache redis('{}'): {e}", cfg.url))
             })?;
-            let conn = client
-                .get_connection()
-                .map_err(|e| mlua::Error::RuntimeError(format!("ob:cache redis connect: {e}")))?;
+            let conn = crate::runtime::redis_conn::open_bounded(&client, REDIS_IO, REDIS_CONNECT)
+                .map_err(|e| {
+                mlua::Error::RuntimeError(format!("ob:cache redis connect: {e}"))
+            })?;
             ExternalCacheDriver::Redis(Mutex::new(conn))
         }
         #[cfg(not(feature = "redis"))]
@@ -112,9 +119,11 @@ fn add_driver_functions(lua: &Lua, t: &Table) -> LuaResult<()> {
                     let client = redis::Client::open(url.as_str()).map_err(|e| {
                         mlua::Error::RuntimeError(format!("ob:cache redis('{url}'): {e}"))
                     })?;
-                    let conn = client.get_connection().map_err(|e| {
-                        mlua::Error::RuntimeError(format!("ob:cache redis connect: {e}"))
-                    })?;
+                    let conn =
+                        crate::runtime::redis_conn::open_bounded(&client, REDIS_IO, REDIS_CONNECT)
+                            .map_err(|e| {
+                                mlua::Error::RuntimeError(format!("ob:cache redis connect: {e}"))
+                            })?;
                     ExternalCacheDriver::Redis(Mutex::new(conn))
                 }
                 #[cfg(not(feature = "redis"))]

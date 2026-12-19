@@ -48,15 +48,7 @@ impl Pool {
         let client = self.client.clone();
         let flag = self.connecting.clone();
         std::thread::spawn(move || {
-            let made = client
-                .get_connection_with_timeout(IO_TIMEOUT)
-                .and_then(|conn| {
-                    // A slow Redis answers late, not never: bound the wait on the socket too.
-                    conn.set_read_timeout(Some(IO_TIMEOUT))?;
-                    conn.set_write_timeout(Some(IO_TIMEOUT))?;
-                    Ok(conn)
-                })
-                .map_err(|e| e.to_string());
+            let made = crate::runtime::redis_conn::open(&client, IO_TIMEOUT);
             flag.store(false, Ordering::SeqCst);
             let _ = tx.send(made);
         });

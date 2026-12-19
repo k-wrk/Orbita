@@ -106,9 +106,14 @@ pub fn compile_single_executable(
     } else {
         abs_project.join(entry_file)
     };
-    let abs_entry = abs_entry
-        .canonicalize()
-        .with_context(|| format!("entry file '{}' not found", entry_file.display()))?;
+    let abs_entry_hint = abs_entry.clone();
+    let abs_entry = abs_entry.canonicalize().with_context(|| {
+        format!(
+            "entry file '{}' not found{}",
+            entry_file.display(),
+            crate::style::missing_file_hint(&abs_entry_hint)
+        )
+    })?;
 
     let entry_rel = abs_entry
         .strip_prefix(&abs_project)

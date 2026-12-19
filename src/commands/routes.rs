@@ -19,7 +19,11 @@ pub fn resolve_entry(cwd: &Path, file: Option<PathBuf>) -> Result<PathBuf> {
     if let Some(f) = file {
         let path = if f.is_absolute() { f } else { cwd.join(f) };
         if !path.is_file() {
-            bail!("entry file '{}' does not exist", path.display());
+            bail!(
+                "entry file '{}' does not exist{}",
+                path.display(),
+                crate::style::missing_file_hint(&path)
+            );
         }
         return Ok(path);
     }

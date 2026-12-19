@@ -212,6 +212,19 @@
   color: var(--orb-text-muted);
 }
 
+/* Three short facts read best on one line; a narrow screen may still wrap them. */
+@media (min-width: 60em) {
+  .orb-hero-meta {
+    flex-wrap: nowrap;
+    gap: 0.5rem 0.9rem;
+    font-size: 0.76rem;
+  }
+
+  .orb-hero-meta span {
+    white-space: nowrap;
+  }
+}
+
 .orb-hero-meta span::before {
   content: "✓ ";
   color: var(--orb-accent);

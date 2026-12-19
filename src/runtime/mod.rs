@@ -18,6 +18,8 @@ pub mod mongo;
 pub mod observability;
 pub mod problem;
 pub mod queue;
+#[cfg(feature = "redis")]
+pub(crate) mod redis_conn;
 pub mod relay;
 pub mod request_id;
 pub mod router;
@@ -84,8 +86,13 @@ impl OrbRuntime {
     /// Runs a `.lua`, `.tyl`, `.luax` or `.tylx` file asynchronously.
     pub async fn run_file(&self, entry_path: &Path) -> Result<()> {
         let display_name = entry_path.to_string_lossy().to_string();
-        let raw_source = std::fs::read_to_string(entry_path)
-            .with_context(|| format!("failed to read '{}'", entry_path.display()))?;
+        let raw_source = std::fs::read_to_string(entry_path).map_err(|e| {
+            anyhow::anyhow!(
+                "failed to read '{}': {e}{}",
+                entry_path.display(),
+                crate::style::missing_file_hint(entry_path)
+            )
+        })?;
 
         let source = prepare_source(&raw_source, &display_name)?;
         self.eval_source(&source, &format!("@{display_name}")).await

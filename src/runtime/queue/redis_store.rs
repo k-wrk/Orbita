@@ -7,7 +7,7 @@ use mlua::{Lua, Result as LuaResult};
 
 use super::driver::Store;
 use super::job::now_ms;
-use super::redis_driver::{Conn, rt, with};
+use super::redis_driver::{Conn, connect, rt, with};
 
 pub struct RedisStore {
     pub(super) conn: Conn,
@@ -19,9 +19,7 @@ impl RedisStore {
     pub fn open(url: &str, prefix: &str) -> LuaResult<Arc<Self>> {
         let client = redis::Client::open(url).map_err(|e| rt("connect", e))?;
         Ok(Arc::new(Self {
-            conn: Arc::new(Mutex::new(
-                client.get_connection().map_err(|e| rt("connect", e))?,
-            )),
+            conn: Arc::new(Mutex::new(connect(&client)?)),
             prefix: if prefix.is_empty() { "orbita" } else { prefix }.to_string(),
         }))
     }

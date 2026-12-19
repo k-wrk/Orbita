@@ -199,3 +199,25 @@ fn a_failed_to_equal_shows_expected_and_received() {
         "{out}"
     );
 }
+
+#[test]
+fn a_mistyped_file_gets_the_neighbour_it_probably_meant() {
+    let dir = project("filehint");
+    std::fs::write(dir.join("src/worker.tyl"), "print(1)\n").unwrap();
+    for (args, wanted) in [
+        (vec!["run", "src/mian.tyl"], "src/main.tyl"),
+        (vec!["routes", "src/mian.tyl"], "src/main.tyl"),
+        (vec!["worker", "src/wroker.tyl"], "src/worker.tyl"),
+        (vec!["lint", "src/mian.tyl"], "src/main.tyl"),
+    ] {
+        let out = ob(&dir, &args, &[]);
+        assert!(
+            out.replace('\\', "/")
+                .contains(&format!("did you mean `{wanted}`")),
+            "{args:?}: {out}"
+        );
+    }
+    // A name that resembles nothing gets no guess.
+    let out = ob(&dir, &["run", "src/zzzzzzzz.tyl"], &[]);
+    assert!(!out.contains("did you mean"), "{out}");
+}

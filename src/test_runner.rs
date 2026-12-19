@@ -260,7 +260,12 @@ pub async fn run_tests(
     let files = discover_test_files(project_dir, target)?;
 
     if files.is_empty() {
-        say!("No test files found (looking for *_test.lua, *_test.tyl, *.test.lua, *.test.tyl).");
+        let hint = target
+            .map(|t| crate::style::missing_file_hint(&project_dir.join(t)))
+            .unwrap_or_default();
+        say!(
+            "No test files found (looking for *_test.lua, *_test.tyl, *.test.lua, *.test.tyl).{hint}"
+        );
         if json {
             println!(
                 "{}",
@@ -314,6 +319,12 @@ pub async fn run_tests(
 
     let mut printed_a_file = false;
     let base_db = _ephemeral_db_guard.as_ref().map(|g| g.path.clone());
+    // A status line while files run (more than one, on a terminal); wiped before each print.
+    let progress = if files.len() > 1 && !json {
+        crate::style::Progress::new()
+    } else {
+        crate::style::Progress::default_off()
+    };
     for (file_index, file) in files.iter().enumerate() {
         let rel = file.strip_prefix(project_dir).unwrap_or(file);
         let file_matches = filter.is_some_and(|f| {
@@ -350,6 +361,7 @@ pub async fn run_tests(
             }
             _ => None,
         };
+        progress.show(file_index, files.len(), rel.display());
         let rt = OrbRuntime::new(
             project_dir.to_path_buf(),
             file_permissions,
@@ -374,6 +386,7 @@ pub async fn run_tests(
         if let Some(tracker) = cov_tracker {
             collect_coverage(rt.lua(), &tracker, &mut coverage_map);
         }
+        progress.clear();
         let len = results.raw_len();
         if filter.is_some() && len > 0 {
             let gap = if printed_a_file { "\n" } else { "" };
