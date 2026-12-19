@@ -474,10 +474,12 @@ impl<'a> TemplateCompiler<'a> {
                         let mut sub = TemplateCompiler::new(&val);
                         let sub_code = sub.compile_block(false).map_err(|e| {
                             let (line, col) = line_col(self.src, attr_start);
-                            let attr = self.src[attr_start..self.pos.min(attr_start + 24)]
-                                .split('=')
-                                .next()
-                                .unwrap_or("");
+                            // By characters: a byte offset can fall inside a multibyte one (found by fuzzing).
+                            let attr: String = self.src[attr_start..self.pos]
+                                .chars()
+                                .take_while(|c| *c != '=')
+                                .take(24)
+                                .collect();
                             anyhow::anyhow!(
                                 "{e} (in the attribute '{attr}' of '<{tag_name}>', line {line}, column {col})"
                             )
@@ -646,6 +648,33 @@ fn lua_string_literal(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    /// Found by `cargo fuzz run template`: the attribute name of an error was cut at a byte offset inside a
+    /// multibyte character.
+    #[test]
+    fn an_error_in_an_attribute_with_multibyte_text_does_not_panic() {
+        let raw = base64_decode(
+            "PDxwPEEAJD0neSgAc3sNCQAAAQAAAABue3Lhn4QkPHA8cOOfhCAgbmQ+Pj4+cuOfhCAgbmQ+Pj4+FhYWAAAAAAAAAEhwPHDjn4QgIG5kPnt7Pj4+ciM9J+OfhHkoAA==",
+        );
+        let _ = compile_template(&String::from_utf8_lossy(&raw));
+        let _ = compile_template("<a \u{17d9}=\"{{ \u{17d9}\" x>");
+    }
+
+    fn base64_decode(s: &str) -> Vec<u8> {
+        let table = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = Vec::new();
+        let (mut acc, mut bits) = (0u32, 0);
+        for b in s.bytes().filter(|b| *b != b'=') {
+            acc = (acc << 6) | table.iter().position(|t| *t == b).unwrap() as u32;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push((acc >> bits) as u8);
+                acc &= (1 << bits) - 1;
+            }
+        }
+        out
+    }
 
     #[test]
     fn an_error_inside_an_attribute_names_the_attribute_and_the_line() {
