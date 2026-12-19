@@ -246,19 +246,37 @@ jobs:
       - name: Coverage floor (raise it as tests are added)
         run: cargo llvm-cov --summary-only --fail-under-lines 52
 
-  fuzz-smoke:
-    name: Fuzz smoke (60s per target)
+  # One job per fuzz target, so the wall time is one target and not the sum of all of them.
+  fuzz-targets:
+    name: Fuzz targets
     runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.list.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: |
+          echo "targets=$(ls fuzz/fuzz_targets | sed 's/\.rs$//' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+
+  fuzz-smoke:
+    name: Fuzz smoke (60s)
+    needs: fuzz-targets
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.fuzz-targets.outputs.targets) }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: fuzz
-      - run: cargo install cargo-fuzz --locked
-      - name: Run every target briefly
+          shared-key: fuzz
+      # A prebuilt binary: `cargo install cargo-fuzz` compiled it from source on every run.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - name: Run the target briefly
         working-directory: fuzz
-        run: |
-          for t in $(cargo fuzz list); do
-            cargo fuzz run "$t" -- -max_total_time=60 -timeout=10 -rss_limit_mb=2048
-          done
+        run: cargo fuzz run "${{ matrix.target }}" -- -max_total_time=60 -timeout=10 -rss_limit_mb=2048
