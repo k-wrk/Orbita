@@ -86,13 +86,7 @@ impl OrbRuntime {
     /// Runs a `.lua`, `.tyl`, `.luax` or `.tylx` file asynchronously.
     pub async fn run_file(&self, entry_path: &Path) -> Result<()> {
         let display_name = entry_path.to_string_lossy().to_string();
-        let raw_source = std::fs::read_to_string(entry_path).map_err(|e| {
-            anyhow::anyhow!(
-                "failed to read '{}': {e}{}",
-                entry_path.display(),
-                crate::style::missing_file_hint(entry_path)
-            )
-        })?;
+        let raw_source = crate::style::read_source(entry_path)?;
 
         let source = prepare_source(&raw_source, &display_name)?;
         self.eval_source(&source, &format!("@{display_name}")).await
@@ -166,7 +160,6 @@ impl OrbRuntime {
 }
 
 pub fn prepare_source(raw: &str, filename: &str) -> Result<String> {
-    // Remove shebang (`#!/usr/bin/env orb`) se presente na primeira linha
     let stripped = if let Some(rest) = raw.strip_prefix("#!") {
         match rest.find('\n') {
             Some(idx) => &rest[idx..],

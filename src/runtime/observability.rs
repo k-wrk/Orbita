@@ -139,6 +139,16 @@ pub fn flush_access_log() {
     }
 }
 
+/// For a panic hook: writes what the log holds, without waiting for a lock the panicking thread may
+/// itself be holding (a panic while a line was being written).
+pub fn flush_access_log_nowait() {
+    if let Some(sink) = access_sink()
+        && let Ok(mut w) = sink.try_lock()
+    {
+        let _ = std::io::Write::flush(&mut *w);
+    }
+}
+
 fn start_access_sink() {
     if std::io::IsTerminal::is_terminal(&std::io::stdout())
         || std::env::var("ORBITA_ACCESS_LOG_BUFFER").is_ok_and(|v| {

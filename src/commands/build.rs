@@ -68,13 +68,7 @@ pub fn cmd_build(
         return Ok(());
     }
 
-    let raw = std::fs::read_to_string(&entry_path).map_err(|e| {
-        anyhow::anyhow!(
-            "failed to read '{}': {e}{}",
-            entry_path.display(),
-            crate::style::missing_file_hint(&entry_path)
-        )
-    })?;
+    let raw = crate::style::read_source(&entry_path)?;
     let entry_str = entry_path.to_string_lossy();
 
     match target {

@@ -43,6 +43,8 @@ fn exit_quietly_on_closed_stdout() {
         if is_broken_pipe(message) {
             std::process::exit(141);
         }
+        // The last 50 ms of access lines are not lost to a panic (SIGKILL cannot be caught, and loses them).
+        orbita::runtime::observability::flush_access_log_nowait();
         default(info);
     }));
 }

@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The Redis rate limit keeps its connections** (up to 16 idle) instead of opening one per request; a connection closed by the server is replaced once.
 - **A Redis that does not answer no longer holds requests**: connecting is capped at 3 s, reads and writes at 2 s, and after a failure the limit skips Redis for 1 s and follows `on_error` at once. At most one stuck connection attempt stays behind.
+- **The Redis cache and the Redis queue no longer wait for ever** on a Redis that accepts the connection and says nothing: connecting is capped (7 s for the cache, 12 s for the queue) and so is every read and write (5 s and 10 s).
+- **`did you mean` for a mistyped file**: `ob run`, `build`, `routes`, `worker`, `lint`, `fmt` and `test` suggest the file next to it with almost the same name (`src/mian.tyl` → `src/main.tyl`).
+- **`ob test` shows `[3/10] file` on a terminal** while several files run, wiped before each print. A pipe and `--json` see nothing.
+- **A panic writes the buffered access log** (PERF-08); `SIGKILL` still loses the last 50 ms, which no program can prevent. The 50 ms interval stays.
+- **The home page of the docs** drops the Fullstack Guide button and keeps its three facts on one line.
 - **The release workflow can warm its build cache** (weekly, or on demand without a tag), so a tag no longer compiles every dependency from nothing.
 - The README drops its `## Roadmap` table and its compatibility section: the changelog has every release, and the promise stays in `tests/snapshots/surface.txt` and `UPGRADE.md`.
 - Tests: connections reused (`total_connections_received`), a Redis that never answers costs one wait.

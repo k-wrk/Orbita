@@ -368,6 +368,17 @@ pub fn missing_file_hint(path: &std::path::Path) -> String {
     }
 }
 
+/// Reads a source file; when it is missing, the error names the neighbour that was probably meant.
+pub fn read_source(path: &std::path::Path) -> anyhow::Result<String> {
+    std::fs::read_to_string(path).map_err(|e| {
+        anyhow::anyhow!(
+            "failed to read '{}': {e}{}",
+            path.display(),
+            missing_file_hint(path)
+        )
+    })
+}
+
 /// A line of guidance, such as the next command to run: dimmed, with `backticked` commands in cyan.
 pub fn hint(text: impl Display) -> String {
     let st = Style::stdout();
