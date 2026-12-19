@@ -46,6 +46,8 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 Nothing to change. `router.rate_limit` with `store = "redis"` now keeps up to 16 connections between requests and,
 when Redis does not answer, follows `on_error` after at most 3 seconds, then skips Redis for a second before trying again.
+MySQL statements in a request handler now yield the worker while the database answers, as PostgreSQL's do; results and
+errors are the same.
 The Redis cache and queue now give up on a Redis that never answers (connect, read and write are capped) with an error
 instead of waiting for ever.
 

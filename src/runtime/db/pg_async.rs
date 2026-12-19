@@ -121,14 +121,19 @@ impl OrbDb {
             })?;
             return pg_rows_to_table(lua, &rows).map(Some);
         }
-        let _ = (lua, sql, params);
-        Ok(None)
+        #[cfg(feature = "mysql")]
+        return self.mysql_rows_awaiting(lua, sql, params).await;
+        #[cfg(not(feature = "mysql"))]
+        {
+            let _ = (lua, sql, params);
+            Ok(None)
+        }
     }
 
     /// `Some(affected rows)` when the statement ran by awaiting; `None` when the caller must block.
     pub(super) async fn exec_awaiting(
         &self,
-        lua: &Lua,
+        _lua: &Lua,
         sql: &str,
         params: &[SqlValue],
     ) -> LuaResult<Option<usize>> {
@@ -151,8 +156,13 @@ impl OrbDb {
             })?;
             return Ok(Some(n as usize));
         }
-        let _ = (lua, sql, params);
-        Ok(None)
+        #[cfg(feature = "mysql")]
+        return self.mysql_exec_awaiting(sql, params).await;
+        #[cfg(not(feature = "mysql"))]
+        {
+            let _ = (sql, params);
+            Ok(None)
+        }
     }
 }
 
@@ -217,6 +227,10 @@ impl OrbDb {
                     .unwrap_or(0),
                 None => 0,
             });
+        }
+        #[cfg(feature = "mysql")]
+        if yieldable && let Some(id) = self.mysql_insert_awaiting(sql, params).await? {
+            return Ok(id);
         }
         let _ = yieldable;
         self.exec_insert_id(sql, params, pk_col)
@@ -304,12 +318,11 @@ impl OrbDb {
         }
         for (i, (sql, params)) in items.iter().enumerate() {
             if returns_rows(sql) {
-                out.raw_set(i + 1, self.query_rows(lua, sql, params)?)?;
+                out.raw_set(i + 1, self.rows(lua, yieldable, sql, params).await?)?;
             } else {
-                out.raw_set(i + 1, self.exec_sql(sql, params)? as i64)?;
+                out.raw_set(i + 1, self.run(lua, yieldable, sql, params).await? as i64)?;
             }
         }
-        let _ = yieldable;
         Ok(out)
     }
 }
@@ -391,12 +404,65 @@ mod tests {
         );
     }
 
+    /// The same, on MySQL (`ORBITA_TEST_MYSQL_URL=mysql://user:pw@127.0.0.1:3306/db`): three 0.4 s statements
+    /// of three requests in one VM take about 0.4 s, not 1.2 s, and a transaction still stays on one connection.
+    #[tokio::test]
+    async fn mysql_requests_overlap_and_a_transaction_keeps_one_connection() {
+        let Ok(url) = std::env::var("ORBITA_TEST_MYSQL_URL") else {
+            return;
+        };
+        let rt = runtime("my_overlap");
+        rt.eval_source(
+            &format!(
+                r#"
+                local db = require("ob:db").connect("{url}")
+                function slow() return db:query("SELECT SLEEP(0.4) AS s, 1 AS one") end
+                assert(#slow() == 1)
+                db:exec("DROP TABLE IF EXISTS my_tx_t")
+                db:exec("CREATE TABLE my_tx_t (n INTEGER)")
+                function tx()
+                    db:transaction(function()
+                        db:exec("INSERT INTO my_tx_t VALUES (1)")
+                        -- Only the connection of the transaction sees its own uncommitted row.
+                        assert(db:query_one("SELECT COUNT(*) AS c FROM my_tx_t").c == 1)
+                    end)
+                    local ok = pcall(function()
+                        db:transaction(function() db:exec("INSERT INTO my_tx_t VALUES (2)"); error("x") end)
+                    end)
+                    assert(not ok)
+                    assert(db:query_one("SELECT COUNT(*) AS c FROM my_tx_t").c == 1)
+                end
+            "#
+            ),
+            "@my_async_overlap",
+        )
+        .await
+        .unwrap();
+        let slow: Function = rt.lua().globals().get("slow").unwrap();
+        let started = std::time::Instant::now();
+        let (a, b, c) = tokio::join!(
+            slow.call_async::<Table>(()),
+            slow.call_async::<Table>(()),
+            slow.call_async::<Table>(())
+        );
+        let took = started.elapsed();
+        assert!(a.is_ok() && b.is_ok() && c.is_ok(), "{a:?} {b:?} {c:?}");
+        assert!(
+            took < std::time::Duration::from_millis(900),
+            "three 0.4 s statements took {took:?}: they ran one after another"
+        );
+        let tx: Function = rt.lua().globals().get("tx").unwrap();
+        tx.call_async::<()>(()).await.unwrap();
+    }
+
     /// The table and builder methods give the same answers when awaited, in a handler, as when they block.
     #[tokio::test]
     async fn the_orm_works_awaited_on_postgres_and_blocking_on_sqlite() {
         let mut targets = vec![":memory:".to_string()];
-        if let Ok(url) = std::env::var("ORBITA_TEST_PG_URL") {
-            targets.push(url);
+        for var in ["ORBITA_TEST_PG_URL", "ORBITA_TEST_MYSQL_URL"] {
+            if let Ok(url) = std::env::var(var) {
+                targets.push(url);
+            }
         }
         for (n, target) in targets.iter().enumerate() {
             let rt = runtime(&format!("orm{n}"));
@@ -446,8 +512,10 @@ mod tests {
     #[tokio::test]
     async fn a_batch_answers_in_order_on_every_backend() {
         let mut targets = vec![":memory:".to_string()];
-        if let Ok(url) = std::env::var("ORBITA_TEST_PG_URL") {
-            targets.push(url);
+        for var in ["ORBITA_TEST_PG_URL", "ORBITA_TEST_MYSQL_URL"] {
+            if let Ok(url) = std::env::var(var) {
+                targets.push(url);
+            }
         }
         for (n, target) in targets.iter().enumerate() {
             let rt = runtime(&format!("batch{n}"));

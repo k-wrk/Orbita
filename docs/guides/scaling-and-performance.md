@@ -24,7 +24,7 @@ http.serve({
 
 With several workers, each one runs the async runtime on its share of the CPUs (CPUs divided by workers, at least one thread): four workers on four CPUs use one thread each. A worker has one Lua state behind a lock, so extra threads only wait on it and burn CPU. Measured in a container with four CPUs and four workers, one thread per worker answered a plain-text route about 8% to 10% faster than four. Set `TOKIO_WORKER_THREADS` to choose another number; a value you set reaches the workers as it is. A single worker keeps all the threads.
 
-In a request handler, every statement on PostgreSQL lets other requests run while the database answers: `db:exec`,
+In a request handler, every statement on PostgreSQL, and from 0.9.26 on MySQL, lets other requests run while the database answers: `db:exec`,
 `db:query`, `db:query_one`, the table methods (`Users:find`, `:all`, `:create`, ...) and the query builders (`:all`,
 `:first`, `:count`, `:exec`). One worker keeps many requests in flight. Statements inside `db:transaction` still hold the
 worker's VM until the answer arrives (the whole transaction runs on one connection, start to finish); for those, more
@@ -48,6 +48,11 @@ rows of each statement that returns rows and the count of changed rows for each 
 one connection; outside `db:transaction` each is its own transaction and one that fails does not stop the others (the
 call raises the first error), and inside a transaction they share it. On SQLite and MySQL the statements run one after
 the other, so the same code works there.
+
+On MySQL each statement runs on a blocking thread that takes a connection from the pool of the `mysql` crate (10 to 100
+connections, not configurable yet) while the request waits; the connection of a transaction is the same from `BEGIN` to
+`COMMIT`. No MySQL benchmark exists yet, so this release claims the behavior (three 0.4 s statements of three requests
+overlap) and no number.
 
 ### PostgreSQL connections
 

@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The Redis rate limit keeps its connections** (up to 16 idle) instead of opening one per request; a connection closed by the server is replaced once.
 - **A Redis that does not answer no longer holds requests**: connecting is capped at 3 s, reads and writes at 2 s, and after a failure the limit skips Redis for 1 s and follows `on_error` at once. At most one stuck connection attempt stays behind.
+- **MySQL lets other requests run while the database answers** (DB-MY-01): in a request handler, `db:exec`, `db:query`, `db:query_one`, `db:batch`, the table methods and the query builders await the statement on a blocking thread instead of holding the worker's VM, as PostgreSQL does since 0.9.20. A transaction still runs on one connection, start to finish. Tested against a real MySQL (overlapping waits, a transaction, the ORM and `db:batch`); no benchmark yet.
 - **The Redis cache and the Redis queue no longer wait for ever** on a Redis that accepts the connection and says nothing: connecting is capped (7 s for the cache, 12 s for the queue) and so is every read and write (5 s and 10 s).
 - **`did you mean` for a mistyped file**: `ob run`, `build`, `routes`, `worker`, `lint`, `fmt` and `test` suggest the file next to it with almost the same name (`src/mian.tyl` → `src/main.tyl`).
 - **`ob test` shows `[3/10] file` on a terminal** while several files run, wiped before each print. A pipe and `--json` see nothing.

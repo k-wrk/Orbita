@@ -446,7 +446,7 @@ impl OrbDb {
             #[cfg(feature = "mysql")]
             DbBackend::Mysql { pool, tx_conn } => {
                 let my_params: Vec<mysql::Value> = params.iter().map(sql_value_to_mysql).collect();
-                let mut rows_out: Vec<mysql::Row> = if self.in_tx.load(Ordering::Relaxed) {
+                let rows_out: Vec<mysql::Row> = if self.in_tx.load(Ordering::Relaxed) {
                     let mut tx_guard = tx_conn.lock().map_err(|_| {
                         mlua::Error::RuntimeError("ob:db mysql tx lock poisoned".into())
                     })?;
@@ -478,21 +478,7 @@ impl OrbDb {
                         })?
                 };
 
-                let result = lua.create_table()?;
-                for (row_idx, row) in rows_out.drain(..).enumerate() {
-                    let cols = row.columns_ref().to_vec();
-                    let row_tbl = lua.create_table_with_capacity(0, cols.len())?;
-                    let vals = row.unwrap();
-                    for (col, val) in cols.iter().zip(vals) {
-                        let name = col.name_str();
-                        row_tbl.raw_set(
-                            name.as_ref(),
-                            mysql_val_to_lua(lua, val, col.column_type())?,
-                        )?;
-                    }
-                    result.raw_set(row_idx + 1, row_tbl)?;
-                }
-                Ok(result)
+                mysql_rows_to_table(lua, rows_out)
             }
         }
     }

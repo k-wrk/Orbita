@@ -18,6 +18,7 @@ mod conn;
 mod convert;
 mod delete;
 mod dialect;
+mod my_async;
 mod orm_async;
 #[cfg(feature = "postgres")]
 mod pg;
@@ -45,6 +46,8 @@ pub(crate) use convert::lua_table_to_sql_params;
 use convert::*;
 use delete::*;
 pub use dialect::*;
+#[cfg(feature = "mysql")]
+use my_async::*;
 #[cfg(feature = "postgres")]
 pub(crate) use pg::*;
 use pg_async::*;
