@@ -278,3 +278,24 @@ references = "projects"
   pair if you want one row per user and parent). SQL only, and not together with `scope`.
 - The generated test covers the non-member `404`, the role that only reads, and the scoped list.
 
+### One level further: a subtask of a task
+
+When the rows belong to a row of another resource (a subtask belongs to a task, and the task to a project), the
+roles still live on the project. Say how to get from the intermediate row to it with `[membership.via]`:
+
+```toml
+# resources/subtask.toml
+[membership]
+parent = "task_id"                       # the field of this resource that points at the task
+table = "project_members"                # columns: project_id, user_id, role
+roles = { read = ["viewer", "editor", "owner"], write = ["editor", "owner"], delete = ["owner"] }
+
+[membership.via]
+table = "tasks"                          # the intermediate table
+parent = "project_id"                    # its column that points at the project (also a column of the join table)
+```
+
+The routes find the task of a subtask, then the user's role in that task's project; everything else works as above
+(`404` for someone with no role, `403` for a role that cannot do the action, the list holds only the subtasks of tasks
+the user may read). The generated test creates the intermediate row for you.
+

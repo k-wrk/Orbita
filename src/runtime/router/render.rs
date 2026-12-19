@@ -15,6 +15,28 @@ pub(super) fn route_load_fn(tbl: &Table) -> LuaResult<Option<Function>> {
     Ok(None)
 }
 
+/// `t("text", { name = "Ana" })` in a template: the text in the language of this request (`ctx.locale`, set by
+/// `router.locale` or by the app), or in `[app] locale` when none is set. A text with no translation comes back as it is,
+/// so the English sentence can be the key.
+fn install_t(lua: &Lua, data: &Table, ctx: &Table) -> LuaResult<()> {
+    if data.raw_get::<Value>("t")? != Value::Nil {
+        return Ok(());
+    }
+    let ctx = ctx.clone();
+    data.raw_set(
+        "t",
+        lua.create_function(move |lua, (key, params): (String, Option<Table>)| {
+            let locale = ctx
+                .get::<Option<String>>("locale")?
+                .filter(|l| !l.is_empty());
+            let require: Function = lua.globals().get("require")?;
+            let module: Table = require.call("ob:i18n")?;
+            let translate: Function = module.get("t")?;
+            translate.call::<String>((key, params, locale))
+        })?,
+    )
+}
+
 impl OrbRouter {
     pub(super) async fn execute_file_route(
         &self,
@@ -29,6 +51,7 @@ impl OrbRouter {
             let data_tbl = lua.create_table()?;
             data_tbl.set("ctx", ctx_tbl.clone())?;
             data_tbl.set("path", ctx_tbl.get::<String>("path").unwrap_or_default())?;
+            install_t(lua, &data_tbl, ctx_tbl)?;
             data_tbl.set(
                 "params",
                 ctx_tbl.get::<Value>("params").unwrap_or(Value::Nil),
@@ -101,6 +124,9 @@ impl OrbRouter {
                 }
             }
 
+            // The layouts read what the page returned as `ctx.page` (`{{ ctx.page.title }}`), so the title of the
+            // page does not have to be worked out a second time in `_layout`.
+            ctx_tbl.set("page", data_tbl.clone())?;
             let mut rendered =
                 self.render_paired_template(lua, tpl_key, route.style_key.as_deref(), data_tbl)?;
             if let Some(resp) = self.partial_response(lua, ctx_tbl, &rendered)? {
@@ -244,6 +270,7 @@ impl OrbRouter {
                 let data_tbl = lua.create_table()?;
                 data_tbl.set("children", html.as_str())?;
                 data_tbl.set("ctx", ctx_tbl.clone())?;
+                install_t(lua, &data_tbl, ctx_tbl)?;
                 data_tbl.set(
                     "flash",
                     ctx_tbl.get::<Value>("flash_messages").unwrap_or(Value::Nil),

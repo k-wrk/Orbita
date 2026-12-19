@@ -25,7 +25,7 @@ export function renderToString(node) {
   if (!node.tag) return renderToString(node.children);
   let attrs = "";
   for (const [k, v] of Object.entries(node.props || {})) {
-    if (k === "children" || v === false || v == null || typeof v === "function") continue;
+    if (k === "children" || k === "ref" || v === false || v == null || typeof v === "function") continue;
     if (v === true) attrs += ` ${k}`;
     else attrs += ` ${k}="${escapeHtml(v)}"`;
   }
@@ -147,6 +147,51 @@ export function useState(initial) {
   return [ctx.states[idx], setState];
 }
 
+// A box that keeps its value between renders: `local box = ref()`, `<div ref={box}>`, then `box.current` is the
+// element once the island has rendered.
+export function ref(initial = null) {
+  const ctx = __ob_rt.active;
+  if (!ctx) return { current: initial };
+  const idx = ctx.cursor++;
+  if (!(idx in ctx.states)) ctx.states[idx] = { current: initial };
+  return ctx.states[idx];
+}
+
+// Runs `fn` once, after the island is first drawn. A function it returns is kept as a cleanup.
+export function onMount(fn) {
+  const ctx = __ob_rt.active;
+  if (!ctx) return;
+  const idx = ctx.cursor++;
+  if (idx in ctx.states) return;
+  ctx.states[idx] = true;
+  ctx.mounts.push(fn);
+}
+
+// Runs `fn` when the island is removed with the function `mount` returned.
+export function onCleanup(fn) {
+  const ctx = __ob_rt.active;
+  if (!ctx) return;
+  const idx = ctx.cursor++;
+  if (idx in ctx.states) return;
+  ctx.states[idx] = true;
+  ctx.cleanups.push(fn);
+}
+
+// An event handler lives in `el.__ob_h`, behind one listener that never changes, so a redraw can swap the handler
+// without touching the element.
+function __ob_set_handler(el, name, fn) {
+  const h = el.__ob_h || (el.__ob_h = {});
+  if (typeof fn !== "function") {
+    delete h[name];
+    return;
+  }
+  if (!(name in h) && !(el.__ob_l && el.__ob_l[name])) {
+    (el.__ob_l || (el.__ob_l = {}))[name] = true;
+    el.addEventListener(name, (e) => { const f = el.__ob_h[name]; if (f) return f(e); });
+  }
+  h[name] = fn;
+}
+
 export function createDomNode(node) {
   if (node == null || node === false || node === true) {
     return document.createTextNode("");
@@ -170,8 +215,14 @@ export function createDomNode(node) {
   const el = document.createElement(node.tag);
   for (const [k, v] of Object.entries(node.props || {})) {
     if (k === "children" || v === false || v == null) continue;
+    if (k === "ref") {
+      if (typeof v === "function") v(el);
+      else if (typeof v === "object") v.current = el;
+      continue;
+    }
+    if (k === "key") continue;
     if (k.startsWith("on") && typeof v === "function") {
-      el.addEventListener(k.slice(2).toLowerCase(), v);
+      __ob_set_handler(el, k.slice(2).toLowerCase(), v);
     } else if (v === true) {
       el.setAttribute(k, "");
     } else if (k === "value" && ("value" in el)) {
@@ -192,16 +243,140 @@ export function createDomNode(node) {
   return el;
 }
 
+// ---- Redraw by patching: only what changed is touched, so focus, selection, scroll, CSS transitions and the
+// elements that `ref`s point at survive a redraw. ----
+
+const __ob_isVnode = (n) => n != null && typeof n === "object" && n.__orb_vnode === true;
+
+// The nodes of a list as the DOM holds them: arrays and tag-less fragments are flattened, empty values are "".
+function __ob_norm(node, out = []) {
+  if (Array.isArray(node)) {
+    for (const c of node) __ob_norm(c, out);
+  } else if (__ob_isVnode(node) && !node.__orb_raw && !node.tag) {
+    __ob_norm(node.children || [], out);
+  } else if (node == null || node === false || node === true) {
+    out.push("");
+  } else {
+    out.push(node);
+  }
+  return out;
+}
+
+function __ob_has_raw(list) {
+  for (const n of list) {
+    if (!__ob_isVnode(n)) continue;
+    if (n.__orb_raw) return true;
+    if (__ob_has_raw(__ob_norm(n.children || []))) return true;
+  }
+  return false;
+}
+
+const __ob_key = (n) => (__ob_isVnode(n) && n.props ? n.props.key : undefined);
+
+function __ob_set_prop(el, k, v, old) {
+  if (k === "children" || k === "key") return;
+  if (k === "ref") {
+    if (typeof v === "function") v(el);
+    else if (v && typeof v === "object") v.current = el;
+    return;
+  }
+  if (k.startsWith("on") && (typeof v === "function" || typeof old === "function")) {
+    __ob_set_handler(el, k.slice(2).toLowerCase(), v);
+    return;
+  }
+  if (k === "style" && v && typeof v === "object") {
+    const prev = old && typeof old === "object" ? old : {};
+    for (const prop of Object.keys(prev)) {
+      if (!(prop in v)) {
+        if (prop.includes("-")) el.style.removeProperty(prop);
+        else el.style[prop] = "";
+      }
+    }
+    for (const [prop, val] of Object.entries(v)) {
+      if (val == null || val === false) continue;
+      if (Object.is(prev[prop], val)) continue;
+      if (prop.includes("-")) el.style.setProperty(prop, String(val));
+      else el.style[prop] = String(val);
+    }
+    return;
+  }
+  if (v === false || v == null) {
+    if (k === "value" && "value" in el) el.value = "";
+    else el.removeAttribute(k);
+    return;
+  }
+  if (k === "value" && "value" in el) {
+    if (el.value !== String(v)) el.value = String(v);
+    return;
+  }
+  if (Object.is(old, v)) return;
+  el.setAttribute(k, v === true ? "" : String(v));
+}
+
+function __ob_patch_props(el, oldP, newP) {
+  for (const k of Object.keys(oldP)) {
+    if (!(k in newP)) __ob_set_prop(el, k, null, oldP[k]);
+  }
+  for (const [k, v] of Object.entries(newP)) __ob_set_prop(el, k, v, oldP[k]);
+}
+
+function __ob_patch_node(dom, o, n) {
+  const oText = !__ob_isVnode(o);
+  const nText = !__ob_isVnode(n);
+  if (oText && nText) {
+    const text = String(n);
+    if (dom.data !== text) dom.data = text;
+    return dom;
+  }
+  if (!oText && !nText && o.tag === n.tag) {
+    __ob_patch_props(dom, o.props || {}, n.props || {});
+    __ob_patch_children(dom, __ob_norm(o.children || []), __ob_norm(n.children || []));
+    return dom;
+  }
+  const fresh = createDomNode(n);
+  dom.parentNode.replaceChild(fresh, dom);
+  return fresh;
+}
+
+function __ob_patch_children(parent, olds, news) {
+  const doms = Array.from(parent.childNodes);
+  const keyed = olds.length > 0 && news.length > 0
+    && olds.every((c) => __ob_key(c) != null) && news.every((c) => __ob_key(c) != null);
+  if (keyed) {
+    const byKey = new Map();
+    olds.forEach((o, i) => byKey.set(__ob_key(o), { o, dom: doms[i] }));
+    const wanted = new Set(news.map(__ob_key));
+    for (const [key, entry] of byKey) {
+      if (!wanted.has(key)) parent.removeChild(entry.dom);
+    }
+    news.forEach((n, i) => {
+      const entry = byKey.get(__ob_key(n));
+      const node = entry ? __ob_patch_node(entry.dom, entry.o, n) : createDomNode(n);
+      const at = parent.childNodes[i] || null;
+      if (at !== node) parent.insertBefore(node, at);
+    });
+    return;
+  }
+  const common = Math.min(olds.length, news.length);
+  for (let i = 0; i < common; i++) __ob_patch_node(doms[i], olds[i], news[i]);
+  for (let i = olds.length - 1; i >= common; i--) parent.removeChild(doms[i]);
+  for (let i = common; i < news.length; i++) parent.appendChild(createDomNode(news[i]));
+}
+
 export function mount(componentOrNode, container, props = {}) {
-  if (typeof document === "undefined" || !container) return;
+  if (typeof document === "undefined" || !container) return () => {};
   if (typeof componentOrNode !== "function") {
     container.replaceChildren(createDomNode(componentOrNode));
-    return;
+    return () => container.replaceChildren();
   }
   const ctx = {
     states: [],
     cursor: 0,
+    mounts: [],
+    cleanups: [],
+    dead: false,
     render() {
+      if (ctx.dead) return;
       let focusInfo = null;
       const ae = document.activeElement;
       if (ae && container.contains(ae) && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) {
@@ -218,7 +393,15 @@ export function mount(componentOrNode, container, props = {}) {
       __ob_rt.active = ctx;
       try {
         const vnode = componentOrNode(props);
-        container.replaceChildren(createDomNode(vnode));
+        const next = __ob_norm(vnode);
+        const raw = __ob_has_raw(next);
+        if (ctx.prev && !raw && !ctx.raw) {
+          __ob_patch_children(container, ctx.prev, next);
+        } else {
+          container.replaceChildren(createDomNode(vnode));
+        }
+        ctx.prev = next;
+        ctx.raw = raw;
       } finally {
         __ob_rt.active = prev;
       }
@@ -239,6 +422,20 @@ export function mount(componentOrNode, container, props = {}) {
     },
   };
   ctx.render();
+  // After the first draw the elements exist, so `onMount` can measure them and use their `ref`s.
+  for (const fn of ctx.mounts.splice(0)) {
+    const back = fn();
+    if (typeof back === "function") ctx.cleanups.push(back);
+  }
+  const unmount = () => {
+    if (ctx.dead) return;
+    ctx.dead = true;
+    for (const fn of ctx.cleanups.splice(0).reverse()) {
+      try { fn(); } catch (e) { console.error(e); }
+    }
+    container.replaceChildren();
+  };
+  return unmount;
 }
 
 export function hydrateIslands(registry) {
@@ -252,7 +449,8 @@ export function hydrateIslands(registry) {
     if (raw) {
       try { props = JSON.parse(raw); } catch {}
     }
-    mount(Comp, el, props);
+    if (typeof el.__ob_unmount === "function") el.__ob_unmount();
+    el.__ob_unmount = mount(Comp, el, props);
   });
 }
 

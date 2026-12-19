@@ -20,6 +20,8 @@ mod health;
 mod inspect;
 #[cfg(test)]
 mod load_only_tests;
+#[cfg(test)]
+mod locale_tests;
 mod middleware;
 mod module;
 mod partial;

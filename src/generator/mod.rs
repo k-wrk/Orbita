@@ -30,7 +30,7 @@ pub use model::*;
 pub use projects::*;
 pub use register::register_routes;
 pub use resource::{
-    Action, Field, Kind, Membership, Resource, Store, load_resource, resource_names,
+    Action, Field, Kind, Membership, Resource, Store, Via, load_resource, resource_names,
 };
 pub use resource_apply::{
     Applied, Plan, apply as apply_resource, generate_resource, migration_label,

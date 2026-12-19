@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`router.rate_limit({ methods = { "POST" } })`**: only these methods count, so opening a login page is not an attempt. With `page = true`, a refused browser request (`Accept: text/html`) gets a small page instead of plain text; without it the answer is the plain text it always was.
 - **Lint `W009`**: `{{ }}` inside an event attribute (`onclick`, `onsubmit`...), where HTML escaping does not protect JavaScript.
 
+- **Nested membership: `[membership.via]`.** A resource whose rows belong to a row of another resource (a subtask of a task) takes the role from the parent of that row (the project), so the permission check no longer has to be written by hand for each level.
+- **A language per request.** `router.locale({ supported, default })` sets `ctx.locale` from `?lang=`, a cookie or `Accept-Language`; templates get `t("text", params?)`; `ctx:validate` writes its messages in that language. A whole sentence is tried as the key before it is read as a path, so the English text can be the key, and `pt-BR` falls back to `pt`.
+- **Layouts can read the page's data** as `ctx.page` (`{{ ctx.page.title }}`).
+- **Islands redraw by patching.** Only what changed is touched, so focus, selection, scroll and CSS transitions survive a redraw, and `key` keeps list items in place. Before, the whole island was rebuilt on every change, which is why forms and animated parts had to live outside islands.
+- **Island lifecycle: `ref`, `onMount`, `onCleanup`.** `ref={box}` gives the element in `box.current`, `onMount(fn)` runs once after the first draw (a function it returns is its cleanup), `onCleanup(fn)` runs when the island is removed, and `mount()` now returns an `unmount()` function. Work that needs the element (measuring, animations in JavaScript, a third-party widget) no longer has to leave the island for a separate `app.js`. A function passed as an argument can span several lines in the JavaScript compiler.
+
 ### Changed
 
 - **`ob test` warns when an exported `DATABASE_URL` or `CACHE_DRIVER` overrides `config.test.toml`.**

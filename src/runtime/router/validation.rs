@@ -161,6 +161,7 @@ pub(super) fn validate_input(
     input: &Table,
     rules: &Table,
     custom: Option<&Table>,
+    locale: Option<&str>,
 ) -> LuaResult<MultiValue> {
     let validated = lua.create_table()?;
     let errors = lua.create_table()?;
@@ -208,7 +209,7 @@ pub(super) fn validate_input(
             params.extend(f.params.iter().map(|(k, v)| (*k, v.as_str())));
             errors.set(
                 field.as_str(),
-                message_for(lua, &field, f.code, &params, custom),
+                message_for(lua, &field, f.code, &params, custom, locale),
             )?;
             codes.set(field, f.code)?;
         } else if let Some(sv) = str_val {

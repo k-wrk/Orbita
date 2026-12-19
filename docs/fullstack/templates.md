@@ -173,6 +173,8 @@ Every `.html` template automatically receives:
 | Helper / Variable | Description |
 | :--- | :--- |
 | `asset(path)` | Resolves a static file to a cache-busted URL (e.g. `"/public/styles.css?v=9f3a1c2d"`). See [Caching](../stdlib/cache.md). |
+| `t(text, params?)` | `text` in the language of the request (`ctx.locale`, set by `router.locale`); the text itself when there is no translation. See [Languages](../stdlib/i18n.md). |
+| `ctx.page` | In a layout: the data the page returned from `load`/`action` (`{{ ctx.page.title }}`), so a layout can show the title of the page. |
 | `ctx` | Current request context (`ctx.path`, `ctx.query`, `ctx.params`, `ctx.user`, etc.). |
 | `flash` | One-shot flash messages set via `ctx:flash(kind, msg)`. |
 | `csrf_token` | Current CSRF token when `router.csrf()` middleware is active. |

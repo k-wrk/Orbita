@@ -153,6 +153,7 @@ Every middleware, loader, action, and route handler shares the same `ctx` table:
   - `router.csrf({ exempt? })` (double-submit cookie + `csrf_token` in templates)
   - `router.rate_limit({ max, window, path_prefix?, methods?, page?, trust_proxy? })`
   - `router.cors({ origin, methods?, headers?, credentials? })`
+  - `router.locale({ supported, default?, query?, cookie? })` sets `ctx.locale` for the request (see [Languages](../stdlib/i18n.md))
 - **Production Errors**: Set `APP_ENV=production` to log real errors on the server while hiding stack traces from clients.
 
 ---

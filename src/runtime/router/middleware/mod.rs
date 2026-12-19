@@ -2,6 +2,7 @@ use super::*;
 
 mod cors;
 mod csrf;
+mod locale;
 mod metrics;
 mod rate_limit;
 mod security_headers;
@@ -14,5 +15,6 @@ pub(super) fn register_all(lua: &Lua, t: &Table) -> LuaResult<()> {
     metrics::register(lua, t)?;
     rate_limit::register(lua, t)?;
     cors::register(lua, t)?;
+    locale::register(lua, t)?;
     Ok(())
 }

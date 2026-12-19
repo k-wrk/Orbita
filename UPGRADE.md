@@ -13,7 +13,7 @@ to make to your application when you upgrade to it.
   - 🟡 **Likely** — you probably need to change something, if you use the affected feature.
   - 🟢 **Optional** — you can adopt it, but nothing breaks if you don't.
 
-<!-- surface-hash: b9004a273376091a -->
+<!-- surface-hash: c7a809339684c45c -->
 
 > The line above is a checksum of `tests/snapshots/surface.txt`. `cargo test --test upgrade_contract`
 > fails when the surface changed and this line did not: change the line **after** writing the
@@ -51,6 +51,22 @@ did this, it answers `500` until you change the tag to `:checked="done"` (see [T
 ### 🟢 `on_delete` for foreign keys
 
 A resource field with `references` can say `on_delete = "cascade"` (or `set_null`, `restrict`). The migration gets `ON DELETE ...`; delete the parent and the database removes the children. Existing resources are unchanged until you add it, and `ob resource apply` writes the change as a migration.
+
+### 🟢 A language per request
+
+New `router.locale`, `t()` in templates and `ctx.page` in layouts. Nothing changes until you use them. One detail: `i18n.t` now tries the whole key before reading it as a path, so a key that is both a flat entry and a path takes the flat entry. See [Languages](docs/stdlib/i18n.md).
+
+### 🟢 Islands redraw by patching
+
+Faster and gentler: focus, selection and transitions survive a redraw. Islands that rebuilt the DOM by hand inside `onClick` handlers are unaffected; one that kept a reference to an element across redraws now keeps it valid.
+
+### 🟢 Nested membership
+
+`[membership.via]` lets a resource take its role from the parent of its parent (a subtask from the project of its task). Resources without it are unchanged. See [Resources](docs/tooling/resources.md).
+
+### 🟢 Island lifecycle: `ref`, `onMount`, `onCleanup`
+
+New in the island runtime; nothing changes for islands that do not use them. `mount()` returns an `unmount()` function instead of nothing. See [JavaScript target](docs/fullstack/js-target.md).
 
 ### 🟢 Smaller fixes
 

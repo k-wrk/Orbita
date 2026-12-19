@@ -263,7 +263,15 @@ fn add_body_methods(lua: &Lua, methods: &Table) -> LuaResult<()> {
                         .unwrap_or_else(|_| lua.create_table().unwrap())
                 };
 
-                validate_input(lua, &input_tbl, &rules, messages.as_ref())
+                // `ctx.locale` (set by `router.locale`) picks the language of the messages for this request.
+                let locale = this.get::<Option<String>>("locale").ok().flatten();
+                validate_input(
+                    lua,
+                    &input_tbl,
+                    &rules,
+                    messages.as_ref(),
+                    locale.as_deref().filter(|l| !l.is_empty()),
+                )
             },
         )?,
     )?;

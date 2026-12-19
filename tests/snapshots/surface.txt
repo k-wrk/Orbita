@@ -222,6 +222,7 @@ ob:router.cors function
 ob:router.csrf function
 ob:router.html function
 ob:router.json function
+ob:router.locale function
 ob:router.metrics function
 ob:router.new function
 ob:router.not_found function

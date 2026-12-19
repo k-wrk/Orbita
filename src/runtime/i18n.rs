@@ -52,7 +52,12 @@ pub(crate) fn load_locale_from_disk_or_embed(
     None
 }
 
+/// The text for `key`: the whole key first (so the English sentence can be the key, dots and all), then the key as a
+/// path (`nav.settings` under `[nav]`).
 fn lookup_nested<'a>(root: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    if let Some(flat) = root.get(key).and_then(|v| v.as_str()) {
+        return Some(flat);
+    }
     let mut cur = root;
     for seg in key.split('.') {
         cur = cur.get(seg)?;
@@ -128,25 +133,36 @@ pub fn build_i18n_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                 let target_locale =
                     locale_opt.unwrap_or_else(|| st_t.read().unwrap().default_locale.clone());
 
-                let found = {
-                    let guard = st_t.read().unwrap();
-                    guard
+                // `pt-BR` falls back to `pt`; a key nobody translated is its own text.
+                let mut chain = vec![target_locale.clone()];
+                if let Some((language, _)) = target_locale.split_once(['-', '_']) {
+                    chain.push(language.to_string());
+                }
+                let mut text = None;
+                for loc in chain {
+                    let cached = st_t
+                        .read()
+                        .unwrap()
                         .catalogs
-                        .get(&target_locale)
-                        .and_then(|cat| lookup_nested(cat, &key))
-                        .map(|s| s.to_string())
-                };
-
-                let text = if let Some(s) = found {
-                    s
-                } else if let Some(loaded) = load_locale_from_disk_or_embed(&ctx_t, &target_locale)
-                {
-                    let res = lookup_nested(&loaded, &key).map(|s| s.to_string());
-                    st_t.write().unwrap().catalogs.insert(target_locale, loaded);
-                    res.unwrap_or_else(|| key.clone())
-                } else {
-                    key.clone()
-                };
+                        .get(&loc)
+                        .map(|cat| lookup_nested(cat, &key).map(|s| s.to_string()));
+                    let found = match cached {
+                        Some(found) => found,
+                        None => match load_locale_from_disk_or_embed(&ctx_t, &loc) {
+                            Some(loaded) => {
+                                let res = lookup_nested(&loaded, &key).map(|s| s.to_string());
+                                st_t.write().unwrap().catalogs.insert(loc, loaded);
+                                res
+                            }
+                            None => None,
+                        },
+                    };
+                    if found.is_some() {
+                        text = found;
+                        break;
+                    }
+                }
+                let text = text.unwrap_or_else(|| key.clone());
 
                 interpolate(&text, params.as_ref())
             },
@@ -159,6 +175,20 @@ pub fn build_i18n_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_sentence_with_dots_is_a_key() {
+        let cat = serde_json::json!({
+            "Saved. Thank you.": "Salvo. Obrigado.",
+            "nav": { "settings": "Ajustes" }
+        });
+        assert_eq!(
+            lookup_nested(&cat, "Saved. Thank you."),
+            Some("Salvo. Obrigado.")
+        );
+        assert_eq!(lookup_nested(&cat, "nav.settings"), Some("Ajustes"));
+        assert_eq!(lookup_nested(&cat, "Nothing here."), None);
+    }
 
     #[test]
     fn nested_lookup_and_interpolation_work() {

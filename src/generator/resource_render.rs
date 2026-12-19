@@ -300,6 +300,10 @@ pub fn render_test(r: &Resource) -> String {
         );
     }
     if let Some(m) = &r.membership {
+        let join_col = m
+            .via
+            .as_ref()
+            .map_or(m.parent.as_str(), |v| v.parent.as_str());
         // User 1 may do everything, user 3 only holds a role that reads, user 2 is nobody.
         let top = m
             .roles
@@ -317,13 +321,20 @@ pub fn render_test(r: &Resource) -> String {
         o.push_str(&format!(
             "-- The join table of the memberships: users 1 and 3 belong to parent 1, user 2 to nothing.\nlocal conn = require(\"ob:db\").default()\nconn:exec(\"CREATE TABLE IF NOT EXISTS {t} (id INTEGER PRIMARY KEY AUTOINCREMENT, {p} INTEGER NOT NULL, user_id INTEGER NOT NULL, role TEXT NOT NULL)\")\nconn:exec(\"INSERT INTO {t} ({p}, user_id, role) VALUES (1, 1, '{top}')\")\n",
             t = m.table,
-            p = m.parent,
+            p = join_col,
             top = top,
         ));
         if let Some(v) = &viewer {
             o.push_str(&format!(
                 "conn:exec(\"INSERT INTO {} ({}, user_id, role) VALUES (1, 3, '{v}')\")\n",
-                m.table, m.parent
+                m.table, join_col
+            ));
+        }
+        if let Some(via) = &m.via {
+            o.push_str(&format!(
+                "-- The intermediate rows: row 1 of `{t}` belongs to parent 1. The table is the real one when its model\n-- is loaded, so every other required column gets a placeholder value.\nconn:exec(\"CREATE TABLE IF NOT EXISTS {t} (id INTEGER PRIMARY KEY AUTOINCREMENT, {c} INTEGER NOT NULL)\")\ndo\n    local names, values = {{ \"id\", \"{c}\" }}, {{ \"1\", \"1\" }}\n    for _, col in ipairs(conn:query(\"PRAGMA table_info({t})\") or {{}}) do\n        if col.name ~= \"id\" and col.name ~= \"{c}\" and col.notnull == 1 and col.dflt_value == nil then\n            names[#names + 1] = col.name\n            values[#values + 1] = \"'x'\"\n        end\n    end\n    conn:exec(\"INSERT OR REPLACE INTO {t} (\" .. table.concat(names, \", \") .. \") VALUES (\" .. table.concat(values, \", \") .. \")\")\nend\n",
+                t = via.table,
+                c = via.parent
             ));
         }
         o.push('\n');

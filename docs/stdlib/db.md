@@ -410,7 +410,7 @@ ob db status                        # lists migrations, then seeds: applied, pen
 
 - A seed **edited after it ran** is shown as `changed` by `ob db seed`, `ob db status` and `ob doctor`. It is never
   run again silently; `--force` runs it.
-- A project with only `seeds/seed.tyl` (or `database/seed.tyl`) has one seed, named `seed`, and works as before.
+- A project with only `seeds/seed.tyl` (or `database/seed.tyl`) has one seed, named `seed`, and works as before. When both files exist, `seeds/seed.tyl` wins and `database/seed.tyl` is ignored.
   A project that seeded before 0.9.18 has nothing recorded, so its first `ob db seed` after the upgrade runs the
   seed once more and records it; `ob db prepare` still never reseeds an existing database.
 - The migration lock guards seeds too: two instances never seed at the same time.

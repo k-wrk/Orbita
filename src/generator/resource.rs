@@ -267,6 +267,19 @@ pub struct Membership {
     /// The join table: columns `<parent>`, `user_id` and `role`.
     pub table: String,
     pub roles: Roles,
+    /// For a row that belongs to a row of another resource (a subtask of a task): `parent` points at that
+    /// intermediate row, `via.table` is its table and `via.parent` its column that points at the thing the `table`
+    /// join table is about (the project). The role is then the user's role in that project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<Via>,
+}
+
+/// The intermediate table of a nested membership (see `Membership::via`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Via {
+    pub table: String,
+    pub parent: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -542,6 +555,15 @@ impl Resource {
                     "membership.table '{}': use letters, digits and '_'",
                     m.table
                 )));
+            }
+            if let Some(v) = &m.via {
+                for (what, name) in [("table", &v.table), ("parent", &v.parent)] {
+                    if !is_ident(name) {
+                        return Err(err(format!(
+                            "membership.via.{what} '{name}': use letters, digits and '_'"
+                        )));
+                    }
+                }
             }
             if m.roles.read.is_empty() {
                 return Err(err(

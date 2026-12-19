@@ -74,6 +74,21 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
             continue;
         }
 
+        // Block close of a function passed as an argument: `end)`, `end))`, `end,`, `end);`
+        if let Some(rest) = raw_line.strip_prefix("end")
+            && rest.starts_with([')', ','])
+        {
+            indent = indent.saturating_sub(1);
+            push_indent(&mut out, indent);
+            out.push('}');
+            out.push_str(rest);
+            if !rest.ends_with([',', ';']) {
+                out.push(';');
+            }
+            out.push('\n');
+            continue;
+        }
+
         // Block close: `end`
         if raw_line == "end" {
             indent = indent.saturating_sub(1);
@@ -265,6 +280,27 @@ pub fn compile_to_js(source: &str, filename: &str) -> Result<String> {
             }
         }
 
+        // A function passed as an argument that opens a block: `onMount(function()`, `local stop = on(function(a)`,
+        // or one that is returned: `return function()`.
+        if let Some(pos) = raw_line.rfind("function(")
+            && !raw_line.starts_with("local function ")
+            && !raw_line.starts_with("function ")
+            && raw_line.ends_with(')')
+            && let Some(params_raw) = raw_line[pos + 9..].strip_suffix(')')
+            && !params_raw.contains(')')
+        {
+            let prefix = &raw_line[..pos];
+            let params = strip_param_types(params_raw);
+            push_indent(&mut out, indent);
+            let prefix = match prefix.strip_prefix("local ") {
+                Some(rest) => format!("let {rest}"),
+                None => prefix.to_string(),
+            };
+            out.push_str(&format!("{prefix}({params}) => {{\n"));
+            indent += 1;
+            continue;
+        }
+
         // Plain statement (`local x: number = ...`, `return ...`, calls, lines inside `return (...)` or `{ ... }`)
         let translated = if brace_depth > 0 {
             translate_multiline_table_line(raw_line)
@@ -420,6 +456,34 @@ return function() return <b>{state.n}</b> end\n";
         let opens = js.matches('{').count();
         let closes = js.matches('}').count();
         assert_eq!(opens, closes, "unbalanced braces:\n{js}");
+    }
+
+    /// `onMount(function() ... end)` spans several lines: it used to come out as `onMount(function()` followed by
+    /// loose statements and a second `export default`.
+    #[test]
+    fn a_function_passed_as_an_argument_can_span_lines() {
+        let src = "local box = ref()\nonMount(function()\n    log(1)\n    return function() log(2) end\nend)\nlocal stop = watch(function(a, b)\n    log(a)\nend, 5)\nreturn function() return <i>x</i> end\n";
+        let js = compile_to_js(src, "c.luax").unwrap();
+        assert!(
+            js.contains("onMount(() => {\n  log(1);\n  return () => { log(2); }"),
+            "{js}"
+        );
+        assert!(js.contains("\n});\n"), "{js}");
+        assert!(js.contains("let stop = watch((a, b) => {"), "{js}");
+        assert!(js.contains("\n}, 5);"), "{js}");
+        assert_eq!(js.matches("export default").count(), 1, "{js}");
+        assert_eq!(js.matches('{').count(), js.matches('}').count(), "{js}");
+    }
+
+    #[test]
+    fn the_runtime_exports_the_lifecycle_hooks() {
+        for name in ["ref", "onMount", "onCleanup"] {
+            assert!(
+                JS_RUNTIME_PREAMBLE.contains(&format!("export function {name}(")),
+                "{name}"
+            );
+        }
+        assert!(JS_RUNTIME_PREAMBLE.contains("return unmount;"));
     }
 
     #[test]

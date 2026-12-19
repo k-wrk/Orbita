@@ -76,6 +76,25 @@ fn messages_table(fields: &[&Field]) -> String {
     }
 }
 
+/// The Lua `role_of` and `readable_parents` of a membership. With `via` the row points at an intermediate
+/// resource (a subtask at its task) and the roles live on that resource's own parent (the project), so both
+/// functions go one step up through the `via` table first.
+fn membership_functions(m: &Membership) -> String {
+    match &m.via {
+        None => format!(
+            "-- The role of the signed-in user in one parent row, or nil.\nlocal function role_of(ctx, parent_id)\n    local rows = conn:query(\"SELECT role FROM {t} WHERE {p} = ? AND user_id = ?\", {{ parent_id, owner(ctx) }})\n    if rows and rows[1] then\n        return rows[1].role\n    end\n    return nil\nend\n\n-- The parent rows where the user holds a role that may read.\nlocal function readable_parents(ctx)\n    local ids = {{}}\n    for _, row in ipairs(conn:query(\"SELECT {p}, role FROM {t} WHERE user_id = ?\", {{ owner(ctx) }})) do\n        if ROLES.read[row.role] then\n            ids[#ids + 1] = row.{p}\n        end\n    end\n    return ids\nend\n\n",
+            p = m.parent,
+            t = m.table
+        ),
+        Some(v) => format!(
+            "-- The role of the signed-in user for one `{vt}` row: the role they hold in that row's `{vp}`, or nil.\nlocal function role_of(ctx, parent_id)\n    local up = conn:query(\"SELECT {vp} FROM {vt} WHERE id = ?\", {{ parent_id }})\n    if not (up and up[1]) then\n        return nil\n    end\n    local rows = conn:query(\"SELECT role FROM {t} WHERE {vp} = ? AND user_id = ?\", {{ up[1].{vp}, owner(ctx) }})\n    if rows and rows[1] then\n        return rows[1].role\n    end\n    return nil\nend\n\n-- The `{vt}` rows whose `{vp}` the user may read.\nlocal function readable_parents(ctx)\n    local ids = {{}}\n    local sql = \"SELECT x.id AS id, m.role AS role FROM {vt} x JOIN {t} m ON m.{vp} = x.{vp} WHERE m.user_id = ?\"\n    for _, row in ipairs(conn:query(sql, {{ owner(ctx) }})) do\n        if ROLES.read[row.role] then\n            ids[#ids + 1] = row.id\n        end\n    end\n    return ids\nend\n\n",
+            vt = v.table,
+            vp = v.parent,
+            t = m.table
+        ),
+    }
+}
+
 /// The fields a client may send: excludes the scope (comes from the session),
 /// hidden fields (never client-writable by default), and readonly fields.
 /// A row cannot be moved to another parent by an update: that would need a role in both.
@@ -264,10 +283,12 @@ pub fn render_routes(r: &Resource) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
+        let fns = membership_functions(m);
         o.push_str(&format!(
-            "-- These rows belong to a `{p}`: what a user may do depends on the role the `{t}` table gives them\n-- there. Someone with no role at all gets a 404, so the existence of a row is not revealed.\nlocal db = require(\"ob:db\")\nlocal conn = db.default()\n\nlocal ROLES = {{\n    read = {{ {rr} }},\n    write = {{ {rw} }},\n    delete = {{ {rd} }},\n}}\n\nlocal function owner(ctx)\n    return ctx.user and tonumber(ctx.user.id)\nend\n\nlocal function unauthorized(ctx)\n    return ctx:problem(401, \"Sign in to use this endpoint\")\nend\n\nlocal function forbidden(ctx)\n    return ctx:problem(403, \"Your role does not allow this\")\nend\n\n-- The role of the signed-in user in one parent row, or nil.\nlocal function role_of(ctx, parent_id)\n    local rows = conn:query(\"SELECT role FROM {t} WHERE {p} = ? AND user_id = ?\", {{ parent_id, owner(ctx) }})\n    if rows and rows[1] then\n        return rows[1].role\n    end\n    return nil\nend\n\n-- The parent rows where the user holds a role that may read.\nlocal function readable_parents(ctx)\n    local ids = {{}}\n    for _, row in ipairs(conn:query(\"SELECT {p}, role FROM {t} WHERE user_id = ?\", {{ owner(ctx) }})) do\n        if ROLES.read[row.role] then\n            ids[#ids + 1] = row.{p}\n        end\n    end\n    return ids\nend\n\n-- The row and the role of the user in its parent; nil when there is no row or no role.\nlocal function find(ctx, id)\n    local record = {class}:find(id)\n    if record == nil then\n        return nil\n    end\n    local role = role_of(ctx, record.{p})\n    if role == nil then\n        return nil\n    end\n    return record, role\nend\n\n",
+            "-- These rows belong to a `{p}`: what a user may do depends on the role the `{t}` table gives them\n-- there. Someone with no role at all gets a 404, so the existence of a row is not revealed.\nlocal db = require(\"ob:db\")\nlocal conn = db.default()\n\nlocal ROLES = {{\n    read = {{ {rr} }},\n    write = {{ {rw} }},\n    delete = {{ {rd} }},\n}}\n\nlocal function owner(ctx)\n    return ctx.user and tonumber(ctx.user.id)\nend\n\nlocal function unauthorized(ctx)\n    return ctx:problem(401, \"Sign in to use this endpoint\")\nend\n\nlocal function forbidden(ctx)\n    return ctx:problem(403, \"Your role does not allow this\")\nend\n\n{fns}-- The row and the role of the user in its parent; nil when there is no row or no role.\nlocal function find(ctx, id)\n    local record = {class}:find(id)\n    if record == nil then\n        return nil\n    end\n    local role = role_of(ctx, record.{p})\n    if role == nil then\n        return nil\n    end\n    return record, role\nend\n\n",
             p = m.parent,
             t = m.table,
+            fns = fns,
             rr = roles(&m.roles.read),
             rw = roles(&m.roles.write),
             rd = roles(&m.roles.delete),

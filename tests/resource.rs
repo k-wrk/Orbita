@@ -548,6 +548,54 @@ required = true
 }
 
 #[test]
+fn a_nested_membership_takes_the_role_from_the_parent_of_the_parent() {
+    let p = Project::new("membership-via");
+    std::fs::create_dir_all(p.dir.join("resources")).unwrap();
+    std::fs::write(
+        p.dir.join("resources/step.toml"),
+        r#"[membership]
+parent = "job_id"
+table = "team_members"
+roles = { read = ["viewer", "editor", "owner"], write = ["editor", "owner"], delete = ["owner"] }
+
+[membership.via]
+table = "jobs"
+parent = "team_id"
+
+[[fields]]
+name = "job_id"
+type = "integer"
+required = true
+
+[[fields]]
+name = "title"
+type = "string"
+required = true
+"#,
+    )
+    .unwrap();
+    p.ok(&["resource", "apply", "step"]);
+    let routes = p.read("src/apps/step/routes.generated.tyl");
+    // A step is found through its job, and the role is the one held in the job's team.
+    assert!(
+        routes.contains("SELECT team_id FROM jobs WHERE id = ?"),
+        "{routes}"
+    );
+    assert!(
+        routes.contains("JOIN team_members m ON m.team_id = x.team_id"),
+        "{routes}"
+    );
+    assert!(
+        routes.contains("where_in(\"job_id\", readable_parents(ctx))"),
+        "{routes}"
+    );
+    p.ok(&["db", "migrate"]);
+    let tests = p.ok(&["test", "src/apps/step"]);
+    assert!(tests.contains("11 passed, 0 failed"), "{tests}");
+    assert!(tests.contains("a role that only reads"), "{tests}");
+}
+
+#[test]
 fn membership_is_checked() {
     let p = Project::new("membership-bad");
     std::fs::create_dir_all(p.dir.join("resources")).unwrap();

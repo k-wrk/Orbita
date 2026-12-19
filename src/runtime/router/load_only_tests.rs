@@ -10,11 +10,11 @@ async fn a_route_with_only_load_can_redirect() {
 
     let mut embedded = HashMap::new();
     embedded.insert(
-        "routes/go.tyl".to_string(),
+        "load_only_pages/go.tyl".to_string(),
         br#"return { load = function(ctx) return ctx:redirect("/home") end }"#.to_vec(),
     );
     embedded.insert(
-        "routes/plain.tyl".to_string(),
+        "load_only_pages/plain.tyl".to_string(),
         br#"return { load = function(ctx) return { a = 1 } end }"#.to_vec(),
     );
     let rt = OrbRuntime::new(
@@ -26,7 +26,7 @@ async fn a_route_with_only_load_can_redirect() {
     .unwrap();
     let script = r#"
         local router = require("ob:router")
-        local app = router.new():mount("/", "routes")
+        local app = router.new():mount("/", "load_only_pages")
         local r = app:handle({ method = "GET", path = "/go", headers = {}, query = {} })
         assert(r.status == 302 or r.status == 303, "redirect-only route: " .. tostring(r.status))
         local p = app:handle({ method = "GET", path = "/plain", headers = {}, query = {} })

@@ -79,11 +79,39 @@ count.set(count() + 1)
 
 ---
 
+### 4. `ref`, `onMount`, `onCleanup` (lifecycle)
+
+Call them inside the component, like `reactive` and `useState`:
+
+```lua
+return function(props)
+    local box = ref()                       -- box.current is the element once drawn
+
+    onMount(function()                      -- runs once, after the first draw
+        local width = box.current.offsetWidth
+        local timer = setInterval(tick, 1000)
+        return function() clearInterval(timer) end   -- a returned function is a cleanup
+    end)
+
+    onCleanup(function() log("gone") end)  -- runs when the island is removed
+
+    return <div ref={box}>...</div>
+end
+```
+
+- `ref={box}` sets `box.current` to the element on every draw (a function also works: `ref={function(el) ... end}`).
+- `mount(Component, container)` returns an `unmount()` function: it runs the cleanups (last registered first), empties the container and stops
+  further draws. `hydrateIslands` keeps it on the element and calls it before mounting the same element again.
+- A redraw **patches** the page instead of rebuilding it: only the text, attributes, styles and children that changed are touched, so focus, selection, scroll and CSS transitions survive, and a `ref` keeps pointing at the same element. Give list items a `key` (`<li key={item.id}>`) and they are moved, not rebuilt, when the list changes. `onMount` runs once.
+
+---
+
 ## What Gets Compiled
 
 - **TypeLua annotations:** strips type annotations (`local x: number = 1`, typed parameters/returns, `type Foo = { ... }`).
 - **ES Imports & Exports:** top-level `local M = require("./mod")` → `import M from "./mod.js"`; top-level `return ...` → `export default ...`.
 - **Multiline tables & JSX:** multiline `reactive({ ... })` tables and multiline `return (<div />)` blocks compile cleanly.
+- **Functions as arguments:** `onMount(function() ... end)` may span several lines, and `return function() ... end` inside a function becomes an arrow function.
 - **Functions on one line:** `local function inc() state.n = state.n + 1 end` compiles to its own JavaScript function; it no longer swallows the lines that follow.
 - **Control flow:** `if / elseif / else / end`, inline Luau ternaries (`if c then a else b`), `while`, numeric `for`, and `ipairs`/`pairs`.
 - **Operators & shims:** `..` → `+`, `~=` → `!==`, `==` → `===`, `and` → `&&`, `or` → `||`, `not` → `!`, `nil` → `null`, `#x` → `x.length`, plus built-in `tostring`, `tonumber`, `print`, and `math` (`floor`, `ceil`, `abs`, `min`, `max`, `round`, `random`).

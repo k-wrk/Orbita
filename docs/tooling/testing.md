@@ -64,6 +64,7 @@ A filter that matches nothing exits with status 1, so a typo cannot pass a CI jo
 ob test --watch
 ```
 
+- **One database for the whole run:** the test files of one `ob test` run share the same database, and each file starts from what the previous one left. A row a test creates (a project named "Pages") is still there for the next file, so give test data names of its own or look it up by id, and clean up what a later file would trip over.
 - **Line coverage:** pass `--coverage` to print per-file line coverage for `.tyl`/`.lua` files (route files included, test files left out of the numbers), and optionally `--lcov <file>` to emit an LCOV report (zero overhead when omitted):
 
 ```bash

@@ -48,8 +48,37 @@ fn app_catalog(lua: &Lua) -> Arc<AppCatalog> {
     catalog
 }
 
+/// The catalogue of one language, for a request that asked for it; loaded once per language.
+fn catalog_for_request(lua: &Lua, locale: &str) -> Arc<AppCatalog> {
+    type Cache = std::sync::Mutex<std::collections::HashMap<String, Arc<AppCatalog>>>;
+    if lua.app_data_ref::<Cache>().is_none() {
+        lua.set_app_data::<Cache>(Default::default());
+    }
+    if let Some(found) = lua
+        .app_data_ref::<Cache>()
+        .and_then(|c| c.lock().unwrap().get(locale).cloned())
+    {
+        return found;
+    }
+    let loaded = lua
+        .app_data_ref::<RuntimeContext>()
+        .and_then(|ctx| load_for_locale(&ctx, locale));
+    let catalog = Arc::new(AppCatalog(loaded));
+    if let Some(c) = lua.app_data_ref::<Cache>() {
+        c.lock()
+            .unwrap()
+            .insert(locale.to_string(), catalog.clone());
+    }
+    catalog
+}
+
 fn load_for_config(ctx: &RuntimeContext) -> Option<serde_json::Value> {
     let locale = crate::config::AppConfig::load(&ctx.project_dir).app.locale;
+    load_for_locale(ctx, &locale)
+}
+
+fn load_for_locale(ctx: &RuntimeContext, locale: &str) -> Option<serde_json::Value> {
+    let locale = locale.to_string();
     let mut candidates = vec![locale.clone()];
     if let Some((language, _)) = locale.split_once(['-', '_']) {
         candidates.push(language.to_string());
@@ -96,6 +125,7 @@ pub(crate) fn message_for(
     rule: &str,
     params: &[(&str, &str)],
     custom: Option<&mlua::Table>,
+    locale: Option<&str>,
 ) -> String {
     let own = custom
         .and_then(|m| m.get::<mlua::Table>(field).ok())
@@ -103,7 +133,11 @@ pub(crate) fn message_for(
     if let Some(text) = own {
         return fill(&text, params);
     }
-    let app = app_catalog(lua);
+    // A request in another language than `[app] locale` reads that language's catalogue.
+    let app = match locale {
+        Some(l) => catalog_for_request(lua, l),
+        None => app_catalog(lua),
+    };
     let per_field = app.0.as_ref().and_then(|c| {
         c.get("validation")?
             .get("fields")?
