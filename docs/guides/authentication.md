@@ -1,17 +1,14 @@
-# Authentication
+# Authentication, Sessions, API Keys & RBAC
 
-This page is the shortest path to a working login for an API. It chooses for you: **bearer tokens
-(JWT)** for APIs and mobile or service clients; **cookie sessions** for browser apps. Both are
-covered in depth in [Auth, Sessions, API Keys & RBAC](auth-and-rbac.md) and the
-[`ob:auth` reference](../stdlib/auth.md).
+This page covers **bearer tokens (JWT)** for APIs and mobile/service clients, **cookie sessions + RBAC** for browser apps, and **API keys** for partner integrations. For the full module API, see the [`ob:auth` reference](../stdlib/auth.md).
 
 ## Which one
 
 | Your clients are | Use |
 | :--- | :--- |
 | Another service, a mobile app, a script | Bearer token (below) |
-| A browser, server-rendered pages | Cookie session + `router.csrf()` ([guide](auth-and-rbac.md)) |
-| Partners calling your API | API keys ([guide](auth-and-rbac.md)) |
+| A browser, server-rendered pages | Cookie session + `router.csrf()` (see [Browser Sessions & RBAC](#browser-sessions-rbac)) |
+| Partners calling your API | API keys (see [Partner API Keys](#partner-api-keys)) |
 
 ## 1. Store passwords safely
 
@@ -104,9 +101,64 @@ test("a protected route needs a valid token", function()
 end)
 ```
 
+## Browser Sessions & RBAC
+
+For browser apps, store SHA-256 hashes of random session tokens in the database, set an `HttpOnly` cookie on login, and populate `ctx.user` in a middleware:
+
+```lua
+-- Set cookie on login
+ctx:set_cookie("ob_session", raw_token, {
+    http_only = true,
+    same_site = "Lax",
+    secure    = require("ob:env").get("APP_ENV") == "production",
+    max_age   = 7 * 86400,
+    path      = "/",
+})
+```
+
+Enforce roles with a reusable middleware:
+
+```lua
+function require_role(allowed_roles: { [string]: boolean }, path_prefix: string)
+    return function(ctx, next)
+        if ctx.path:sub(1, #path_prefix) ~= path_prefix then return next() end
+        if not ctx.user then
+            return ctx.path:sub(1, 5) == "/api/"
+                and ctx:json({ error = "authentication required" }, 401)
+                or ctx:redirect("/auth/login", 302)
+        end
+        if not allowed_roles[ctx.user.role] then
+            return ctx.path:sub(1, 5) == "/api/"
+                and ctx:json({ error = "forbidden" }, 403)
+                or ctx:status(403, "Forbidden")
+        end
+        return next()
+    end
+end
+```
+
+## Partner API Keys
+
+For machine-to-machine integrations, hash incoming Bearer keys with `crypto.sha256(token)` and compare against stored hashes:
+
+```lua
+function require_api_key(valid_sha256_hashes: { [string]: string }, path_prefix: string)
+    return function(ctx, next)
+        if ctx.path:sub(1, #path_prefix) ~= path_prefix then return next() end
+        local token = (ctx.headers["authorization"] or ""):match("^Bearer%s+(.+)$")
+        local partner = token and valid_sha256_hashes[crypto.sha256(token)]
+        if not partner then return ctx:json({ error = "invalid api key" }, 401) end
+        ctx.partner = partner
+        return next()
+    end
+end
+```
+
 ## Before you ship
 
 - `APP_SECRET` is set from the environment, not committed.
 - Every token has a `ttl`, and the login route has `router.rate_limit` on it.
+- Enable `router.security_headers({ hsts = true })` behind HTTPS and `router.csrf()` on browser form mutations.
 - TLS ends in front of the app, so cookies are `Secure`.
+- `APP_ENV=production` is set so stack traces stay in `stderr`.
 - `DEPLOY.md` is ticked.

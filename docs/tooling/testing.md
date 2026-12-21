@@ -135,7 +135,7 @@ For MongoDB, give the profile its own database, for example `[mongo] url = "mong
 When a project uses a database but has no `config.test.toml`, `ob test` prints one warning naming the
 database it is about to use.
 
-Your tests run completely in RAM with zero disk state left behind! For deeper patterns (mail fakes, storage fakes, fixtures), see the **[Testing Deep Dive](../guides/testing-guide.md)**.
+Your tests run completely in RAM with zero disk state left behind! For deeper patterns (mail fakes, storage fakes, fixtures), see the **[Testing Guide](../guides/testing.md)**.
 
 ---
 

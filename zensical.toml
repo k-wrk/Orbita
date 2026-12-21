@@ -80,10 +80,8 @@ nav = [
             { "Terminal CLI Tutorial (--cli)" = "guides/cli-tutorial.md" },
         ]},
         { "Guides & Recipes" = [
-            { "Authentication" = "guides/authentication.md" },
-            { "Auth, Sessions, API Keys & RBAC" = "guides/auth-and-rbac.md" },
+            { "Authentication, Sessions & RBAC" = "guides/authentication.md" },
             { "Testing Guide" = "guides/testing.md" },
-            { "Testing Deep Dive" = "guides/testing-guide.md" },
             { "Integration Testing (ob test)" = "cookbook/testing-complex-apps.md" },
             { "Versioned REST API & Pagination" = "cookbook/rest-api.md" },
             { "Secure File Uploads" = "cookbook/file-uploads.md" },

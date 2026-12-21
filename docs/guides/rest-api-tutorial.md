@@ -197,4 +197,4 @@ ORBITA_DB=:memory: ob test --allow-env=ORBITA_DB --allow-read=.
 ob build src/main.tyl --compile --allow-net --allow-read=. --allow-write=storage --allow-env -o dist/storefront-api
 ```
 
-**See also:** [Testing Deep Dive](testing-guide.md) · [Deploy with Nginx](../fullstack/deploy-nginx.md)
+**See also:** [Testing Guide](testing.md) · [Deploy with Nginx](../fullstack/deploy-nginx.md)

@@ -327,4 +327,4 @@ end)
 
 - [`ob:db`](db.md) — SQLite, PostgreSQL and MySQL with SQL migrations
 - [`ob:config`](config.md) — `config.toml`, profiles and environment variables
-- [Testing Guide](../guides/testing-guide.md)
+- [Testing Guide](../guides/testing.md)

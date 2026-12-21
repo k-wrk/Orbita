@@ -32,9 +32,9 @@ Reference pages tell you what a function does. These tell you **what to do next*
 | :--- | :--- |
 | A JSON API with JWT, caching and transactions | [REST API Tutorial](rest-api-tutorial.md) |
 | A terminal application | [CLI Tutorial](cli-tutorial.md) |
-| Sessions, API keys and RBAC | [Auth, Sessions, API Keys & RBAC](auth-and-rbac.md) |
+| Sessions, API keys and RBAC | [Authentication, Sessions, API Keys & RBAC](authentication.md) |
 | Structure for a large codebase | [Modular Monolith & Layers](modular-architecture.md) |
-| Tests in depth | [Testing Deep Dive](testing-guide.md) |
+| Tests in depth | [Testing Guide](testing.md) |
 | Throughput and tuning | [Multi-Core Scaling & Tuning](scaling-and-performance.md) |
 | A web app with pages | [Fullstack Web](../fullstack/index.md) |
 

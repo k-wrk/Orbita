@@ -1,8 +1,7 @@
 # Testing
 
-How to test an Orbita app, in the order you will need it. The reference is
-[Test Runner](../tooling/testing.md); the long version of everything here is the
-[Testing Deep Dive](testing-guide.md).
+How to test an Orbita app, in the order you will need it. For CLI flags and assertions, see the
+[Test Runner Reference](../tooling/testing.md).
 
 ## 1. Write a test
 
@@ -154,8 +153,38 @@ ORBITA_DB=:memory: ob test
 
 `just check` runs the same in a scaffolded project ([Project Kit](../tooling/project-kit.md)).
 
-## When a test is hard to write
+## 7. Built-in Fakes (`ob:mail` & `ob:storage`)
 
-Time, mail, files and queues have fakes so tests stay fast and deterministic: see
-[Using Built-in Fakes](testing-guide.md#5-using-built-in-fakes-obmail-obstorage) and
-[Testing Complex Apps](../cookbook/testing-complex-apps.md).
+When testing workflows that send emails or upload files, switch to in-memory fakes so tests never touch external SMTP servers or S3 buckets:
+
+```lua
+local mail = require("ob:mail")
+local storage = require("ob:storage")
+
+mail.fake()
+storage.fake("uploads")
+-- Run your route/service, then assert against captured emails & stored files.
+```
+
+## 8. Testing CLI Commands
+
+Pass an explicit `args` array to `app:run({ ... })` and assert on the handler's return value:
+
+```lua
+local cli = require("ob:cli")
+local ops = require("@src/commands/ops")
+
+describe("Ops CLI", function()
+    test("hash subcommand returns 64-char SHA-256 digest", function()
+        local app = cli.new("ops", "0.1.0")
+        app:command("hash", "Hash file", {
+            { name = "file", flag = "--file", type = "string", default = "ob.toml" },
+        }, ops.hash_file)
+
+        local digest = app:run({ "hash", "--file=ob.toml" })
+        expect(#digest).to_be(64)
+    end)
+end)
+```
+
+**See also:** [Test Runner Reference](../tooling/testing.md) · [Integration Testing](../cookbook/testing-complex-apps.md) · [Request Lifecycle](../fullstack/lifecycle.md)

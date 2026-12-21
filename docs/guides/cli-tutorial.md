@@ -124,4 +124,4 @@ ob build src/main.tyl --compile --allow-read=. --allow-env -o dist/ops
 ./dist/ops status --env=production
 ```
 
-**See also:** [`ob:cli` Reference](../stdlib/cli.md) · [Testing Deep Dive](testing-guide.md)
+**See also:** [`ob:cli` Reference](../stdlib/cli.md) · [Testing Guide](testing.md)
