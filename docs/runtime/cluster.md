@@ -19,7 +19,7 @@ This covers a worker killed for memory, one that panicked, and one that left on 
 
 ### Pauses and the limit
 
-| | |
+| Event | Behavior |
 | :--- | :--- |
 | **Clean exit** (code 0, for example `max_requests`) | Restarts at once and counts for nothing. |
 | **Crash** | The first restart waits 200 ms, and the wait doubles each time the worker crashes again, up to 5 s. |

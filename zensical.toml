@@ -18,6 +18,7 @@ nav = [
         { "Project Manifest (ob.toml)" = "getting-started/manifest.md" },
         { "Configuration (config.toml)" = "stdlib/config.md" },
         { "One Version per Project" = "guides/versions.md" },
+        { "Deprecations" = "guides/deprecations.md" },
         { "Guides Overview" = "guides/index.md" },
     ]},
     { "CLI & Tooling" = [
@@ -93,6 +94,8 @@ nav = [
         { "Overview" = "stdlib/overview.md" },
         { "Networking & Realtime" = [
             { "ob:http (Serve, Fetch & TLS)" = "stdlib/http.md" },
+            { "Error Responses (Problem Details)" = "guides/error-responses.md" },
+            { "Problem Types" = "problems/index.md" },
             { "Real-Time (WebSockets & SSE)" = "stdlib/realtime.md" },
             { "ob:broadcast (Channels)" = "stdlib/broadcast.md" },
         ]},
@@ -106,6 +109,7 @@ nav = [
         { "Auth, Jobs & Workflows" = [
             { "ob:auth (Sessions & JWT)" = "stdlib/auth.md" },
             { "ob:queue & ob:cron" = "stdlib/jobs.md" },
+            { "Writing a Queue Driver" = "guides/queue-drivers.md" },
             { "ob:workflow (Durable Workflows)" = "stdlib/workflows.md" },
             { "ob:mail (SMTP & Resend)" = "stdlib/mail.md" },
             { "ob:i18n (Languages & Messages)" = "stdlib/i18n.md" },
@@ -131,15 +135,11 @@ nav = [
             { "Deploy on Kubernetes" = "fullstack/deploy-kubernetes.md" },
             { "Deploy with Konvey (SSH)" = "fullstack/deploy-konvey.md" },
         ]},
-        { "Operations & Contracts" = [
+        { "Operations" = [
             { "The Operating Contract" = "guides/operating-contract.md" },
             { "Production Ops & Backups" = "guides/production-operations.md" },
             { "Multi-Core Scaling & Tuning" = "guides/scaling-and-performance.md" },
             { "Background Jobs in Production" = "guides/background-jobs.md" },
-            { "Writing a Queue Driver" = "guides/queue-drivers.md" },
-            { "Error Responses (Problem Details)" = "guides/error-responses.md" },
-            { "Problem Types" = "problems/index.md" },
-            { "Deprecations" = "guides/deprecations.md" },
         ]},
     ]},
     { "Blog" = [

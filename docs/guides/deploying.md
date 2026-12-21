@@ -18,7 +18,7 @@ install on the target.
 
 ## 2. What must be true in production
 
-| | |
+| Requirement | Effect |
 | :--- | :--- |
 | `APP_ENV=production` | Turns off debug pages and stack traces in responses. |
 | `APP_SECRET` | A random value from the environment (`openssl rand -hex 32`). Signs tokens, sessions and signed URLs. Rotating it invalidates them. |
