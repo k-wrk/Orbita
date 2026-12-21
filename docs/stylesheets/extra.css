@@ -420,6 +420,7 @@
 
 /* Subtle header bar on all code blocks so the copy button never overlaps code */
 .md-typeset div.highlight {
+  margin: 1rem 0;
   border: 1px solid var(--orb-card-border);
   border-radius: 10px;
   background: var(--md-code-bg-color);
@@ -499,11 +500,11 @@
 /* ==========================================================================
    Terminal / Shell code blocks (visually distinct from source code)
    ========================================================================== */
-.md-typeset .language-bash,
-.md-typeset .language-sh,
-.md-typeset .language-shell,
-.md-typeset .language-powershell,
-.md-typeset .language-console {
+.md-typeset div.language-bash,
+.md-typeset div.language-sh,
+.md-typeset div.language-shell,
+.md-typeset div.language-powershell,
+.md-typeset div.language-console {
   background: var(--orb-code-shell-bg);
   border: 1px solid var(--orb-code-shell-border);
   border-radius: 10px;
@@ -515,11 +516,11 @@
   --md-default-fg-color: #ffffff;
 }
 
-.md-typeset .language-bash::before,
-.md-typeset .language-sh::before,
-.md-typeset .language-shell::before,
-.md-typeset .language-powershell::before,
-.md-typeset .language-console::before {
+.md-typeset div.language-bash::before,
+.md-typeset div.language-sh::before,
+.md-typeset div.language-shell::before,
+.md-typeset div.language-powershell::before,
+.md-typeset div.language-console::before {
   content: ">_  Terminal";
   display: block;
   padding: 0.42rem 0.9rem;
