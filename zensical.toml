@@ -12,7 +12,6 @@ extra_css = [
 
 nav = [
     { "Home" = "index.md" },
-    { "Benchmarks" = "https://k-wrk.github.io/orbita-bench/" },
     { "Get Started" = [
         { "Installation" = "getting-started/installation.md" },
         { "Quickstart" = "getting-started/quickstart.md" },

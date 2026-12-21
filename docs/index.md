@@ -15,7 +15,7 @@ hide:
     <div class="orb-actions">
       <a class="orb-btn orb-btn-primary" href="getting-started/quickstart/">Get Started →</a>
       <a class="orb-btn orb-btn-secondary" href="typelua/">Learn TypeLua</a>
-      <a class="orb-btn orb-btn-secondary" href="https://k-wrk.github.io/orbita-bench/">Benchmarks</a>
+      <a class="orb-btn orb-btn-secondary" href="https://k-wrk.github.io/orbita-bench/" target="_blank" rel="noopener">Benchmarks ↗</a>
     </div>
     <div class="orb-hero-meta">
       <span>Zero Node.js required</span>
