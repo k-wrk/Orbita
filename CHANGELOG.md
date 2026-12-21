@@ -14,6 +14,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.27] - 2026-12-20
+
+### Added
+
+- **Unified `ob run` for scripts and custom commands.** Running `ob run` with no arguments lists both `[scripts]` from `ob.toml` and custom commands from `src/commands/`. Running `ob run <name> [--flags] [args...]` resolves files, `[scripts]`, and `src/commands/<name>.tyl` in order and forwards flags and arguments directly in `ob.args` / `ob:cli`. `ob cmd` remains supported as an alias.
+- **Dedicated `Scripts & Custom Commands (ob run)` documentation page** (`docs/tooling/commands.md`).
+
+### Changed
+
+- **MongoDB yields the Lua VM while the database answers (DB-MO-01).** `ob:mongo` ORM, query/update/delete builders, and `ping()` now run asynchronously on blocking threads via `call_async`, matching PostgreSQL and MySQL so other requests continue advancing while MongoDB responds.
+- **Self-contained identity across CLI, code, and docs.** Removed comparisons and references to third-party frameworks from CLI help text, source comments, README, guides, stdlib reference, SVG diagrams, and blog posts.
+- **Reorganized documentation navigation and typography.** Restructured `zensical.toml` into task-oriented top-level sections (**Get Started**, **CLI & Tooling**, **TypeLua**, **Web & Fullstack**, **API (`ob:*`)**, **Production**, **Blog**) with section headers and `Plus Jakarta Sans` + `JetBrains Mono` typography.
+
+### Security
+
+- **Agent-mode & CLI hardening.** `permissions_or_allow_all` (`ob run`, `ob cmd`, `ob console`) and `ob db` runtime helpers now enforce `agent_mode::permissions(cwd)` when agent mode is active; `resolve_custom_command` rejects path traversal and symlink escapes outside `src/commands/`; `agent_mode::inside_project` canonicalizes symlinks and refuses symlinked `agent.log`; `windows_cmd_escape` rejects `\r`/`\n`/`\0` and fixes quoting; toolchain URL overrides enforce `https://` (loopback allowed for tests) and `install.ps1` validates `ORBITA_VERSION`; `ob self prune` checks directory metadata before `remove_dir_all`.
+- **Web, Admin, Rate Limit & Relay hardening.** `ob:admin` enforces defense-in-depth same-origin / `Sec-Fetch-Site` CSRF checks on POST mutations when `router.csrf()` is not mounted, allowlists `?sort=` against visible columns, and rejects `hidden` fields in `admin.filters`; `router.rate_limit` validates `X-Forwarded-For` as `IpAddr` and caps in-memory buckets (65,536); `partial_response` sets `X-Content-Type-Options: nosniff`; multi-worker `relay.rs` adds a 2s handshake timeout, 128-connection cap, 4 MiB frame cap, and constant-time token comparison; `ob:db` `:where_in()` caps lists at 10,000 items; `ob:cache` redacts Redis credentials in error messages.
+
+### Fixed
+
+- **`CI=1` confirmation guard under a PTY.** `db_guard::proceed()` now checks `yes || in_ci()` (accepting only truthy `CI` values `1`/`true`/`yes`/`on`) before `stdin().is_terminal()`, preventing unattended migrations from blocking on an interactive prompt inside a pseudo-terminal.
+
 ## [0.9.26] - 2026-12-19
 
 ### Changed

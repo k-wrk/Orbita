@@ -40,6 +40,18 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 0.9.27
+
+### 🟢 Unified `ob run`, async `ob:mongo`, and security hardening
+
+Nothing breaks.
+
+- `ob run` without arguments lists both `[scripts]` from `ob.toml` and custom commands in `src/commands/`, and `ob run <command> --flags args` executes custom commands directly (`ob cmd` and `ob tasks` keep working).
+- `ob:mongo` ORM and query/update/delete builders now yield the Lua VM while MongoDB responds.
+- Security hardening across agent mode, custom command path resolution, `ob:admin` CSRF/sort/filters, `router.rate_limit`, multi-worker relay, and `ob:db` `:where_in()`.
+
+---
+
 ## 0.9.26
 
 ### 🟢 Redis rate limit: connections kept, and a silent Redis no longer holds requests
