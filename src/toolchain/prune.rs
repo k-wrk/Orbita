@@ -132,9 +132,13 @@ pub fn prune(dry_run: bool, keep_newest: usize, yes: bool) -> Result<()> {
     for v in &doomed {
         if let Some(dir) = super::version_binary(v).and_then(|b| b.parent().map(Path::to_path_buf))
         {
-            match std::fs::remove_dir_all(&dir) {
-                Ok(()) => removed += 1,
-                Err(e) => eprintln!("could not remove {}: {e}", dir.display()),
+            match std::fs::symlink_metadata(&dir) {
+                Ok(m) if m.file_type().is_dir() => match std::fs::remove_dir_all(&dir) {
+                    Ok(()) => removed += 1,
+                    Err(e) => eprintln!("could not remove {}: {e}", dir.display()),
+                },
+                Ok(_) => eprintln!("refusing to remove non-directory {}", dir.display()),
+                Err(e) => eprintln!("could not inspect {}: {e}", dir.display()),
             }
         }
     }

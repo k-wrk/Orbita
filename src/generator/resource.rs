@@ -608,6 +608,13 @@ impl Resource {
             }
         }
         known("filters", &self.admin.filters)?;
+        for n in &self.admin.filters {
+            if self.field(n).is_some_and(|f| f.hidden) {
+                return Err(err(format!(
+                    "admin.filters: '{n}' is hidden and cannot be filterable"
+                )));
+            }
+        }
         if let Some(o) = &self.admin.order {
             known("order", &[o.trim_start_matches('-').to_string()])?;
         }

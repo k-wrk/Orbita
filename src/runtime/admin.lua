@@ -294,6 +294,21 @@ function M.mount(app, models, opts)
             if not opts.guard(ctx) then
                 return ctx:problem(403, "The admin is restricted", { code = "admin_forbidden" })
             end
+            -- Defense-in-depth CSRF check on mutations when the host app did not mount router.csrf().
+            if opts.csrf ~= false and ctx.method == "POST" and ctx.csrf_token == nil and ctx.headers then
+                local sfs = ctx.headers["sec-fetch-site"]
+                if sfs and sfs ~= "" and sfs ~= "same-origin" and sfs ~= "none" then
+                    return ctx:problem(403, "Cross-site admin POST rejected", { code = "csrf_rejected" })
+                end
+                local origin = ctx.headers["origin"]
+                local host = ctx.headers["host"]
+                if origin and origin ~= "" and host and host ~= "" then
+                    local origin_host = origin:match("^https?://([^/]+)")
+                    if origin_host ~= host then
+                        return ctx:problem(403, "Cross-origin admin POST rejected", { code = "csrf_rejected" })
+                    end
+                end
+            end
             return handler(ctx)
         end
     end
@@ -374,12 +389,19 @@ function M.mount(app, models, opts)
         local page = math.max(1, math.floor(raw_page))
 
         local q_text = ctx.query.q or ""
-        local sort = ctx.query.sort or (res and res.order and res.order ~= "" and res.order) or ("-" .. pk)
+        local cols = list_fields(source, res, hidden_by_table[name])
+        local visible_cols = {}
+        for _, c in ipairs(cols) do visible_cols[c.name] = true end
+        local raw_sort = ctx.query.sort or (res and res.order and res.order ~= "" and res.order) or ("-" .. pk)
+        local sort_col = raw_sort:gsub("^%-", "")
+        local sort = (visible_cols[sort_col] or sort_col == pk) and raw_sort or ("-" .. pk)
         local active_filters = {}
         if res and res.filters then
             for _, fname in ipairs(res.filters) do
-                local v = ctx.query["filter_" .. fname] or ctx.query[fname]
-                if v ~= nil and v ~= "" then active_filters[fname] = v end
+                if not is_hidden(fname, hidden_by_table[name]) then
+                    local v = ctx.query["filter_" .. fname] or ctx.query[fname]
+                    if v ~= nil and v ~= "" then active_filters[fname] = v end
+                end
             end
         end
 
@@ -393,7 +415,6 @@ function M.mount(app, models, opts)
         }
         local total = source:count(list_opts)
         local items = source:list(list_opts)
-        local cols = list_fields(source, res, hidden_by_table[name])
         local fk_maps = fk_lookup_maps(cols)
 
         local out = {

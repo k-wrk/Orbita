@@ -103,6 +103,7 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                         .into(),
                 ));
             }
+            const MAX_IN_MEMORY_BUCKETS: usize = 65_536;
             let buckets: Arc<Mutex<HashMap<String, Vec<std::time::Instant>>>> =
                 Arc::new(Mutex::new(HashMap::new()));
             #[cfg(feature = "redis")]
@@ -161,11 +162,13 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                         // Reverse proxies append the connecting client IP to the
                         // right of `X-Forwarded-For`; reading the rightmost entry
                         // prevents clients from spoofing arbitrary IPs on the left.
+                        // Validate as a real IP address so arbitrary strings cannot
+                        // bloat memory/Redis keys.
                         let headers = ctx.get::<Table>("headers").ok();
                         headers
                             .and_then(|h| h.get::<String>("x-forwarded-for").ok())
                             .and_then(|s| s.rsplit(',').next().map(|p| p.trim().to_string()))
-                            .filter(|s| !s.is_empty())
+                            .filter(|s| s.parse::<std::net::IpAddr>().is_ok())
                             .unwrap_or(peer)
                     } else {
                         peer
@@ -202,16 +205,25 @@ pub(crate) fn register(lua: &Lua, t: &Table) -> LuaResult<()> {
                             let now = std::time::Instant::now();
                             let window = std::time::Duration::from_secs(window_secs);
                             let mut map = buckets.lock().unwrap();
-                            map.retain(|_, hits| {
-                                hits.retain(|t| now.duration_since(*t) < window);
-                                !hits.is_empty()
-                            });
-                            let hits = map.entry(ip).or_default();
-                            if hits.len() >= max_req {
+                            // Sweep expired entries only when approaching the cap, avoiding
+                            // an O(N) full-map scan on every request.
+                            if map.len() >= MAX_IN_MEMORY_BUCKETS {
+                                map.retain(|_, hits| {
+                                    hits.retain(|t| now.duration_since(*t) < window);
+                                    !hits.is_empty()
+                                });
+                            }
+                            if !map.contains_key(&ip) && map.len() >= MAX_IN_MEMORY_BUCKETS {
                                 false
                             } else {
-                                hits.push(now);
-                                true
+                                let hits = map.entry(ip).or_default();
+                                hits.retain(|t| now.duration_since(*t) < window);
+                                if hits.len() >= max_req {
+                                    false
+                                } else {
+                                    hits.push(now);
+                                    true
+                                }
                             }
                         }
                     };

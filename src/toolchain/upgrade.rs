@@ -119,6 +119,7 @@ async fn releases() -> Result<Vec<Release>> {
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| DEFAULT_RELEASES_API.to_string());
+    super::install::validate_release_url(&url)?;
     let client = http_client()?;
     let resp = client
         .get(&url)

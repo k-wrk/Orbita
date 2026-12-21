@@ -7,7 +7,12 @@ use std::io::{BufRead, IsTerminal, Write};
 use anyhow::Result;
 
 fn in_ci() -> bool {
-    std::env::var_os("CI").is_some_and(|v| !v.is_empty())
+    std::env::var("CI").ok().is_some_and(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
 }
 
 /// Prints what `command` is about to change in the database and gets permission to go on.

@@ -71,7 +71,28 @@ pub(crate) fn http_client() -> Result<reqwest::Client> {
         .build()?)
 }
 
+/// Enforces HTTPS on release/API URLs, allowing plaintext HTTP only for local loopback test servers.
+pub(crate) fn validate_release_url(url: &str) -> Result<()> {
+    let parsed = reqwest::Url::parse(url).with_context(|| format!("invalid URL '{url}'"))?;
+    match parsed.scheme() {
+        "https" => Ok(()),
+        "http" => {
+            let is_loopback = matches!(
+                parsed.host_str(),
+                Some("127.0.0.1" | "localhost" | "[::1]" | "::1")
+            );
+            if is_loopback {
+                Ok(())
+            } else {
+                bail!("refusing plaintext HTTP URL '{url}'; release URLs must use https://");
+            }
+        }
+        other => bail!("unsupported URL scheme '{other}' in '{url}'; expected https://"),
+    }
+}
+
 async fn fetch(client: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
+    validate_release_url(url)?;
     let resp = client
         .get(url)
         .send()

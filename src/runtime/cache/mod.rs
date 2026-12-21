@@ -56,7 +56,10 @@ fn apply_configured_driver(project_dir: &Path) -> LuaResult<()> {
         #[cfg(feature = "redis")]
         "redis" | "valkey" => {
             let client = redis::Client::open(cfg.url.as_str()).map_err(|e| {
-                mlua::Error::RuntimeError(format!("ob:cache redis('{}'): {e}", cfg.url))
+                mlua::Error::RuntimeError(format!(
+                    "ob:cache redis('{}'): {e}",
+                    crate::config::redact_database_url(&cfg.url)
+                ))
             })?;
             let conn = crate::runtime::redis_conn::open_bounded(&client, REDIS_IO, REDIS_CONNECT)
                 .map_err(|e| {
@@ -117,7 +120,10 @@ fn add_driver_functions(lua: &Lua, t: &Table) -> LuaResult<()> {
                         .or_else(|| std::env::var("REDIS_URL").ok())
                         .unwrap_or_else(|| "redis://127.0.0.1/".to_string());
                     let client = redis::Client::open(url.as_str()).map_err(|e| {
-                        mlua::Error::RuntimeError(format!("ob:cache redis('{url}'): {e}"))
+                        mlua::Error::RuntimeError(format!(
+                            "ob:cache redis('{}'): {e}",
+                            crate::config::redact_database_url(&url)
+                        ))
                     })?;
                     let conn =
                         crate::runtime::redis_conn::open_bounded(&client, REDIS_IO, REDIS_CONNECT)

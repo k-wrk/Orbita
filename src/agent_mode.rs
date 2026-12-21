@@ -86,6 +86,9 @@ pub fn permissions(project_dir: &Path) -> Permissions {
 
 /// Keeps the write entries that stay in the project folder; `*` becomes the folder itself.
 fn inside_project(items: &[String], project_dir: &Path) -> PermissionState {
+    let canon_project = project_dir
+        .canonicalize()
+        .unwrap_or_else(|_| project_dir.to_path_buf());
     let mut kept: Vec<String> = Vec::new();
     for item in items {
         if item == "*" {
@@ -97,13 +100,36 @@ fn inside_project(items: &[String], project_dir: &Path) -> PermissionState {
         let anchored = path.is_absolute()
             || path.has_root()
             || matches!(path.components().next(), Some(Component::Prefix(_)));
-        let outside = anchored && !path.starts_with(project_dir) && {
-            let canon = project_dir
-                .canonicalize()
-                .unwrap_or_else(|_| project_dir.to_path_buf());
-            !path.starts_with(&canon)
+        let outside =
+            anchored && !path.starts_with(project_dir) && !path.starts_with(&canon_project);
+        if escapes || outside {
+            continue;
+        }
+        // Resolve symlinks on the entry (or its deepest existing ancestor inside the project)
+        // when the project directory exists on disk.
+        let symlink_escapes = if let Ok(real_project) = project_dir.canonicalize() {
+            let full = if anchored {
+                path.to_path_buf()
+            } else {
+                project_dir.join(path)
+            };
+            let mut check = full.as_path();
+            loop {
+                if check == project_dir || check == real_project.as_path() {
+                    break false;
+                }
+                if let Ok(canon) = check.canonicalize() {
+                    break !canon.starts_with(&real_project);
+                }
+                match check.parent() {
+                    Some(p) if !p.as_os_str().is_empty() => check = p,
+                    _ => break false,
+                }
+            }
+        } else {
+            false
         };
-        if !escapes && !outside {
+        if !symlink_escapes {
             kept.push(item.clone());
         }
     }
@@ -269,6 +295,14 @@ fn append(path: &Path, entry: &Entry) -> std::io::Result<()> {
     use std::io::Write;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
+    }
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && meta.file_type().is_symlink()
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "refusing to write agent log through a symlink",
+        ));
     }
     let mut file = std::fs::OpenOptions::new()
         .create(true)

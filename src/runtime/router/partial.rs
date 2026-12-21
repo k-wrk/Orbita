@@ -166,6 +166,7 @@ impl OrbRouter {
         {
             h.set("Vary", "X-Requested-With")?;
             h.set("Cache-Control", "no-store")?;
+            h.set("X-Content-Type-Options", "nosniff")?;
         }
         Ok(Some(resp))
     }

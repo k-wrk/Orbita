@@ -27,8 +27,14 @@ if ($Arch -eq 'ARM64') {
 $Asset = 'ob-windows-x64.zip'
 
 $Version = if ($env:ORBITA_VERSION) { $env:ORBITA_VERSION } else { 'latest' }
+if ($Version -ne 'latest' -and $Version -notmatch '^v?[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$') {
+    throw "Invalid ORBITA_VERSION '$Version' (expected 'latest' or a semver tag like v0.9.26)."
+}
 if ($env:ORBITA_BASE_URL) {
     $BaseUrl = $env:ORBITA_BASE_URL.TrimEnd('/')
+    if ($BaseUrl -notmatch '^https://') {
+        throw "ORBITA_BASE_URL must use https:// (got '$BaseUrl')."
+    }
 } elseif ($Version -eq 'latest') {
     $BaseUrl = "https://github.com/$Repo/releases/latest/download"
 } else {

@@ -52,6 +52,18 @@ pub async fn run_script(
         Err(_) => packages_dir(project_dir),
     };
 
+    for arg in extra_args {
+        if arg.contains(['\r', '\n', '\0']) {
+            return Err(RunnerError::Execution {
+                name: script_name.to_string(),
+                source: std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "script arguments cannot contain newline or NUL characters",
+                ),
+            });
+        }
+    }
+
     let full_command = build_shell_command(script_cmd, extra_args);
 
     #[cfg(unix)]
@@ -315,31 +327,64 @@ fn shell_escape(arg: &str) -> String {
     windows_cmd_escape(arg)
 }
 
-/// Escape one argument for `cmd /C`. Besides quoting, every cmd metacharacter is
-/// caret-escaped so `&`, `|`, `<`, `>`, `^`, `%`, `!` and parentheses cannot start a
-/// second command or expand a variable.
+/// Escape one argument for `cmd /C`. Control characters (`\r`, `\n`, `\0`) are stripped/rejected
+/// before reaching here. Inside double quotes `cmd.exe` does not process `^` escapes, so we avoid
+/// caret-escaping inside quotes and double preceding backslashes before `"`.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn windows_cmd_escape(arg: &str) -> String {
     if arg.is_empty() {
         return "\"\"".to_string();
     }
-    let mut out = String::with_capacity(arg.len() + 2);
-    let needs_quotes = arg.contains([' ', '\t', '"']);
+    let clean: String = arg
+        .chars()
+        .filter(|c| !matches!(c, '\r' | '\n' | '\0'))
+        .collect();
+    let needs_quotes = clean.contains([' ', '\t', '"']);
+    let mut out = String::with_capacity(clean.len() + 4);
     if needs_quotes {
         out.push('"');
-    }
-    for c in arg.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '&' | '|' | '<' | '>' | '^' | '%' | '!' | '(' | ')' => {
-                out.push('^');
-                out.push(c);
+        let mut backslashes = 0usize;
+        for c in clean.chars() {
+            match c {
+                '\\' => backslashes += 1,
+                '"' => {
+                    for _ in 0..(backslashes * 2 + 1) {
+                        out.push('\\');
+                    }
+                    out.push('"');
+                    backslashes = 0;
+                }
+                '%' => {
+                    for _ in 0..backslashes {
+                        out.push('\\');
+                    }
+                    backslashes = 0;
+                    // Close quote, caret-escape %, reopen quote to stop %VAR% expansion.
+                    out.push_str("\"^%\"");
+                }
+                _ => {
+                    for _ in 0..backslashes {
+                        out.push('\\');
+                    }
+                    backslashes = 0;
+                    out.push(c);
+                }
             }
-            _ => out.push(c),
         }
-    }
-    if needs_quotes {
+        for _ in 0..(backslashes * 2) {
+            out.push('\\');
+        }
         out.push('"');
+    } else {
+        for c in clean.chars() {
+            match c {
+                '&' | '|' | '<' | '>' | '^' | '%' | '!' | '(' | ')' => {
+                    out.push('^');
+                    out.push(c);
+                }
+                _ => out.push(c),
+            }
+        }
     }
     out
 }

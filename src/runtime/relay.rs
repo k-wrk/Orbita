@@ -148,16 +148,36 @@ pub async fn bind() -> std::io::Result<(TcpListener, String)> {
     Ok((listener, addr))
 }
 
+const MAX_RELAY_CONNS: usize = 128;
+const MAX_RELAY_FRAME_BYTES: u64 = 4 * 1024 * 1024;
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 /// Accepts workers until the task is dropped.
 pub async fn serve(listener: TcpListener, token: String) {
     let state = Arc::new(Mutex::new(State::default()));
+    let permits = Arc::new(tokio::sync::Semaphore::new(MAX_RELAY_CONNS));
     loop {
         let Ok((stream, _)) = listener.accept().await else {
+            continue;
+        };
+        let Ok(permit) = permits.clone().try_acquire_owned() else {
+            drop(stream);
             continue;
         };
         let state = state.clone();
         let token = token.clone();
         tokio::spawn(async move {
+            let _permit = permit;
             let _ = connection(stream, state, token).await;
         });
     }
@@ -171,11 +191,19 @@ async fn connection(
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
 
-    // The first line is read with a small limit and must carry the token.
+    // The first line is read with a small limit and timeout, and must carry the token.
     let mut first = String::new();
-    (&mut reader).take(512).read_line(&mut first).await?;
+    let read_hello = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        (&mut reader).take(512).read_line(&mut first),
+    )
+    .await;
+    match read_hello {
+        Ok(Ok(n)) if n > 0 => {}
+        _ => return Ok(()),
+    }
     match serde_json::from_str::<Frame>(first.trim()) {
-        Ok(Frame::Hello { token: given }) if given == token => {}
+        Ok(Frame::Hello { token: given }) if ct_eq(given.as_bytes(), token.as_bytes()) => {}
         _ => return Ok(()),
     }
 
@@ -212,7 +240,11 @@ async fn connection(
     let mut line = String::new();
     loop {
         line.clear();
-        if reader.read_line(&mut line).await? == 0 {
+        let n = (&mut reader)
+            .take(MAX_RELAY_FRAME_BYTES)
+            .read_line(&mut line)
+            .await?;
+        if n == 0 {
             break;
         }
         if let Ok(frame) = serde_json::from_str::<Frame>(line.trim()) {

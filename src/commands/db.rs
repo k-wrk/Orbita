@@ -339,7 +339,7 @@ async fn generate_from_models(cwd: &Path, name: Option<String>) -> Result<()> {
 async fn load_models(cwd: &Path) -> Result<()> {
     let rt = OrbRuntime::new(
         cwd.to_path_buf(),
-        permissions::Permissions::allow_all(),
+        db_runtime_permissions(cwd),
         None,
         Vec::new(),
     )?;
@@ -485,10 +485,18 @@ async fn run_recorded<'a>(
     }
 }
 
+fn db_runtime_permissions(cwd: &Path) -> permissions::Permissions {
+    if crate::agent_mode::active() {
+        crate::agent_mode::permissions(cwd)
+    } else {
+        permissions::Permissions::allow_all()
+    }
+}
+
 async fn run_seed(cwd: &Path, seed_file: &Path) -> Result<()> {
     let rt = OrbRuntime::new(
         cwd.to_path_buf(),
-        permissions::Permissions::allow_all(),
+        db_runtime_permissions(cwd),
         None,
         Vec::new(),
     )?;
@@ -515,7 +523,7 @@ async fn prune_expired(cwd: &Path, dry_run: bool) -> Result<()> {
     }
     let rt = OrbRuntime::new(
         cwd.to_path_buf(),
-        permissions::Permissions::allow_all(),
+        db_runtime_permissions(cwd),
         None,
         Vec::new(),
     )?;

@@ -70,7 +70,7 @@ pub async fn run_target(
         }
 
         if let Some(cmd_path) = resolve_custom_command(cwd, &target) {
-            let p = permissions_or_allow_all(&perms);
+            let p = permissions_or_allow_all(cwd, &perms);
             let rt = OrbRuntime::new(cwd.to_path_buf(), p, None, args)?;
             rt.run_file(&cmd_path).await?;
             return Ok(ExitCode::SUCCESS);
@@ -119,15 +119,35 @@ fn discover_custom_commands(cwd: &Path) -> Vec<String> {
 }
 
 fn resolve_custom_command(cwd: &Path, cmd_name: &str) -> Option<PathBuf> {
+    let trimmed = cmd_name.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Reject path traversal, slashes, drive prefixes, and any non-identifier segment.
+    for seg in trimmed.split(':') {
+        if seg.is_empty()
+            || !seg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            return None;
+        }
+    }
     let cmd_dir = cwd.join("src/commands");
-    let clean = cmd_name.trim().replace([':', '-'], "_");
+    let canon_dir = cmd_dir.canonicalize().ok()?;
+    let clean = trimmed.replace([':', '-'], "_");
     let candidates = [
         cmd_dir.join(format!("{clean}.tyl")),
         cmd_dir.join(format!("{clean}.lua")),
-        cmd_dir.join(format!("{}.tyl", cmd_name.replace(':', "/"))),
-        cmd_dir.join(format!("{}.lua", cmd_name.replace(':', "/"))),
+        cmd_dir.join(format!("{}.tyl", trimmed.replace(':', "/"))),
+        cmd_dir.join(format!("{}.lua", trimmed.replace(':', "/"))),
     ];
-    candidates.into_iter().find(|p| p.is_file())
+    candidates.into_iter().find(|p| {
+        p.is_file()
+            && p.canonicalize()
+                .map(|c| c.starts_with(&canon_dir))
+                .unwrap_or(false)
+    })
 }
 
 fn print_runnable_list(cwd: &Path) {
@@ -251,7 +271,11 @@ pub async fn test(cwd: &Path, cmd: TestCommand) -> Result<ExitCode> {
 }
 
 /// `--allow-*` flags if any were given, otherwise unrestricted (console and custom commands).
-fn permissions_or_allow_all(perms: &PermissionFlags) -> permissions::Permissions {
+/// In agent mode, always enforces the project's agent-mode sandbox.
+fn permissions_or_allow_all(cwd: &Path, perms: &PermissionFlags) -> permissions::Permissions {
+    if crate::agent_mode::active() {
+        return crate::agent_mode::permissions(cwd);
+    }
     if perms.allow_all
         || perms.allow_read.is_some()
         || perms.allow_write.is_some()
@@ -266,7 +290,7 @@ fn permissions_or_allow_all(perms: &PermissionFlags) -> permissions::Permissions
 }
 
 pub async fn console(cwd: &Path, perms: PermissionFlags) -> Result<()> {
-    repl::run_console(cwd, permissions_or_allow_all(&perms)).await?;
+    repl::run_console(cwd, permissions_or_allow_all(cwd, &perms)).await?;
     Ok(())
 }
 
@@ -285,7 +309,7 @@ pub async fn custom(
             } else {
                 println!("Custom project commands (src/commands/):");
                 for c in found {
-                    println!("  ob run {c}");
+                    println!("  ob cmd {c}");
                 }
             }
         }
@@ -297,7 +321,7 @@ pub async fn custom(
                     crate::style::did_you_mean(&cmd_name, known.iter().map(String::as_str))
                 )
             })?;
-            let p = permissions_or_allow_all(&perms);
+            let p = permissions_or_allow_all(cwd, &perms);
             let rt = OrbRuntime::new(cwd.to_path_buf(), p, None, args)?;
             rt.run_file(&target).await?;
         }

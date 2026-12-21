@@ -157,9 +157,16 @@ impl UserData for QueryBuilder {
         methods.add_function(
             "where_in",
             |_, (ud, col, values): (AnyUserData, String, Table)| {
+                const MAX_WHERE_IN: usize = 10_000;
                 validate_col_ref(&col)?;
-                let mut params = Vec::new();
-                for i in 1..=values.raw_len() {
+                let len = values.raw_len();
+                if len > MAX_WHERE_IN {
+                    return Err(mlua::Error::RuntimeError(format!(
+                        "ob:db where_in: list has {len} items (maximum is {MAX_WHERE_IN})"
+                    )));
+                }
+                let mut params = Vec::with_capacity(len);
+                for i in 1..=len {
                     params.push(lua_val_to_sql(values.raw_get(i)?)?);
                 }
                 {
