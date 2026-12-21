@@ -404,9 +404,17 @@
 }
 
 .md-typeset pre > code {
-  font-size: 0.83rem;
-  line-height: 1.6;
+  font-size: 0.72rem;
+  line-height: 1.58;
   border-radius: 10px;
+}
+
+.md-typeset table:not([class]) {
+  font-size: 0.76rem;
+}
+
+.md-typeset table:not([class]) code {
+  font-size: 0.88em;
 }
 
 /* Crisp sidebar section headings */
