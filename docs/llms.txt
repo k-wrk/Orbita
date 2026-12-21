@@ -61,7 +61,7 @@
 - [ob:cache & HTTP Caching (Memory, SQLite, Redis)](https://k-wrk.github.io/Orbita/stdlib/cache/)
 - [ob:auth (JWT, Signed Cookies, Policies)](https://k-wrk.github.io/Orbita/stdlib/auth/)
 - [Languages & Messages (ob:i18n, ob g locale)](https://k-wrk.github.io/Orbita/stdlib/i18n/)
-- [ob:cli & Custom Commands (ob cmd)](https://k-wrk.github.io/Orbita/stdlib/cli/)
+- [ob:cli Terminal Toolkit](https://k-wrk.github.io/Orbita/stdlib/cli/)
 - [ob:config (config.toml)](https://k-wrk.github.io/Orbita/stdlib/config/)
 - [ob:queue, ob:cron & Durable Workflows](https://k-wrk.github.io/Orbita/stdlib/jobs/)
 - [ob:mail (Transactional Email)](https://k-wrk.github.io/Orbita/stdlib/mail/)
@@ -80,7 +80,8 @@
 ## Tooling & AI Agents
 - [AI Agents (llms.txt, ob docs, AGENTS.md)](https://k-wrk.github.io/Orbita/tooling/agents/)
 - [Module Resolution & @src/ Path Aliases](https://k-wrk.github.io/Orbita/runtime/modules/)
-- [REPL, Console (tinker), Watch & Tailwind](https://k-wrk.github.io/Orbita/runtime/dx/)
+- [REPL, Console, Watch & Tailwind](https://k-wrk.github.io/Orbita/runtime/dx/)
+- [Scripts & Custom Commands (ob run)](https://k-wrk.github.io/Orbita/tooling/commands/)
 - [Test Runner (ob test)](https://k-wrk.github.io/Orbita/tooling/testing/)
 - [Queue Worker & Operations (ob worker, ob queue)](https://k-wrk.github.io/Orbita/tooling/worker-and-queue/)
 - [Code Generators (ob g)](https://k-wrk.github.io/Orbita/tooling/generators/)

@@ -583,7 +583,7 @@ impl UserData for OrbDb {
             })
         });
 
-        // db:create_tables(Users, Tasks, ...) — estilo Exposed SchemaUtils.create(...)
+        // db:create_tables(Users, Tasks, ...) — creates tables from model schemas
         methods.add_method("create_tables", |_, this, args: MultiValue| {
             if collect::collecting() {
                 return Ok(());

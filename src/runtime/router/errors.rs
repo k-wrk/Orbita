@@ -147,7 +147,7 @@ impl OrbRouter {
             });
         }
 
-        // Dev mode: return JSON for explicit JSON API callers, or Laravel Ignition-style HTML page
+        // Dev mode: return JSON for explicit JSON API callers, or the interactive HTML error page
         let wants_json = ctx_tbl
             .get::<Table>("headers")
             .ok()

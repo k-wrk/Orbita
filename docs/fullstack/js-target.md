@@ -67,7 +67,7 @@ return function()
 end
 ```
 
-### 3. `signal(initial)` & `computed(fn)` (Angular / Solid Style)
+### 3. `signal(initial)` & `computed(fn)` (Fine-Grained Signals)
 
 ```lua
 local count = signal(0)

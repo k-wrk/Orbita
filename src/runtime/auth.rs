@@ -292,7 +292,7 @@ pub fn jwt_verify_hs256(token: &str, secret: &str) -> Result<serde_json::Value, 
     Ok(payload)
 }
 
-/// Builds `require("ob:auth")`: JWT (HS256), signed cookie helpers, and Laravel/Symfony-style Policies/Gates.
+/// Builds `require("ob:auth")`: JWT (HS256), signed cookie helpers, and authorization Policies/Gates.
 /// Production needs a configured signing secret of at least 32 characters, and it is checked
 /// **when `ob:auth` is loaded**, which for an app is at boot, instead of at the first login.
 ///
@@ -381,7 +381,7 @@ pub fn build_auth_module(lua: &Lua) -> LuaResult<Table> {
         })?,
     )?;
 
-    // auth.define(ability, fn(user, resource)) — Laravel Gate / Symfony Voter
+    // auth.define(ability, fn(user, resource)) — authorization policy gate
     let gates_def = gates.clone();
     t.set(
         "define",

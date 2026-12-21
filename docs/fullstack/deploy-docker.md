@@ -136,7 +136,7 @@ docker compose up -d --build
 
 ## Running with SQLite WAL in Docker
 
-If you prefer **SQLite WAL** (zero external database container) with **SQLite Solid Cache**, mount a named volume on `/app/storage` so your database and cache survive container rebuilds:
+If you prefer **SQLite WAL** (zero external database container) with persistent SQLite caching, mount a named volume on `/app/storage` so your database and cache survive container rebuilds:
 
 ```yaml
 services:

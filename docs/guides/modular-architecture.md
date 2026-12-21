@@ -2,7 +2,7 @@
 
 When a system grows beyond a few endpoints — multiple teams, dozens of tables, business rules, background jobs, and both Web SSR + REST APIs — structure matters more than micro-optimizations.
 
-Orbita is designed around the **Modular Monolith** pattern (inspired by Django Apps and Clean Architecture): keep everything in a single fast binary, but enforce strict boundaries between domain apps and layers.
+Orbita is designed around the **Modular Monolith** pattern: keep everything in a single fast binary, while enforcing strict boundaries between domain apps and layers.
 
 ---
 

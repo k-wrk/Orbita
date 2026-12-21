@@ -30,7 +30,7 @@ fn how_to_allow(kind: &str, target: &str) -> String {
     }
 }
 
-/// State of a granular permission (Deno style).
+/// State of a granular capability permission.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum PermissionState {
     #[default]
@@ -61,7 +61,7 @@ impl PermissionState {
     }
 }
 
-/// Capability-based security model (inspired by Deno).
+/// Capability-based security model.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Permissions {
     pub allow_read: PermissionState,

@@ -1,6 +1,6 @@
 # Fullstack Web Overview & Project Structure
 
-Orbita ships with a built-in fullstack meta-framework (`ob:router`, `.html` templates, `ob:db`, `ob:cache`, `ob:crypto`, and `ob build --compile`) designed around **Laravel-style ergonomics** and **Django-style modular apps** — with zero Node.js required.
+Orbita ships with a built-in fullstack meta-framework (`ob:router`, `.html` templates, `ob:db`, `ob:cache`, `ob:crypto`, and `ob build --compile`) designed around modular domain apps and clear conventions — with zero Node.js required.
 
 ---
 
@@ -23,7 +23,7 @@ Open `http://127.0.0.1:3000` in your browser. Any edit to `.tyl`, `.html`, `.css
 
 ## Project Directory Structure
 
-A fullstack Orbita project organizes features into self-contained **apps** inside `src/apps/` (just like Django), while keeping build metadata separate from runtime config:
+A fullstack Orbita project organizes features into self-contained **apps** inside `src/apps/`, while keeping build metadata separate from runtime config:
 
 ```text
 mini-blog/
@@ -82,7 +82,7 @@ mini-blog/
 
 ## Code Generators (`ob g`)
 
-Just like Laravel Artisan or Rails generators, `ob g` scaffolds files following these conventions automatically:
+`ob g` scaffolds files following these conventions automatically:
 
 ```bash
 ob g app posts                   # Creates src/apps/posts/{model.tyl, routes/, components/}
@@ -96,6 +96,6 @@ ob g migration create_posts      # Creates migrations/<timestamp>_create_posts.s
 
 ## Ready to Build?
 
-Follow our **5-part Django-style tutorial** to build a complete **Mini Blog** from scratch — covering routing, SQLite models & `JOIN`s, `.html` views & components, forms, Argon2id auth, `ob:cache`, interactive Islands, and single-file binary deployment:
+Follow our **5-part fullstack tutorial** to build a complete **Mini Blog** from scratch — covering routing, SQLite models & `JOIN`s, `.html` views & components, forms, Argon2id auth, `ob:cache`, interactive Islands, and single-file binary deployment:
 
 → **[Start Tutorial — Part 1: Project & Routing](tutorial-part-1.md)**

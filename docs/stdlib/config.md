@@ -4,7 +4,7 @@
 
 Modern applications run in multiple environments — your local laptop, CI test runners, staging, and production — and need a clean, predictable way to manage settings without ever leaking secrets into Git.
 
-**Orbita** uses a **100% TOML, Spring Boot–inspired configuration system** with environment profiles, `${ENV_VAR:default}` placeholder interpolation, optional `.env` auto-loading, and strict 12-Factor environment variable precedence.
+**Orbita** uses a **100% TOML, layered configuration system** with environment profiles, `${ENV_VAR:default}` placeholder interpolation, optional `.env` auto-loading, and strict 12-Factor environment variable precedence.
 
 ---
 
@@ -97,7 +97,7 @@ format = "${LOG_FORMAT:pretty}"          # pretty | json
 ```
 
 ### Placeholder Interpolation (`${ENV_VAR:default}`)
-Any string value in `config.toml`, `config.<profile>.toml`, or `config.local.toml` supports Spring Boot-style placeholders:
+Any string value in `config.toml`, `config.<profile>.toml`, or `config.local.toml` supports environment placeholders:
 
 - `${DATABASE_URL:storage/app.db}` → uses `DATABASE_URL` if set and non-empty; otherwise falls back to `storage/app.db`.
 - `${APP_SECRET}` → uses `APP_SECRET` if set; otherwise resolves to `""`.

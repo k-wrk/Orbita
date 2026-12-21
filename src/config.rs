@@ -405,7 +405,7 @@ pub fn lookup_env(key: &str, dotenv: &HashMap<String, String>) -> Option<String>
     dotenv.get(key).filter(|v| !v.trim().is_empty()).cloned()
 }
 
-/// Interpolates Spring Boot-style `${ENV_VAR}` and `${ENV_VAR:default}` placeholders inside a string,
+/// Interpolates `${ENV_VAR}` and `${ENV_VAR:default}` placeholders inside a string,
 /// checking OS environment variables first and `.env` second.
 pub fn interpolate_env_placeholders_with(input: &str, dotenv: &HashMap<String, String>) -> String {
     let mut out = String::with_capacity(input.len());
@@ -516,7 +516,7 @@ pub(crate) fn profile_candidates(profile: &str) -> Vec<String> {
 }
 
 impl AppConfig {
-    /// Spring Boot-style TOML profile loader with strict precedence:
+    /// TOML profile loader with strict precedence:
     /// 1. OS Environment variables (`APP_ENV`, `APP_SECRET`, `HOST`, `PORT`, `DATABASE_URL`, etc.)
     /// 2. `.env` file (optional — if present, fills vars not already set by the OS)
     /// 3. `config.local.toml` (gitignored local developer overrides & secrets)

@@ -31,16 +31,16 @@
 
 ## What is Orbita?
 
-**TypeLua (`.tyl`)** is modern Lua with optional static typing — 100% Lua-compatible with zero build step. **Orbita (`ob`)** pairs TypeLua with a native Rust/Tokio runtime and a complete fullstack platform inspired by **Elixir**, **Laravel**, **Django**, **Deno**, and **Go**:
+**TypeLua (`.tyl`)** is modern Lua with optional static typing — 100% Lua-compatible with zero build step. **Orbita (`ob`)** pairs TypeLua with a native Rust/Tokio runtime and a complete, self-contained fullstack platform:
 
 - **Three Project Scaffolds** — `ob init --web` (Fullstack SSR + Islands), `ob init --api` (JSON REST API with CORS, Rate Limit & JWT), and `ob init --cli` (standalone terminal tools).
-- **Clean `.tyl` + `.html` Views & Reactive Islands** — Angular/Vue-style `.html` templates (`@if`, `@for ... @empty`, `:attr`, `<slot />`, `{{ asset() }}`) plus client-side Islands using `reactive()` / `signal()` auto-compiled to ES Modules (zero Node.js).
+- **Clean `.tyl` + `.html` Views & Reactive Islands** — Declarative `.html` templates (`@if`, `@for ... @empty`, `:attr`, `<slot />`, `{{ asset() }}`) plus client-side Islands using `reactive()` / `signal()` auto-compiled to ES Modules (zero Node.js).
 - **Multi-Database `ob:db` + Migrations** — Unified API for **SQLite** (bundled WAL pool), **PostgreSQL** (pooled), and **MySQL**, with ActiveRecord shortcuts, `JOIN` DSL, `ob db migrate`, `ob db rollback`, and `ob db seed`.
 - **MongoDB (`ob:mongo`)** — Document store with an ActiveRecord-style ORM: collections as models, BSON filters, aggregation pipelines, and index management, backed by a multi-threaded driver pool.
-- **Three-Layer Caching (`ob:cache`)** — Automatic compiled template cache, HTTP `ETag` / `304` / `{{ asset(...) }}`, and pluggable **Memory**, **SQLite (Solid Cache)**, and **Redis/Valkey** drivers.
+- **Three-Layer Caching (`ob:cache`)** — Automatic compiled template cache, HTTP `ETag` / `304` / `{{ asset(...) }}`, and pluggable **Memory**, **SQLite WAL**, and **Redis/Valkey** drivers.
 - **Auth, Security & Batteries Included** — `ob:auth` (HS256 JWT, signed cookies, Policies/Gates, `ob g auth`), Argon2id passwords, CSRF/CORS/Rate Limit, Durable Workflows, Queues/Cron, Storage (Local + S3/R2), Mail, WebSockets/SSE, Broadcast, and `ob:i18n`.
-- **Terminal CLIs & Custom Commands** — `ob:cli` subcommand parser + Charm/SymfonyStyle UI (`box`, `table`, `progress`, `ask`, `confirm`, `choose`) and Laravel Artisan-style `ob cmd <name>`.
-- **Path Aliases & Zero-Friction DX** — Built-in `@src/` alias + custom `[paths]` in `ob.toml`, `ob console` (`tinker`), `/__orbita/debug` Dev Profiler, `ob tailwind`, `ob fmt`, `ob lint`, `ob lsp`, and **AI Agent tooling** (`ob init --agent-init`, `ob docs`, `ob search`, `llms.txt`).
+- **Terminal CLIs & Custom Commands** — `ob:cli` subcommand parser + rich terminal UI (`box`, `table`, `progress`, `ask`, `confirm`, `choose`) and runnable project commands (`ob run <name>`).
+- **Path Aliases & Zero-Friction DX** — Built-in `@src/` alias + custom `[paths]` in `ob.toml`, `ob console`, `/__orbita/debug` Dev Profiler, `ob tailwind`, `ob fmt`, `ob lint`, `ob lsp`, and **AI Agent tooling** (`ob init --agent-init`, `ob docs`, `ob search`, `llms.txt`).
 - **Single-File Executables** — Bundle runtime, TypeLua code, `.html` templates, and `public/` assets into one standalone binary with `ob build --compile`.
 
 ---
@@ -163,13 +163,12 @@ ob worker --queue default --concurrency 8   # retries, timeouts and graceful SIG
 | Command | Description |
 | :--- | :--- |
 | `ob init [name] [--web \| --api \| --cli \| --agent \| --no-agent]` | Scaffold a project or generate `AGENTS.md` |
-| `ob g app\|route\|component\|migration\|model\|resource\|auth\|command` | Rails/Laravel-style code generators (`ob g model Post title:string` writes model, migration and test) |
+| `ob g app\|route\|component\|migration\|model\|resource\|auth\|command` | Built-in code generators (`ob g model Post title:string` writes model, migration and test) |
 | `ob g resource`, `ob resource diff\|apply` | A resource file (`resources/post.toml`) becomes a model, CRUD routes, validation, a migration and a test; edit it and `diff`/`apply` keep the code in step |
-| `ob run [--watch] <file\|script>` | Run TypeLua/Lua with optional Live Reload |
+| `ob run [--watch] [file\|script\|command] [flags...]` | Run TypeLua/Lua files, `[scripts]` from `ob.toml`, or custom commands from `src/commands/` (omit target to list all) |
 | `ob db migrate [--generate\|--dry-run\|--yes] \| rollback \| seed \| status \| prepare \| backup \| prune` | SQL migrations, seeds & expiry pruning (SQLite, Postgres, MySQL); `--generate` writes a migration from your models |
 | `ob docs ob:mongo` | MongoDB document store & ORM reference |
-| `ob cmd [name] [args...]` | Run custom project commands from `src/commands/` |
-| `ob console` (`ob tinker`) | Project-aware interactive REPL |
+| `ob console` | Project-aware interactive REPL |
 | `ob test [path] [--watch] [--coverage] [--database URL [--reset]]` | Run `*_test.tyl` / `*_test.lua` suites with auto-migrations, watch mode, line coverage, or against PostgreSQL/MySQL |
 | `ob build <entry> --compile [-o dist/app]` | Compile into a single standalone executable |
 | `ob docs [topic]` / `ob search <query>` | Built-in offline documentation reference |

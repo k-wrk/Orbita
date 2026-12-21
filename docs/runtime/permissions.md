@@ -2,7 +2,7 @@
 
 ## Introduction
 
-By default, TypeLua scripts executed with `ob run` or `ob eval` run inside a **zero-trust capability sandbox** inspired by Deno. A script cannot read your filesystem, write files, open network sockets, read secret environment variables, or spawn subprocesses unless you explicitly grant those capabilities.
+By default, TypeLua scripts executed with `ob run` or `ob eval` run inside a **zero-trust capability sandbox**. A script cannot read your filesystem, write files, open network sockets, read secret environment variables, or spawn subprocesses unless you explicitly grant those capabilities.
 
 This gives you two huge wins:
 1. **Safe third-party code & scripts**: Running an untrusted utility script can't silently exfiltrate `~/.ssh/id_rsa` or `AWS_SECRET_ACCESS_KEY`.

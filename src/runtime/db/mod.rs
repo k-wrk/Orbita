@@ -93,7 +93,7 @@ pub fn build_db_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
         })?,
     )?;
 
-    // Column type constructors (Kotlin Exposed style)
+    // Column type constructors (fluent schema DSL)
     for (fn_name, sql_type) in [
         ("integer", "INTEGER"),
         ("text", "TEXT"),

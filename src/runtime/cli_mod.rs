@@ -10,7 +10,7 @@ use mlua::{
 use crate::runtime::stdlib::RuntimeContext;
 
 // ============================================================================
-// Pure Formatting Helpers (Charm Lipgloss + SymfonyStyle inspired)
+// Pure Formatting Helpers (terminal UI)
 // ============================================================================
 
 fn ansi_wrap(code: &str, text: &str) -> String {
@@ -425,7 +425,7 @@ impl UserData for OrbCliApp {
 }
 
 // ============================================================================
-// Terminal IO Helpers (Charm + SymfonyStyle)
+// Terminal IO Helpers
 // ============================================================================
 
 fn build_io_table(lua: &Lua) -> LuaResult<Table> {
@@ -611,7 +611,7 @@ fn lua_val_display(v: Value) -> String {
     }
 }
 
-/// Builds `require("ob:cli")`: subcommand parser + Charm/SymfonyStyle terminal UI.
+/// Builds `require("ob:cli")`: subcommand parser and terminal UI helpers.
 pub fn build_cli_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
     let t = lua.create_table()?;
     let script_args = ctx.script_args.clone();

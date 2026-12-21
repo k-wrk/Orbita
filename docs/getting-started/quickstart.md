@@ -70,7 +70,7 @@ ob run --watch --allow-net --allow-read=. --allow-write=storage src/main.tyl
 
 ### JSON REST API Only (`--api`)
 
-Building a backend JSON API without HTML templates or static files? Use `--api` (just like `rails new --api`):
+Building a backend JSON API without HTML templates or static files? Use `--api`:
 
 ```bash
 ob init my-api --api
@@ -89,7 +89,7 @@ my-api/
     ├── main.tyl                 # Server entrypoint (calls http.serve(app:handler()))
     ├── app.tyl                  # Wires middlewares (CORS, Security Headers, Rate Limit), /api/health & /api/v1/token (JWT)
     └── apps/
-        └── items/               # Modular API domain (Django/Laravel-style)
+        └── items/               # Modular API domain
             ├── model.tyl        # ob:db table definition (SQLite, Postgres, or MySQL)
             ├── routes.tyl       # REST endpoints: GET/POST /api/v1/items, GET/DELETE /api/v1/items/:id
             └── items_test.tyl   # Fast in-process API tests (`ob test`)
@@ -100,7 +100,7 @@ my-api/
 
 ### Anatomy of a Module (`src/apps/<name>/`)
 
-Both `--web` and `--api` projects organize features into self-contained **domain modules** (like Django Apps) inside `src/apps/`. Generate a new one anytime with `ob g app <name>`:
+Both `--web` and `--api` projects organize features into self-contained **domain modules** inside `src/apps/`. Generate a new one anytime with `ob g app <name>`:
 
 | File / Folder | Purpose |
 | :--- | :--- |
@@ -124,7 +124,7 @@ ob run --allow-read=. src/main.tyl -- greet --name Orbita
 ob build src/main.tyl --compile --allow-read=. -o dist/my-tool
 ```
 
-See [`ob:cli` & Custom Commands (`ob cmd`)](../stdlib/cli.md) for the full terminal UI API and Laravel Artisan-style project commands.
+See [Scripts & Custom Commands (`ob run`)](../tooling/commands.md) and [`ob:cli`](../stdlib/cli.md) for the full terminal UI API and custom project commands.
 
 ## 5. Next Steps
 

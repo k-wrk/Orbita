@@ -7,7 +7,7 @@ use mlua::Value;
 use crate::permissions::Permissions;
 use crate::runtime::OrbRuntime;
 
-/// Starts the project interactive console (`ob console` / `ob tinker`, Rails Console / Laravel Tinker style),
+/// Starts the project interactive console (`ob console`),
 /// preloading `config`, `cache`, `auth`, `i18n`, `json`, `crypto` and `db` (the project default connection).
 pub async fn run_console(project_dir: &Path, permissions: Permissions) -> Result<()> {
     let rt = OrbRuntime::new(project_dir.to_path_buf(), permissions, None, Vec::new())?;
@@ -25,7 +25,7 @@ pub async fn run_console(project_dir: &Path, permissions: Permissions) -> Result
     let _ = rt.eval_source(preload, "=console_preload").await;
 
     println!(
-        "Orbita v{} Console (tinker) — preloaded: db, config, cache, auth, i18n, json, crypto",
+        "Orbita v{} Console — preloaded: db, config, cache, auth, i18n, json, crypto",
         env!("CARGO_PKG_VERSION")
     );
     println!("Type Lua/TypeLua expressions, `.help` for help, or `.exit` to quit.\n");

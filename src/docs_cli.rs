@@ -126,7 +126,7 @@ local Users = db:collection("users") -- a collection doubles as the model
     },
     DocEntry {
         topic: "ob:cache",
-        title: "ob:cache — Memory, SQLite (Solid Cache) & Redis Caching",
+        title: "ob:cache — Memory, SQLite WAL & Redis Caching",
         body: r#"# ob:cache
 local cache = require("ob:cache")
 -- Drivers: cache.use("memory") | cache.use("sqlite", { path = "storage/cache.db" }) | cache.use("redis", { url = "redis://127.0.0.1/" })
@@ -175,7 +175,7 @@ app:command("prune", "Prune records", {
     io.success("Finished!")
 end)
 app:run()
--- Custom project commands: `ob g command <name>` -> `src/commands/<name>.tyl`, run via `ob cmd <name> [args]`.
+-- Custom project commands: `ob g command <name>` -> `src/commands/<name>.tyl`, run via `ob run <name> [flags...]`.
 -- Standalone CLI project: `ob init my-tool --cli`.
 "#,
     },
@@ -205,12 +205,11 @@ local msg = i18n.t("errors.required", { field = "email" })
         title: "Orbita (ob) CLI Commands",
         body: r#"# ob CLI Commands
 - `ob init [name] [--web | --api | --cli | --agent | --no-agent]`
-- `ob g app|route|component|migration|model|auth|command <target>` (`ob g model Post title:string:required`)
-- `ob run [--watch] [--allow-net --allow-read=. --allow-write=storage] <file|script>`
-- `ob test [path] [--database URL [--reset]]` (run against SQLite / Postgres / MySQL; --reset drops all tables before each file)
-- `ob db migrate [--generate [--name N]] | rollback [--steps N] | seed [path] | status | prepare [--no-seed]`
-- `ob cmd [name] [args...]` (custom commands in src/commands/)
-- `ob console` / `ob tinker` (project-aware REPL)
+- `ob g app|route|component|migration|model|resource|auth|locale|command <target>` (`ob g model Post title:string:required`)
+- `ob run [--watch] [file|script|command] [flags...]` (omit target to list `[scripts]` and `src/commands/`)
+- `ob test [path] [--watch] [--coverage] [--no-migrate] [--database URL [--reset]]`
+- `ob db migrate [--generate [--name N]] | rollback [--steps N] | seed [path] | status | prepare [--no-seed] | prune [--dry-run]`
+- `ob console` (project-aware REPL)
 - `ob build <entry> --compile [-o dist/app]` (single-file binary)
 - `ob build <file> --target js [-o out.js]`
 - `ob tailwind [args...]` (auto-downloads standalone Tailwind v4 CLI)

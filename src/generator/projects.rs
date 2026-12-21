@@ -227,7 +227,7 @@ Always prefer built-in modules over external packages:
     Ok(created)
 }
 
-/// Initializes a lean REST API project (`ob init --api`, like `rails new --api`):
+/// Initializes a lean REST API project (`ob init --api`):
 /// no `public/`, no `.html` and no form CSRF; it already ships with `ob:router`, CORS,
 /// Security Headers, Rate Limit, `ob:db`, JWT (`ob:auth`), `/api/health`, `/api/v1/items` and an in-process test.
 pub fn init_api_project(project_dir: &Path, name: Option<String>) -> Result<Vec<PathBuf>> {

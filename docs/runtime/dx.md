@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Fast feedback loops make building software joyful. **Orbita** ships with a complete suite of integrated developer tools — inspired by **Laravel Artisan/Ignition**, **Rails Console**, and **Rust `rustc`** — so you spend your time building features instead of fighting tooling.
+Fast feedback loops make building software joyful. **Orbita** ships with a complete suite of integrated developer tools — live reload, interactive error diagnostics, dev profiler, project console, code generators, and standalone Tailwind CSS — so you spend your time building features instead of fighting tooling.
 
 ---
 
@@ -63,7 +63,7 @@ error[DatabaseError]: ob:db invalid SQL identifier 'bad..col'
      2. src/apps/issues/routes/issues/[id].tyl:8  in function 'load'
 ```
 
-### Browser (Laravel Ignition–Style 500 Debugger)
+### Browser (Interactive 500 Dev Debugger)
 In development mode, unhandled HTTP 500 errors render the interactive **Orbita Error Debugger**:
 - Clickable **Stack Frames** distinguishing `APP` frames from `RUNTIME` frames.
 - Dark code editor showing **±6 lines** around the failing line with inline error callout.
@@ -84,9 +84,9 @@ While running in development mode, open **`http://127.0.0.1:3000/__orbita/debug`
 
 ---
 
-## Interactive Console (`ob console` / `ob tinker`)
+## Interactive Console (`ob console`)
 
-Just like `php artisan tinker` or `rails console`, launch an interactive REPL wired into your project's `config.toml`, `ob:db`, and `@src/` modules:
+Launch an interactive REPL wired directly into your project's `config.toml`, `ob:db`, and `@src/` modules:
 
 ```bash
 ob console

@@ -64,5 +64,5 @@
 
   <rect x="477" y="296" width="340" height="54" rx="10" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5" filter="url(#shadow)"/>
   <text x="647" y="320" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#92400e">Shared Cache &amp; Queue</text>
-  <text x="647" y="338" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#b45309">SQLite Solid Cache / Redis · ob:queue</text>
+  <text x="647" y="338" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#b45309">SQLite WAL Cache / Redis · ob:queue</text>
 </svg>

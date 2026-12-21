@@ -144,6 +144,7 @@ pub fn generate(cwd: &Path, kind: GenerateKind) -> Result<()> {
                 "{}",
                 crate::style::heading(format!("Generated custom command:\n  + {}", rel.display()))
             );
+            println!("  Run with: ob run {name}");
         }
     }
     Ok(())

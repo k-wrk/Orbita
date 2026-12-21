@@ -8,7 +8,7 @@ Authentication ("who is this user?") and Authorization ("is this user allowed to
 
 - **Signed Session Cookies (HMAC-SHA256)** for browser-based fullstack web applications (`--web`).
 - **Stateless JWT Bearer Tokens (HS256)** for JSON REST APIs, mobile clients, and SPAs (`--api`).
-- **Declarative Gates & Policies** (inspired by Laravel Gates and Symfony Voters) so authorization rules stay clean, centralized, and reusable across Web routes, APIs, and CLI commands.
+- **Declarative Gates & Policies** so authorization rules stay clean, centralized, and reusable across Web routes, APIs, and CLI commands.
 
 You can even scaffold a complete authentication module (model, login/register routes, middleware, and policies) in one command:
 

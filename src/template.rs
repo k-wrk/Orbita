@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 
-/// Compila um template HTML estilo Angular 17+ (`@if`, `@else`, `@for`, `@empty`, `{{ expr }}`,
+/// Compiles a declarative HTML template (`@if`, `@else`, `@for`, `@empty`, `{{ expr }}`,
 /// `{{{ raw }}}`, `[attr]="expr"`, `:attr="expr"`, `<slot />`, `<Component [prop]="expr" />`)
 /// into high-performance executable Luau code.
 pub fn compile_template(source: &str) -> Result<String> {
@@ -94,7 +94,7 @@ impl<'a> TemplateCompiler<'a> {
                 continue;
             }
 
-            // Controle de fluxo Angular: @if (...) { ... } / @for (...) { ... }
+            // Control flow blocks: @if (...) { ... } / @for (...) { ... }
             if self.rest().starts_with("@if") && self.is_directive_boundary(3) {
                 flush_text(&mut out, &mut text_buf);
                 self.compile_if(&mut out)?;

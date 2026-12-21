@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Orbita (ob) — Elixir-inspired Light-First Editorial Theme for Zensical
+   Orbita (ob) — Modern Editorial Documentation Theme for Zensical
    ========================================================================== */
 
 :root {
@@ -114,9 +114,7 @@
   box-shadow: 0 8px 22px rgba(29, 78, 216, 0.08);
 }
 
-/* ==========================================================================
-   Elixir-style 2-Column Editorial Hero
-   ========================================================================== */
+/* 2-Column Editorial Hero */
 .orb-hero-split {
   display: grid;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
@@ -362,4 +360,63 @@
   .orb-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ==========================================================================
+   Modern Typography & Clean Section Navigation
+   ========================================================================== */
+:root {
+  --md-text-font: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --md-code-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.md-typeset {
+  font-size: 0.84rem;
+  line-height: 1.68;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.md-typeset h1 {
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--md-default-fg-color);
+  margin-bottom: 1.1rem;
+}
+
+.md-typeset h2 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-top: 2.1rem;
+}
+
+.md-typeset h3 {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.md-typeset code {
+  font-size: 0.86em;
+  border-radius: 5px;
+  padding: 0.12em 0.36em;
+}
+
+.md-typeset pre > code {
+  font-size: 0.83rem;
+  line-height: 1.6;
+  border-radius: 10px;
+}
+
+/* Crisp sidebar section headings */
+.md-nav--primary .md-nav__item--section > .md-nav__link {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--orb-text-muted);
+  margin-top: 1rem;
+}
+
+.md-nav--primary .md-nav__link--active {
+  font-weight: 600;
 }

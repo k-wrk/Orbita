@@ -1,6 +1,6 @@
 # Tutorial — Part 2: Database, Migrations & Models
 
-In **Part 2**, we will create the SQLite schema using transactional SQL migrations (`ob db migrate`) and build clean Django/Exposed-style models using `ob:db`.
+In **Part 2**, we will create the SQLite schema using transactional SQL migrations (`ob db migrate`) and build clean domain models using `ob:db`.
 
 ---
 

@@ -14,7 +14,7 @@ fn is_language_tag(s: &str) -> bool {
         && parts.all(|p| (2..=8).contains(&p.len()) && p.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
-/// Publishes a message catalogue into `locales/<language>.toml`, Laravel's `lang:publish`.
+/// Publishes a message catalogue into `locales/<language>.toml`.
 ///
 /// `en` and `pt-BR` ship translated. Any other language starts from the English text, with a
 /// header saying so, ready to translate. An existing file is never overwritten.

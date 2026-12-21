@@ -58,7 +58,7 @@ Notice four things immediately:
 
 ## Interactive Exploration with `ob repl` & `ob eval`
 
-Just like Elixir's `iex` or Python's REPL, Orbita ships with an interactive shell so you can experiment with every example in this guide:
+Orbita ships with an interactive shell so you can experiment with every example in this guide:
 
 ```bash
 # Start an interactive TypeLua REPL
@@ -68,7 +68,7 @@ ob repl
 ob eval 'local x: number = 21; print(`Answer: {x * 2}`)'
 ```
 
-Inside a fullstack project, you can also launch `ob console` (alias `ob tinker`), which boots your REPL with access to your project's `config.toml`, `ob:db`, and `@src/` modules.
+Inside a fullstack project, you can also launch `ob console`, which boots your REPL with access to your project's `config.toml`, `ob:db`, and `@src/` modules.
 
 ---
 
@@ -99,7 +99,7 @@ Read these chapters in order like a short book — each one builds cleanly on th
 4. **[Functions & Modules](functions-and-modules.md)** — Closures, multiple return values, `require()`, and `@src/` path aliases.
 5. **[Type System](type-system.md)** — `type` aliases, optional types (`T?`), unions, intersections, generics, and type narrowing.
 6. **[Classes & OOP (`ob.class`)](classes.md)** — Constructors, methods, inheritance, and when to prefer plain modules vs. classes.
-7. **[Error Handling](error-handling.md)** — `(result, err)` tuples, `pcall`, `xpcall`, `assert`, and Orbita's Rust/Ignition diagnostics.
+7. **[Error Handling](error-handling.md)** — `(result, err)` tuples, `pcall`, `xpcall`, `assert`, and Orbita's interactive diagnostics.
 
 ---
 

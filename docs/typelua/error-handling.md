@@ -10,7 +10,7 @@ TypeLua gives you two clean mechanisms — and knowing when to use each makes yo
 
 ## Pattern 1: `(value, err)` Return Tuples (Recommended for Expected Errors)
 
-Just like Go and Elixir, the idiomatic way to handle expected failures in TypeLua services is returning `(result, nil)` on success and `(nil, error_info)` on failure. There is no hidden control flow and no exception overhead:
+The idiomatic way to handle expected failures in TypeLua services is returning `(result, nil)` on success and `(nil, error_info)` on failure. There is no hidden control flow and no exception overhead:
 
 ```lua
 -- src/apps/orders/service.tyl
@@ -115,7 +115,7 @@ When an uncaught error escapes a script, CLI command, or HTTP route handler, Orb
 
 - **In the Terminal (Rust `rustc`-style)**:
   Orbita prints a colored error header (`error[DatabaseError]: ...`), points to the exact file and line (`--> src/apps/issues/routes/issues/[id].tyl:12`), renders the surrounding source snippet with `^^^` carets on the failing line, and displays a clean application stack trace.
-- **In the Browser (Laravel Ignition–style, when `APP_ENV != "production"`)**:
+- **In the Browser (Interactive Dev Error Page, when `APP_ENV != "production"`)**:
   Orbita renders the interactive **Orbita Error Debugger** with clickable stack frames, a highlighted ±6-line source code viewer, and full Request Context (`Method`, `Path`, `Query`, `Route Params`).
 - **In Production (`APP_ENV=production`)**:
   Orbita logs the full diagnostic privately to `stderr` and returns a clean `500 Internal Server Error` (or your custom `_error.html`) to the client without ever leaking source code or stack traces.

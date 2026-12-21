@@ -251,7 +251,7 @@ local rows = conn:query("SELECT * FROM issues WHERE status = ? AND author_id = ?
 
 Every project created with `ob init` includes a `DEPLOY.md` with this checklist. Before launching your Orbita app to production, verify these items:
 
-1. **Set `APP_ENV=production`** — Disables `/__orbita/debug`, live reload, and detailed Ignition error pages so stack traces and source code never leak to visitors.
+1. **Set `APP_ENV=production`** — Disables `/__orbita/debug`, live reload, and detailed dev error pages so stack traces and source code never leak to visitors.
 2. **Set a strong `APP_SECRET`** (at least 32 random bytes, e.g. `openssl rand -hex 32`) — Orbita **refuses to sign JWTs or cookies with a fallback key** when `APP_ENV=production`.
 3. **Terminate TLS (HTTPS) at Nginx / Caddy** — Always serve production traffic over HTTPS and set `secure = true`, `http_only = true`, `same_site = "Lax"` on session cookies.
 4. **Apply least-privilege permissions** — If running via `ob run`, pass only the permissions your app needs (`--allow-read=storage --allow-write=storage --allow-net=0.0.0.0:8080`) or bake them into `ob build --compile`.

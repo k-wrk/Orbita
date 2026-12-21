@@ -37,7 +37,7 @@ Names that start with `_` are private to the runtime and are not part of it eith
 | :--- | :--- | :--- |
 | [`ob:db`](db.md) | Multi-driver SQL DSL & Query Builder (**SQLite WAL**, **PostgreSQL**, **MySQL**) with pools, `JOIN`s, and `transaction()` | `--allow-read`/`write` or `--allow-net` |
 | [`ob:mongo`](mongo.md) | **MongoDB** document store with an ActiveRecord-style ORM, BSON filters, aggregations, and indexes | `--allow-net` |
-| [`ob:cache`](cache.md) | 3-Layer Cache with pluggable `memory`, `sqlite` (Solid Cache), and `redis` drivers (`remember`, `delete_prefix`) | `--allow-write` (sqlite) / `--allow-net` (redis) |
+| [`ob:cache`](cache.md) | 3-Layer Cache with pluggable `memory`, `sqlite` (WAL), and `redis` drivers (`remember`, `delete_prefix`) | `--allow-write` (sqlite) / `--allow-net` (redis) |
 | [`ob:sqlite`](data.md) | Low-level bundled SQLite driver (WAL + reader pool, zero system libraries) | `--allow-read` + `--allow-write` |
 | [`ob:storage`](storage.md) | Unified file storage for local disk and S3 / Cloudflare R2 (`put`, `get`, `delete`, `fake`) | `--allow-read`/`write` or `--allow-net` |
 | [`ob:json`](data.md) | High-speed JSON serialization powered by Rust's `serde_json` | None |
@@ -63,8 +63,8 @@ Names that start with `_` are private to the runtime and are not part of it eith
 ### System, Config & CLI
 | Module | Purpose | Required Permission |
 | :--- | :--- | :--- |
-| [`ob:config`](config.md) | Spring Boot-style TOML profiles (`config.toml`, `config.<profile>.toml`, `config.local.toml`), `${VAR:default}`, `.env` fallback | None |
-| [`ob:cli`](cli.md) | Subcommand & flag parser + Charm/SymfonyStyle terminal UI (`title`, `table`, `box`, `progress`, `ask`, `confirm`, `choose`) | None |
+| [`ob:config`](config.md) | Layered TOML profiles (`config.toml`, `config.<profile>.toml`, `config.local.toml`), `${VAR:default}`, `.env` fallback | None |
+| [`ob:cli`](cli.md) | Subcommand & flag parser + terminal UI helpers (`title`, `table`, `box`, `progress`, `ask`, `confirm`, `choose`) | None |
 | [`ob:fs`](fs-and-env.md) | Sandboxed filesystem reads, writes, directory listings, and metadata (`stat`) | `--allow-read` / `--allow-write` |
 | [`ob:path`](fs-and-env.md) | Cross-platform path helpers (`join`, `dirname`, `basename`, `ext`) | None |
 | [`ob:env`](fs-and-env.md) | Environment variable lookup (OS env → `.env` fallback) & working directory (`cwd`) | `--allow-env` / `--allow-read` |

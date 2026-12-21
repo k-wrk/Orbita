@@ -1,6 +1,6 @@
 # Fullstack Meta-Framework (`ob:router`)
 
-`ob:router` brings a complete, zero-boilerplate fullstack web architecture combining the best ideas from **Django** (modular apps), **Angular/Vue** (clean `.tyl` + `.html` + `.css` separation with `@if`/`@for`), **Laravel** (fluent `ctx` & validation), and **Rails** (CLI generators & conventions).
+`ob:router` brings a complete, zero-boilerplate fullstack web architecture combining modular domain apps, clean `.tyl` + `.html` + `.css` separation with `@if`/`@for`, fluent `ctx` & validation, and built-in CLI generators.
 
 ---
 

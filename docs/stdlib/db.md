@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Working with databases shouldn't force you to choose between verbose boilerplate ORMs and fragile hand-concatenated SQL strings. **Orbita's `ob:db` module** combines the best of **Kotlin Exposed**, **Laravel Eloquent**, and **Rails ActiveRecord** inside a native Rust database engine that speaks **SQLite**, **PostgreSQL**, and **MySQL / MariaDB** out of the box — with zero external C libraries or drivers to install.
+Working with databases shouldn't force you to choose between verbose boilerplate ORMs and fragile hand-concatenated SQL strings. **Orbita's `ob:db` module** pairs a fluent schema DSL and query builder with a native Rust database engine that speaks **SQLite**, **PostgreSQL**, and **MySQL / MariaDB** out of the box — with zero external C libraries or drivers to install.
 
 Whether you are prototyping locally with an embedded SQLite WAL database or deploying to a managed PostgreSQL or MySQL cluster in production, your TypeLua schema definitions, fluent queries, joins, and transactions remain **100% identical**.
 
@@ -52,7 +52,7 @@ Under the hood, Orbita automatically configures each driver for production throu
 
 ---
 
-## Defining Tables & Schemas (Exposed-Style DSL)
+## Defining Tables & Schemas (Fluent DSL)
 
 Rather than scattering column names across dozens of files, Orbita encourages defining each table once in your feature's `model.tyl` using `conn:table(name, columns)`:
 

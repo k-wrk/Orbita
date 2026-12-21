@@ -1,6 +1,6 @@
 # Tutorial: Build a Standalone Terminal CLI (`--cli`)
 
-Because Orbita compiles TypeLua into a **single standalone executable**, it is an ideal platform for developer tools, ops scripts, and internal CLIs — combining the simplicity of Lua with native Charm/SymfonyStyle terminal UI (`ob:cli`).
+Because Orbita compiles TypeLua into a **single standalone executable**, it is an ideal platform for developer tools, ops scripts, and internal CLIs — combining the simplicity of TypeLua with a built-in terminal UI toolkit (`ob:cli`).
 
 ---
 

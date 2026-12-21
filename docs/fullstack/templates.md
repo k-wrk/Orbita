@@ -1,6 +1,6 @@
 # HTML Templates (`.html`)
 
-Orbita's recommended way to build UI is **clean file separation** inspired by Angular and Vue:
+Orbita's recommended way to build UI is **clean file separation** across logic, markup, and styles:
 
 - **`index.tyl`** — server logic (`load`, `action`, `components`)
 - **`index.html`** — clean HTML template with control flow and bindings
@@ -25,7 +25,7 @@ Every `.html` template is compiled to Luau and **cached in memory** automaticall
 
 ## Control Flow (`@if`, `@for ... @empty`)
 
-Inspired by Angular 17+, control flow blocks use standard Luau expressions without awkward wrapper tags:
+Control flow blocks use standard Luau expressions without awkward wrapper tags:
 
 ### Conditionals (`@if` / `@else if` / `@else`)
 
@@ -55,7 +55,7 @@ Inspired by Angular 17+, control flow blocks use standard Luau expressions witho
 
 ---
 
-## Attribute & Event Bindings (Vue-Style)
+## Attribute & Event Bindings
 
 ### Dynamic Attributes (`:attr`)
 

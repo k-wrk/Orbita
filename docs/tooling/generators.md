@@ -19,7 +19,7 @@ Reach for a generator before you create a file by hand, whether you or an agent 
 | `ob g migration <name>` | Sequential `migrations/NNN_<name>.sql` with `-- +migrate Up` and `-- +migrate Down` |
 | `ob g icon <name>` | One [Heroicons](https://heroicons.com) icon in `public/icons/` and its CSS class |
 | `ob g locale <lang>` | Message catalogue in `locales/<lang>.toml` for `ob:i18n` |
-| `ob g command <name>` | Custom Artisan-style CLI command in `src/commands/<name>.tyl` (`ob cmd <name>`) |
+| `ob g command <name>` | Custom project command in `src/commands/<name>.tyl` (`ob run <name>`) |
 
 ---
 
@@ -211,11 +211,11 @@ licence text is copied to `public/icons/LICENSE-heroicons` with the first icon.
 
 ## Custom CLI Command (`ob g command`)
 
-Creates a project-specific command in `src/commands/<name>.tyl` (inspired by Laravel Artisan):
+Creates a project-specific command in `src/commands/<name>.tyl`:
 
 ```bash
 ob g command sync_invoices
-ob cmd sync_invoices
+ob run sync_invoices --dry-run
 ```
 
 Custom commands have full access to `config.toml`, `ob:db`, `ob:queue`, `ob:cli`, and `@src/`

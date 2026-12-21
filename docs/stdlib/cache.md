@@ -5,7 +5,7 @@
 Some data retrieval or computation tasks — like aggregating dashboard metrics, rendering a homepage feed, or calling a third-party API — are expensive to run on every single HTTP request. **Orbita's `ob:cache` module** gives you a unified, high-performance caching API backed by three interchangeable drivers:
 
 - **`memory`** (default): Lock-free in-process RAM cache with LRU eviction and TTL expiration — zero network latency, ideal for single-node apps and hot lookups.
-- **`sqlite`** (*Solid Cache*): Disk-backed SQLite WAL cache shared across **all** multi-worker processes (`workers = 4`) and persisted across restarts — zero Redis required!
+- **`sqlite`** *(persistent WAL)*: Disk-backed SQLite WAL cache shared across **all** multi-worker processes (`workers = 4`) and persisted across restarts — zero Redis required!
 - **`redis`**: Distributed Redis / Valkey cache for horizontally scaled multi-server clusters.
 
 Your application code calls the exact same `cache.remember(...)`, `cache.get(...)`, and `cache.delete_prefix(...)` functions regardless of which driver is active.
@@ -48,7 +48,7 @@ You can also switch or inspect the active driver programmatically at startup:
 ```lua
 local cache = require("ob:cache")
 
--- Switch to SQLite Solid Cache (shared across multi-worker processes)
+-- Switch to persistent SQLite WAL cache (shared across multi-worker processes)
 cache.use("sqlite", { path = "storage/cache.db" })
 
 -- Or switch to Redis

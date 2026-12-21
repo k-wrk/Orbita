@@ -21,7 +21,7 @@ ob init --agent
 `AGENTS.md` teaches AI coding assistants your project's exact conventions:
 - `.tyl` + `.html` paired views (never React/JSX for server views) and `reactive()` / `signal()` for browser Islands.
 - `ob:db` fluent Query Builder & multi-driver SQLite/Postgres/MySQL patterns.
-- `ob:config` Spring Boot-style TOML profiles (`config.toml`, `config.local.toml`) and `[permissions]` in `ob.toml`.
+- `ob:config` TOML environment profiles (`config.toml`, `config.local.toml`) and `[permissions]` in `ob.toml`.
 - `@src/` and `[paths]` aliases, `ob g` generators, `ob db migrate`, and `ob test`.
 
 ### Keep agents away from data and secrets

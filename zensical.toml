@@ -13,10 +13,36 @@ extra_css = [
 nav = [
     { "Home" = "index.md" },
     { "Benchmarks" = "https://k-wrk.github.io/orbita-bench/" },
-    { "Getting Started" = [
+    { "Get Started" = [
         { "Installation" = "getting-started/installation.md" },
         { "Quickstart" = "getting-started/quickstart.md" },
-        { "ob.toml Manifest" = "getting-started/manifest.md" },
+        { "Project Manifest (ob.toml)" = "getting-started/manifest.md" },
+        { "Configuration (config.toml)" = "stdlib/config.md" },
+        { "One Version per Project" = "guides/versions.md" },
+        { "Guides Overview" = "guides/index.md" },
+    ]},
+    { "CLI & Tooling" = [
+        { "Commands & Generators" = [
+            { "Scripts & Custom Commands (ob run)" = "tooling/commands.md" },
+            { "Code Generators (ob g)" = "tooling/generators.md" },
+            { "Resources (ob g resource)" = "tooling/resources.md" },
+            { "ob:cli Terminal Toolkit" = "stdlib/cli.md" },
+        ]},
+        { "Development & Quality" = [
+            { "Dev Experience, Watch & Console" = "runtime/dx.md" },
+            { "Test Runner (ob test)" = "tooling/testing.md" },
+            { "Formatting, Linting & LSP" = "tooling/editor-and-quality.md" },
+            { "Doctor & Routes" = "tooling/doctor-and-routes.md" },
+            { "Worker & Queue (ob worker, ob queue)" = "tooling/worker-and-queue.md" },
+        ]},
+        { "Packaging & Agents" = [
+            { "Package Manager (ob add, ob sync)" = "package-manager/packages.md" },
+            { "Single-File Binary & Embed" = "tooling/build-compile.md" },
+            { "Project Kit & Agent Skills" = "tooling/project-kit.md" },
+            { "AI Agents (llms.txt & ob docs)" = "tooling/agents.md" },
+            { "Agent Mode & Audit Log" = "guides/agent-mode.md" },
+            { "Decisions: AI Agents" = "guides/agent-decisions.md" },
+        ]},
     ]},
     { "TypeLua" = [
         { "Introduction" = "typelua/index.md" },
@@ -29,69 +55,22 @@ nav = [
         { "Error Handling" = "typelua/error-handling.md" },
         { "Luax (.luax — Islands)" = "fullstack/luax.md" },
     ]},
-    { "Runtime & API" = [
-        { "Runtime" = [
-            { "VM & Architecture" = "runtime/typelua.md" },
-            { "Module Resolution" = "runtime/modules.md" },
-            { "Security Permissions" = "runtime/permissions.md" },
-            { "REPL, Console & Watch" = "runtime/dx.md" },
-            { "Workers: supervision & shutdown" = "runtime/cluster.md" },
-        ]},
-        { "Stdlib (ob:*)" = [
-            { "Overview" = "stdlib/overview.md" },
-            { "ob:http (Serve, Fetch & WS)" = "stdlib/http.md" },
-            { "Real-Time (WebSockets & SSE)" = "stdlib/realtime.md" },
-            { "ob:db & Migrations" = "stdlib/db.md" },
-            { "ob:mongo (MongoDB)" = "stdlib/mongo.md" },
-            { "ob:cache & HTTP Caching" = "stdlib/cache.md" },
-            { "ob:auth (Sessions & JWT)" = "stdlib/auth.md" },
-            { "Languages & Messages (ob:i18n)" = "stdlib/i18n.md" },
-            { "ob:cli & Custom Commands" = "stdlib/cli.md" },
-            { "ob:queue & ob:cron" = "stdlib/jobs.md" },
-            { "ob:workflow (Durable Workflows)" = "stdlib/workflows.md" },
-            { "ob:storage (Local & S3/R2)" = "stdlib/storage.md" },
-            { "ob:time (Dates & relative times)" = "stdlib/time.md" },
-            { "ob:mail (SMTP, Mailtrap & Resend)" = "stdlib/mail.md" },
-            { "ob:broadcast (Realtime Channels)" = "stdlib/broadcast.md" },
-            { "ob:context, ob:feature & Signed URLs" = "stdlib/context-and-features.md" },
-            { "ob:log & Prometheus /metrics" = "stdlib/observability.md" },
-            { "ob:config (config.toml)" = "stdlib/config.md" },
-            { "ob:fs, ob:path, ob:env & ob:process" = "stdlib/fs-and-env.md" },
-            { "ob:sqlite, ob:json & ob:crypto" = "stdlib/data.md" },
-            { "ob:embed & ob:html" = "stdlib/embed-and-html.md" },
-        ]},
-        { "Packages" = [
-            { "Package Manager" = "package-manager/packages.md" },
-        ]},
-        { "Tooling" = [
-            { "Test Runner (ob test)" = "tooling/testing.md" },
-            { "Formatting, Linting & LSP" = "tooling/editor-and-quality.md" },
-            { "Doctor & Routes" = "tooling/doctor-and-routes.md" },
-            { "Worker & Queue (ob worker, ob queue)" = "tooling/worker-and-queue.md" },
-            { "Code Generators (ob g)" = "tooling/generators.md" },
-            { "Resources (ob g resource)" = "tooling/resources.md" },
-            { "Project Kit & Agent Skills" = "tooling/project-kit.md" },
-            { "Single-File Binary & Embed" = "tooling/build-compile.md" },
-            { "AI Agents (llms.txt & ob docs)" = "tooling/agents.md" },
-        ]},
-    ]},
-    { "Guides" = [
-        { "Start Here" = [
-            { "Guides Overview" = "guides/index.md" },
-            { "Your First API (init to production)" = "guides/first-api.md" },
-            { "Authentication" = "guides/authentication.md" },
-            { "Testing" = "guides/testing.md" },
-            { "Deploying" = "guides/deploying.md" },
-            { "One Orbita Version per Project" = "guides/versions.md" },
-        ]},
-        { "Core Concepts" = [
+    { "Web & Fullstack" = [
+        { "Core Architecture" = [
             { "Overview & Project Structure" = "fullstack/index.md" },
             { "Request Lifecycle" = "fullstack/lifecycle.md" },
+            { "Router (ob:router)" = "fullstack/meta-framework.md" },
+            { "HTML Templates (.html)" = "fullstack/templates.md" },
+            { "Pages that Update (Live Blocks)" = "guides/live-blocks.md" },
+            { "Admin UI (ob:admin)" = "guides/admin.md" },
             { "Validation, Forms & Uploads" = "fullstack/validation.md" },
+            { "Validation Rules Reference" = "guides/validation.md" },
             { "Security & CSRF" = "fullstack/security.md" },
             { "Modular Monolith & Layers" = "guides/modular-architecture.md" },
+            { "JS Compiler (--target js)" = "fullstack/js-target.md" },
         ]},
         { "Tutorials" = [
+            { "Your First API (init to production)" = "guides/first-api.md" },
             { "Web App — Part 1: Project & Routing" = "fullstack/tutorial-part-1.md" },
             { "Web App — Part 2: Database & Models" = "fullstack/tutorial-part-2.md" },
             { "Web App — Part 3: Views & Components" = "fullstack/tutorial-part-3.md" },
@@ -99,39 +78,69 @@ nav = [
             { "Web App — Part 5: Islands, Tests & Deploy" = "fullstack/tutorial-part-5.md" },
             { "REST API Tutorial (--api)" = "guides/rest-api-tutorial.md" },
             { "Terminal CLI Tutorial (--cli)" = "guides/cli-tutorial.md" },
+        ]},
+        { "Guides & Recipes" = [
+            { "Authentication" = "guides/authentication.md" },
+            { "Auth, Sessions, API Keys & RBAC" = "guides/auth-and-rbac.md" },
+            { "Testing Guide" = "guides/testing.md" },
             { "Testing Deep Dive" = "guides/testing-guide.md" },
-        ]},
-        { "Web Reference" = [
-            { "Router (ob:router)" = "fullstack/meta-framework.md" },
-            { "HTML Templates (.html)" = "fullstack/templates.md" },
-            { "Admin UI" = "guides/admin.md" },
-            { "JS Compiler (--target js)" = "fullstack/js-target.md" },
-        ]},
-        { "Cookbook Recipes" = [
+            { "Integration Testing (ob test)" = "cookbook/testing-complex-apps.md" },
             { "Versioned REST API & Pagination" = "cookbook/rest-api.md" },
             { "Secure File Uploads" = "cookbook/file-uploads.md" },
             { "Webhooks & Resilient Retries" = "cookbook/webhooks-and-retries.md" },
-            { "Auth, Sessions, API Keys & RBAC" = "guides/auth-and-rbac.md" },
-            { "Multi-Core Scaling & Tuning" = "guides/scaling-and-performance.md" },
-            { "Integration Testing (ob test)" = "cookbook/testing-complex-apps.md" },
         ]},
-        { "Deployment" = [
-            { "Deploy with Konvey (SSH + Zero-Downtime)" = "fullstack/deploy-konvey.md" },
+    ]},
+    { "API (ob:*)" = [
+        { "Overview" = "stdlib/overview.md" },
+        { "Networking & Realtime" = [
+            { "ob:http (Serve, Fetch & TLS)" = "stdlib/http.md" },
+            { "Real-Time (WebSockets & SSE)" = "stdlib/realtime.md" },
+            { "ob:broadcast (Channels)" = "stdlib/broadcast.md" },
+        ]},
+        { "Data & Persistence" = [
+            { "ob:db & Migrations" = "stdlib/db.md" },
+            { "ob:mongo (MongoDB)" = "stdlib/mongo.md" },
+            { "ob:cache & HTTP Caching" = "stdlib/cache.md" },
+            { "ob:storage (Local & S3/R2)" = "stdlib/storage.md" },
+            { "ob:sqlite, ob:json & ob:crypto" = "stdlib/data.md" },
+        ]},
+        { "Auth, Jobs & Workflows" = [
+            { "ob:auth (Sessions & JWT)" = "stdlib/auth.md" },
+            { "ob:queue & ob:cron" = "stdlib/jobs.md" },
+            { "ob:workflow (Durable Workflows)" = "stdlib/workflows.md" },
+            { "ob:mail (SMTP & Resend)" = "stdlib/mail.md" },
+            { "ob:i18n (Languages & Messages)" = "stdlib/i18n.md" },
+            { "ob:time (Dates & Relative Times)" = "stdlib/time.md" },
+        ]},
+        { "Runtime & Platform" = [
+            { "VM & Architecture" = "runtime/typelua.md" },
+            { "Module Resolution" = "runtime/modules.md" },
+            { "Security Permissions" = "runtime/permissions.md" },
+            { "Workers: Supervision & Shutdown" = "runtime/cluster.md" },
+            { "ob:log & Prometheus /metrics" = "stdlib/observability.md" },
+            { "ob:context, ob:feature & Signed URLs" = "stdlib/context-and-features.md" },
+            { "ob:fs, ob:path, ob:env & ob:process" = "stdlib/fs-and-env.md" },
+            { "ob:embed & ob:html" = "stdlib/embed-and-html.md" },
+        ]},
+    ]},
+    { "Production" = [
+        { "Deploying" = [
+            { "Deploying Overview" = "guides/deploying.md" },
             { "Deploy with Docker & Compose" = "fullstack/deploy-docker.md" },
             { "Deploy with Nginx & systemd" = "fullstack/deploy-nginx.md" },
             { "Deploy on Fly.io & Railway" = "fullstack/deploy-cloud.md" },
             { "Deploy on Kubernetes" = "fullstack/deploy-kubernetes.md" },
-            { "Production Ops & Backups" = "guides/production-operations.md" },
+            { "Deploy with Konvey (SSH)" = "fullstack/deploy-konvey.md" },
+        ]},
+        { "Operations & Contracts" = [
             { "The Operating Contract" = "guides/operating-contract.md" },
+            { "Production Ops & Backups" = "guides/production-operations.md" },
+            { "Multi-Core Scaling & Tuning" = "guides/scaling-and-performance.md" },
             { "Background Jobs in Production" = "guides/background-jobs.md" },
             { "Writing a Queue Driver" = "guides/queue-drivers.md" },
-            { "Deprecations" = "guides/deprecations.md" },
-            { "Validation" = "guides/validation.md" },
-            { "Pages that update" = "guides/live-blocks.md" },
-            { "Decisions: AI agents" = "guides/agent-decisions.md" },
-            { "Agent mode and the audit log" = "guides/agent-mode.md" },
             { "Error Responses (Problem Details)" = "guides/error-responses.md" },
             { "Problem Types" = "problems/index.md" },
+            { "Deprecations" = "guides/deprecations.md" },
         ]},
     ]},
     { "Blog" = [
@@ -181,6 +190,10 @@ language = "en"
 logo = "assets/logo.svg"
 favicon = "assets/favicon.png"
 
+[project.theme.font]
+text = "Plus Jakarta Sans"
+code = "JetBrains Mono"
+
 features = [
     "content.code.copy",
     "content.code.annotate",
@@ -188,6 +201,7 @@ features = [
     "navigation.footer",
     "navigation.instant",
     "navigation.instant.prefetch",
+    "navigation.sections",
     "navigation.tabs",
     "navigation.tabs.sticky",
     "navigation.top",

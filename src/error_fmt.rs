@@ -412,7 +412,7 @@ pub fn format_error_with(
 }
 
 // ============================================================================
-// Laravel Ignition-style Browser 500 Dev Error Page
+// Interactive Browser 500 Dev Error Page
 // ============================================================================
 
 pub struct RequestDebugInfo {
@@ -422,7 +422,7 @@ pub struct RequestDebugInfo {
     pub params: Vec<(String, String)>,
 }
 
-/// Renders a rich, interactive Laravel Ignition-inspired HTML 500 error page
+/// Renders a rich, interactive HTML 500 error page
 /// for development (`APP_ENV != "production"`).
 /// Stylesheet of the development error page (kept out of the `format!` template).
 const DEV_ERROR_CSS: &str = include_str!("../assets/dev_error.css");

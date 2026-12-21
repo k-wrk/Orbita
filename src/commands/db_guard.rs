@@ -28,7 +28,7 @@ pub fn confirm_files(command: &str, lines: &[String], yes: bool) -> Result<()> {
 }
 
 fn proceed(command: &str, yes: bool, what: &str) -> Result<()> {
-    if yes {
+    if yes || in_ci() {
         return Ok(());
     }
     if std::io::stdin().is_terminal() {
@@ -41,9 +41,6 @@ fn proceed(command: &str, yes: bool, what: &str) -> Result<()> {
         } else {
             anyhow::bail!("`{command}` was not confirmed; nothing was changed")
         };
-    }
-    if in_ci() {
-        return Ok(());
     }
     anyhow::bail!(
         "`{command}` changes {what} and there is no terminal to ask; pass --yes to run it \

@@ -1,6 +1,6 @@
 use super::*;
 
-/// Generates a new modular app (Django style): `src/apps/<name>/`
+/// Generates a new modular app: `src/apps/<name>/`
 pub fn generate_app(project_dir: &Path, raw_name: &str) -> Result<Vec<PathBuf>> {
     let name = sanitize_ident(raw_name)?;
     let app_dir = project_dir.join("src/apps").join(&name);
@@ -133,7 +133,7 @@ return {{
     Ok(created)
 }
 
-/// Generates a separate component, Angular style (`.tyl` + `.html` + `.css`)
+/// Generates a separated component (`.tyl` + `.html` + `.css`)
 /// Format of `spec`: `<app>/<component_name>` (e.g. `tasks/badge`)
 pub fn generate_component(project_dir: &Path, spec: &str) -> Result<Vec<PathBuf>> {
     let norm = spec.trim().trim_matches('/').replace('\\', "/");
@@ -192,7 +192,7 @@ end
     Ok(created)
 }
 
-/// Generates a complete authentication module (`ob g auth`, Rails 8 / Laravel Breeze style):
+/// Generates a complete authentication module (`ob g auth`):
 /// `src/apps/auth/{model.tyl, middleware.tyl, routes/login.tyl+.html, routes/register.tyl+.html, routes/logout.tyl}`
 /// using Argon2id (`ob:crypto`), signed cookies (`ob:auth`) and `ob:cache`.
 pub fn generate_auth(project_dir: &Path) -> Result<Vec<PathBuf>> {
@@ -245,7 +245,7 @@ pub fn generate_auth(project_dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(created)
 }
 
-/// Generates a custom command, Laravel Artisan style, in `src/commands/<name>.tyl`.
+/// Generates a custom project command in `src/commands/<name>.tyl`.
 pub fn generate_command(project_dir: &Path, raw_name: &str) -> Result<PathBuf> {
     let clean = raw_name
         .trim()
@@ -260,7 +260,7 @@ pub fn generate_command(project_dir: &Path, raw_name: &str) -> Result<PathBuf> {
         &path,
         &format!(
             r#"-- Custom Orbita Command: {raw_name}
--- Run with: ob cmd {ident} [--dry-run]
+-- Run with: ob run {ident} [--dry-run]
 local cli = require("ob:cli")
 
 local app = cli.new("{ident}", "1.0.0", "Custom project command '{raw_name}'")

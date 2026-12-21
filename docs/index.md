@@ -20,7 +20,7 @@ hide:
     <div class="orb-hero-meta">
       <span>Zero Node.js required</span>
       <span>Single-binary deploy</span>
-      <span>Deno-style permissions</span>
+      <span>Explicit capability permissions</span>
     </div>
   </div>
 
@@ -174,7 +174,7 @@ hide:
 
 <h2 class="orb-section-title">Everything you need, built into <code>ob</code></h2>
 <p class="orb-section-desc">
-  Inspired by the clarity of Elixir, the fullstack ergonomics of Laravel and Django, the security of Deno, and the single-binary distribution of Go.
+  Built from the ground up for clarity, fullstack ergonomics, capability-based security, and single-binary distribution.
 </p>
 
 <div class="orb-grid">
@@ -199,13 +199,13 @@ hide:
   <a class="orb-card" href="stdlib/cache/">
     <span class="orb-card-tag">Performance</span>
     <h3>Three-Layer Caching</h3>
-    <p>In-memory compiled templates, HTTP <code>ETag</code>/<code>304</code> + <code>{{ asset() }}</code>, and <code>ob:cache</code> with Memory, SQLite (Solid Cache), and Redis drivers.</p>
+    <p>In-memory compiled templates, HTTP <code>ETag</code>/<code>304</code> + <code>{{ asset() }}</code>, and <code>ob:cache</code> with Memory, SQLite WAL, and Redis drivers.</p>
   </a>
 
   <a class="orb-card" href="stdlib/auth/">
     <span class="orb-card-tag">Security &amp; Auth</span>
     <h3>JWT, Argon2id &amp; Policies</h3>
-    <p>Built-in <code>ob:auth</code> (HS256 JWT, signed cookies, Gates), <code>ob g auth</code> scaffolding, CSRF/CORS/Rate Limit, and Deno-style <code>--allow-*</code> permissions.</p>
+    <p>Built-in <code>ob:auth</code> (HS256 JWT, signed cookies, Gates), <code>ob g auth</code> scaffolding, CSRF/CORS/Rate Limit, and explicit <code>--allow-*</code> capability permissions.</p>
   </a>
 
   <a class="orb-card" href="tooling/build-compile/">

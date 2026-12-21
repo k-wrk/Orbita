@@ -159,7 +159,7 @@ Whenever a route handler, middleware, database query, or template throws an unca
 
 - **In Development (`APP_ENV != "production"`)**:
   - Orbita logs a **Rust-style colored diagnostic** (`error[DatabaseError]`, `--> file.tyl:line`, source snippet with `^^^` carets, and clean stack trace) to your terminal.
-  - In the browser, Orbita renders the interactive **Orbita Error Debugger** (inspired by Laravel Ignition), complete with clickable stack frames, a highlighted ±6-line source code viewer, and full Request Context (`Method`, `Path`, `Query`, `Route Params`).
+  - In the browser, Orbita renders the interactive **Orbita Error Debugger**, complete with clickable stack frames, a highlighted ±6-line source code viewer, and full Request Context (`Method`, `Path`, `Query`, `Route Params`).
   - For API clients sending `Accept: application/json`, Orbita returns a structured JSON error payload with `kind`, `error`, `file`, and `line`.
 - **In Production (`APP_ENV=production`)**:
   - Stack traces, file paths, and source snippets are **never exposed to clients**.

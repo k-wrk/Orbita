@@ -1,7 +1,7 @@
 use super::*;
 
 // ============================================================================
-// Request context (ctx) & Laravel-style validation
+// Request context (ctx) & declarative validation
 // ============================================================================
 
 /// Builds and caches a single shared metatable (`__index = ctx_methods`) per Lua VM,

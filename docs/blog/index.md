@@ -65,7 +65,7 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 - **[Orbita v0.5.0 — Postgres/MySQL, Auth, `ob:cli`, Path Aliases & Rebrand](v0.5.0.md)** *(2026-12-08)*
   PostgreSQL & MySQL in `ob:db`, `ob db rollback`/`seed`, SQLite & Redis cache drivers, `ob:auth` (JWT, signed cookies, Policies), `ob:i18n`, `ob:cli` + `ob cmd` + `--api`/`--cli`, `@src/` path aliases, `ob console`, `ob tailwind`, AI Agents (`--agent-init`, `ob docs`, `llms.txt`), TypeLua Guide, and new Blue & Gold rebrand.
 - **[Orbita v0.4.0 — Durable Workflows, Batteries & AI-First DX](v0.4.0.md)** *(2026-12-01)*
-  Native Durable Workflows (`ob:workflow` on SQLite WAL + `ob:queue` — no Temporal/Inngest needed), unified `ob:storage` (local + S3/R2/MinIO), `ob:mail` (SMTP/Mailtrap + Resend + `.html` templates), `ob:broadcast` realtime channels, `ob:context`, `ob:feature`, signed URLs, in-process `app:test_request(...)` + `fake()`, and AI-First `ob init` (`AGENTS.md` + skills).
+  Native Durable Workflows (`ob:workflow` on SQLite WAL + `ob:queue`, zero external orchestrators), unified `ob:storage` (local + S3/R2/MinIO), `ob:mail` (SMTP/Mailtrap + Resend + `.html` templates), `ob:broadcast` realtime channels, `ob:context`, `ob:feature`, signed URLs, in-process `app:test_request(...)` + `fake()`, and AI-First `ob init` (`AGENTS.md` + skills).
 - **[Orbita v0.3.0 — Multi-Core Workers, Real-Time (WS/SSE), Queues, Observability & Editor Tooling](v0.3.0.md)** *(2026-12-01)*
   `SO_REUSEPORT` multi-core workers, native WebSockets & SSE, persistent `ob:queue` + `ob:cron`, `ob:log` + Prometheus `/metrics`, Radix Tree router, `ob:db` WAL pool, `ob fmt`/`ob lint`/`ob lsp`, VS Code extension, Criterion benches, and precompiled binaries.
 - **[Orbita v0.2.2 — Luau JIT, Zero-Alloc Router & 2x–3.6x Faster Runtime](v0.2.2.md)** *(2026-11-30)*
@@ -75,6 +75,6 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 - **[Three-Layer Caching & Revamped Fullstack Docs](three-layer-caching.md)** *(2026-11-30)*
   Native 3-layer caching (compiled `.html` templates, HTTP `ETag`/`304`/`{{ asset(...) }}`, and `ob:cache` with TTL & LRU) plus a revamped Fullstack Web section with a 5-part Mini Blog tutorial.
 - **[Orbita v0.2.0 — The Fullstack Meta-Framework Release](v0.2.0.md)** *(2026-11-29)*
-  Introducing `ob:router`, `.tyl` + `.html` + `.css` templates with `@if`/`@for`, `ob:db` (Exposed + Django ORM + JOINs + migrations), Hyper HTTP/1.1 & HTTP/2 with Gzip & Graceful Shutdown, Argon2id, CLI generators (`ob g`), and automatic browser Live Reload.
+  Introducing `ob:router`, `.tyl` + `.html` + `.css` templates with `@if`/`@for`, `ob:db` (fluent schema DSL + ORM + JOINs + migrations), Hyper HTTP/1.1 & HTTP/2 with Gzip & Graceful Shutdown, Argon2id, CLI generators (`ob g`), and automatic browser Live Reload.
 - **[Orbita v0.1.0 — Initial Release](v0.1.0.md)** *(2026-11-29)*
-  Embedded Luau VM, TypeLua (`.tyl`), Deno-style permissions, decentralized GitHub package manager, single-file executables, `.luax` SSR, and JS compilation target.
+  Embedded Luau VM, TypeLua (`.tyl`), explicit capability permissions, decentralized GitHub package manager, single-file executables, `.luax` SSR, and JS compilation target.

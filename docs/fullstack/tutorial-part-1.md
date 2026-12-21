@@ -14,7 +14,7 @@ ob g app posts
 ob g app auth
 ```
 
-This creates two self-contained Django-style apps under `src/apps/posts/` and `src/apps/auth/`.
+This creates two self-contained domain apps under `src/apps/posts/` and `src/apps/auth/`.
 
 ## 2. Configure `config.toml`
 

@@ -6,7 +6,7 @@ In **Part 5**, you will learn how to add client-side interactivity **without a N
 
 ## 1. Progressive Interactivity (`@click`, `@submit.prevent`)
 
-For lightweight interactions (toggling a modal, confirming a delete, submitting via `fetch`), `.html` templates support Vue-style event attributes that compile to standard `data-ob-on-*` / `data-ob-mod-*` attributes:
+For lightweight interactions (toggling a modal, confirming a delete, submitting via `fetch`), `.html` templates support declarative event attributes that compile to standard `data-ob-on-*` / `data-ob-mod-*` attributes:
 
 ```html
 <button type="button" @click="toggleBookmark" data-post-id="{{ post.id }}">

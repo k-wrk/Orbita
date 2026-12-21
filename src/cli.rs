@@ -32,7 +32,7 @@ Examples:
 
 Run `ob <command> --help` for the options of one command.";
 
-/// Deno-style capability permission flags (`--allow-*` and `-A`).
+/// Capability permission flags (`--allow-*` and `-A`).
 #[derive(Debug, Clone, Default, Args)]
 pub struct PermissionFlags {
     /// Grant all permissions (read, write, net, env, run)
@@ -176,7 +176,7 @@ pub enum Commands {
         agent_init: bool,
     },
 
-    /// Generate apps, routes, or components (Rails/Angular-style scaffolding)
+    /// Generate apps, routes, components, models, resources, auth, migrations, locales, or commands
     #[command(alias = "g")]
     #[command(
         after_help = "Examples:\n  ob generate model Post title:string body:text\n  ob generate route /about\n  ob generate app blog"
@@ -309,13 +309,13 @@ pub enum Commands {
         perms: PermissionFlags,
     },
 
-    /// Run a file (.lua, .tyl, .luax) in the Luau runtime or a script from [scripts] in ob.toml
+    /// Run a file (.tyl/.lua), a script from [scripts] in ob.toml, or a custom command in src/commands/ (omit target to list all)
     #[command(
-        after_help = "Examples:\n  ob run src/main.tyl\n  ob run --watch src/main.tyl     Restart on every change\n  ob run dev                      A script from [scripts] in ob.toml"
+        after_help = "Examples:\n  ob run                          List scripts in ob.toml and commands in src/commands/\n  ob run src/main.tyl             Run a file\n  ob run --watch src/main.tyl     Restart on every change\n  ob run dev                      A script from [scripts] in ob.toml\n  ob run sync --dry-run           A custom command in src/commands/"
     )]
     Run {
-        /// Lua/TypeLua/Luax file path or script name defined in [scripts]
-        target: String,
+        /// File path, script name from [scripts], or custom command from src/commands/ (omit to list)
+        target: Option<String>,
 
         /// Automatically restart when project files change
         #[arg(long)]
@@ -328,7 +328,7 @@ pub enum Commands {
         #[command(flatten)]
         perms: PermissionFlags,
 
-        /// Extra arguments passed through to the script
+        /// Extra flags and arguments passed through to the script or command
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
@@ -519,7 +519,7 @@ pub enum Commands {
     /// Start the Orbita Language Server (LSP over stdio for VS Code / Zed / Neovim)
     Lsp,
 
-    /// Run custom project commands from src/commands/ (Laravel Artisan style)
+    /// Run custom project commands from src/commands/ (alias for `ob run <name>`)
     Cmd {
         /// Command name (omit to list all commands in src/commands/)
         name: Option<String>,
@@ -623,7 +623,7 @@ pub enum GenerateKind {
         #[arg(long)]
         solid: bool,
     },
-    /// Generate a custom project command in src/commands/<name>.tyl (Artisan style)
+    /// Generate a custom project command in src/commands/<name>.tyl
     Command {
         /// Command name (e.g. users:prune or report_daily)
         name: String,

@@ -10,12 +10,17 @@ use crate::{permissions, repl, runner, test_runner, watch};
 
 pub async fn run_target(
     cwd: &Path,
-    target: String,
+    target: Option<String>,
     watch: bool,
     no_tui: bool,
     perms: PermissionFlags,
     args: Vec<String>,
 ) -> Result<ExitCode> {
+    let Some(target) = target else {
+        print_runnable_list(cwd);
+        return Ok(ExitCode::SUCCESS);
+    };
+
     let target_path = Path::new(&target);
     let is_lua_file = target.ends_with(".lua")
         || target.ends_with(".tyl")
@@ -44,26 +49,136 @@ pub async fn run_target(
             rt.run_file(&entry).await?;
         }
     } else {
-        let manifest = Manifest::load(cwd)?;
-        #[cfg(feature = "tui")]
-        if target == "dev"
-            && !no_tui
-            && manifest.scripts.contains_key("dev")
-            && crate::dev_panel::wanted()
+        let manifest_opt = Manifest::load(cwd).ok();
+        if let Some(ref manifest) = manifest_opt
+            && manifest.scripts.contains_key(&target)
         {
-            let dir = cwd.to_path_buf();
-            let script = manifest.scripts["dev"].clone();
-            let code =
-                tokio::task::spawn_blocking(move || crate::dev_panel::run(&dir, &script, &args))
-                    .await??;
+            #[cfg(feature = "tui")]
+            if target == "dev" && !no_tui && crate::dev_panel::wanted() {
+                let dir = cwd.to_path_buf();
+                let script = manifest.scripts["dev"].clone();
+                let code = tokio::task::spawn_blocking(move || {
+                    crate::dev_panel::run(&dir, &script, &args)
+                })
+                .await??;
+                return Ok(ExitCode::from((code & 0xff) as u8));
+            }
+            #[cfg(not(feature = "tui"))]
+            let _ = no_tui;
+            let code = runner::run_script(cwd, manifest, &target, &args).await?;
             return Ok(ExitCode::from((code & 0xff) as u8));
         }
-        #[cfg(not(feature = "tui"))]
-        let _ = no_tui;
-        let code = runner::run_script(cwd, &manifest, &target, &args).await?;
-        return Ok(ExitCode::from((code & 0xff) as u8));
+
+        if let Some(cmd_path) = resolve_custom_command(cwd, &target) {
+            let p = permissions_or_allow_all(&perms);
+            let rt = OrbRuntime::new(cwd.to_path_buf(), p, None, args)?;
+            rt.run_file(&cmd_path).await?;
+            return Ok(ExitCode::SUCCESS);
+        }
+
+        let scripts: Vec<String> = manifest_opt
+            .as_ref()
+            .map(|m| m.scripts.keys().cloned().collect())
+            .unwrap_or_default();
+        let commands = discover_custom_commands(cwd);
+        let mut msg = format!(
+            "'{target}' not found as a file, in [scripts] of ob.toml, or in src/commands/."
+        );
+        if !scripts.is_empty() {
+            msg.push_str(&format!("\n  available scripts: {}", scripts.join(", ")));
+        }
+        if !commands.is_empty() {
+            msg.push_str(&format!("\n  available commands: {}", commands.join(", ")));
+        }
+        msg.push_str("\n  run `ob run` to list all scripts and commands, or `ob g command <name>` to create one.");
+        anyhow::bail!("{msg}");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn discover_custom_commands(cwd: &Path) -> Vec<String> {
+    let cmd_dir = cwd.join("src/commands");
+    if !cmd_dir.is_dir() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&cmd_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file()
+                && let Some(ext) = p.extension().and_then(|e| e.to_str())
+                && matches!(ext, "tyl" | "lua")
+                && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
+            {
+                found.push(stem.to_string());
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+fn resolve_custom_command(cwd: &Path, cmd_name: &str) -> Option<PathBuf> {
+    let cmd_dir = cwd.join("src/commands");
+    let clean = cmd_name.trim().replace([':', '-'], "_");
+    let candidates = [
+        cmd_dir.join(format!("{clean}.tyl")),
+        cmd_dir.join(format!("{clean}.lua")),
+        cmd_dir.join(format!("{}.tyl", cmd_name.replace(':', "/"))),
+        cmd_dir.join(format!("{}.lua", cmd_name.replace(':', "/"))),
+    ];
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn print_runnable_list(cwd: &Path) {
+    let st = crate::style::Style::stdout();
+    let scripts = Manifest::load(cwd).map(|m| m.scripts).unwrap_or_default();
+    let commands = discover_custom_commands(cwd);
+
+    if scripts.is_empty() && commands.is_empty() {
+        println!("No scripts in ob.toml and no custom commands in src/commands/.");
+        println!();
+        println!("  Add a script under [scripts] in ob.toml, or create a command with:");
+        println!("    ob g command <name>");
+        return;
+    }
+
+    if !scripts.is_empty() {
+        let width = scripts.keys().map(|k| k.chars().count()).max().unwrap_or(0);
+        println!(
+            "{}\n",
+            st.bold("Scripts in ob.toml (run with `ob run <name>`):")
+        );
+        for (name, command) in &scripts {
+            println!(
+                "  {}  {}",
+                st.bold_cyan(format!("{name:<width$}")),
+                st.dim(command)
+            );
+        }
+        if !commands.is_empty() {
+            println!();
+        }
+    }
+
+    if !commands.is_empty() {
+        let width = commands
+            .iter()
+            .map(|k| k.chars().count())
+            .max()
+            .unwrap_or(0);
+        println!(
+            "{}\n",
+            st.bold("Custom commands in src/commands/ (run with `ob run <name> [flags]`):")
+        );
+        for name in &commands {
+            println!(
+                "  {}  {}",
+                st.bold_cyan(format!("{name:<width$}")),
+                st.dim(format!("src/commands/{name}.tyl"))
+            );
+        }
+    }
 }
 
 pub async fn eval(cwd: &Path, code: String, perms: PermissionFlags) -> Result<()> {
@@ -161,56 +276,27 @@ pub async fn custom(
     perms: PermissionFlags,
     args: Vec<String>,
 ) -> Result<()> {
-    let cmd_dir = cwd.join("src/commands");
     match name {
         None => {
-            if !cmd_dir.is_dir() {
+            let found = discover_custom_commands(cwd);
+            if found.is_empty() {
                 println!("No custom commands found in src/commands/.");
                 println!("Create one with: ob g command <name>");
             } else {
-                let mut found = Vec::new();
-                for entry in std::fs::read_dir(&cmd_dir)?.flatten() {
-                    let p = entry.path();
-                    if p.is_file()
-                        && let Some(ext) = p.extension().and_then(|e| e.to_str())
-                        && matches!(ext, "tyl" | "lua")
-                        && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
-                    {
-                        found.push(stem.to_string());
-                    }
-                }
-                found.sort();
-                if found.is_empty() {
-                    println!("No custom commands found in src/commands/.");
-                } else {
-                    println!("Custom project commands (src/commands/):");
-                    for c in found {
-                        println!("  ob cmd {c}");
-                    }
+                println!("Custom project commands (src/commands/):");
+                for c in found {
+                    println!("  ob run {c}");
                 }
             }
         }
         Some(cmd_name) => {
-            let clean = cmd_name.trim().replace([':', '-'], "_");
-            let candidates = [
-                cmd_dir.join(format!("{clean}.tyl")),
-                cmd_dir.join(format!("{clean}.lua")),
-                cmd_dir.join(format!("{}.tyl", cmd_name.replace(':', "/"))),
-            ];
-            let target = candidates.into_iter().find(|p| p.is_file()).ok_or_else(|| {
-                        let known: Vec<String> = std::fs::read_dir(&cmd_dir)
-                            .into_iter()
-                            .flatten()
-                            .flatten()
-                            .filter_map(|e| {
-                                e.path().file_stem().and_then(|s| s.to_str()).map(String::from)
-                            })
-                            .collect();
-                        anyhow::anyhow!(
-                            "custom command '{cmd_name}' not found in src/commands/ (create one with `ob g command {cmd_name}`){}",
-                            crate::style::did_you_mean(&cmd_name, known.iter().map(String::as_str))
-                        )
-                    })?;
+            let target = resolve_custom_command(cwd, &cmd_name).ok_or_else(|| {
+                let known = discover_custom_commands(cwd);
+                anyhow::anyhow!(
+                    "custom command '{cmd_name}' not found in src/commands/ (create one with `ob g command {cmd_name}`){}",
+                    crate::style::did_you_mean(&cmd_name, known.iter().map(String::as_str))
+                )
+            })?;
             let p = permissions_or_allow_all(&perms);
             let rt = OrbRuntime::new(cwd.to_path_buf(), p, None, args)?;
             rt.run_file(&target).await?;

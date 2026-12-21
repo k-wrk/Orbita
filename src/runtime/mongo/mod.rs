@@ -6,8 +6,8 @@
 //! MongoDB, which is a document store with its own query language (BSON
 //! filters, aggregation pipelines, indexes). Folding MongoDB into `ob:db` as
 //! a fourth `DbDialect` would mean emulating SQL over MongoDB and leaving
-//! `exec`/`query`/`join`/migrations broken — the same split Laravel, Django
-//! and Rails/Mongoid make.
+//! `exec`/`query`/`join`/migrations broken — keeping document and SQL APIs
+//! cleanly separated.
 //!
 //! ## Why a dedicated driver thread?
 //!

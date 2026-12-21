@@ -9,7 +9,7 @@ In **Part 3**, you will learn how Orbita's **paired views** (`.tyl` + `.html` + 
 Every route or layout can pair up to three files with the same base name:
 
 - **`index.tyl`** — server logic returning `{ load = fn(ctx), action = fn(ctx), components = { ... } }`.
-- **`index.html`** — clean HTML template with Angular/Vue-style syntax (`@if`, `@for ... @empty`, `{{ }}`, `:attr`).
+- **`index.html`** — clean HTML template with declarative syntax (`@if`, `@for ... @empty`, `{{ }}`, `:attr`).
 - **`index.css`** *(optional)* — page-specific CSS automatically injected alongside the rendered HTML.
 
 When a `GET` request arrives, Orbita calls `load(ctx)`, passes the returned table as template variables to `index.html` (which is **compiled once and cached in RAM**), and wraps the result in `_layout.html`.

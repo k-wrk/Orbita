@@ -57,7 +57,7 @@ primary_region = "gru" # São Paulo (or iad, fra, sin, etc.)
 ### 3. Create the Persistent Volume & Set Secrets
 
 ```bash
-# Create a 1 GB persistent volume for SQLite WAL + Solid Cache
+# Create a 1 GB persistent volume for SQLite WAL database & cache
 fly volumes create orbita_data --region gru --size 1
 
 # Set your production APP_SECRET (never committed to Git)

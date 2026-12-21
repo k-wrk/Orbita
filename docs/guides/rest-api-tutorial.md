@@ -1,6 +1,6 @@
 # Tutorial: Build a JSON REST API (`--api`)
 
-In this step-by-step guide, you will build a production-ready **Storefront REST API** using `ob init --api` — featuring **HS256 JWT authentication**, **Policy/Gate authorization**, **cached catalog endpoints**, **atomic transactional checkout**, custom Artisan commands, and fast in-process tests.
+In this step-by-step guide, you will build a production-ready **Storefront REST API** using `ob init --api` — featuring **HS256 JWT authentication**, **Policy/Gate authorization**, **cached catalog endpoints**, **atomic transactional checkout**, custom project commands (`ob run`), and fast in-process tests.
 
 ---
 

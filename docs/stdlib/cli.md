@@ -1,6 +1,6 @@
 # `ob:cli`, Custom Commands (`ob cmd`) & `--cli` Projects
 
-Build polished terminal tools and Laravel Artisan-style project commands directly in **TypeLua**, with zero external dependencies — and compile standalone CLI tools into a single binary with `ob build --compile`.
+Build polished terminal tools and custom project commands directly in **TypeLua**, with zero external dependencies — and compile standalone CLI tools into a single binary with `ob build --compile`.
 
 ---
 
@@ -34,7 +34,7 @@ my-tool/
 
 ## 2. Custom Commands in Web & API Projects (`ob cmd`)
 
-Inspired by **Laravel Artisan** and **Symfony Console**, any `.tyl` file inside `src/commands/` becomes a runnable project command:
+Any `.tyl` file inside `src/commands/` becomes a runnable project command via `ob run <name>` (see [Scripts & Custom Commands](../tooling/commands.md)):
 
 ```bash
 # Generate a new custom command
@@ -79,7 +79,7 @@ end)
 app:run() -- automatically reads ob.args, handles --help & --version
 ```
 
-### Terminal UI Helpers (Charm & SymfonyStyle Inspired)
+### Terminal UI Helpers
 
 Available on the `io` object passed to command handlers **and** directly on `cli.*`:
 
@@ -88,7 +88,7 @@ Available on the `io` object passed to command handlers **and** directly on `cli
 | `io.title(text)` | Bold styled section heading with underline |
 | `io.info(msg)` / `io.success(msg)` / `io.warn(msg)` / `io.error(msg)` | Colored status lines (`ℹ`, `✓`, `⚠`, `✖`) |
 | `io.box(title, body)` | Rounded Unicode bordered box (Lipgloss-style) |
-| `io.table(headers, rows)` | Auto-aligned Unicode table (Symfony Console-style) |
+| `io.table(headers, rows)` | Auto-aligned Unicode table |
 | `io.progress(current, total, label?)` | Inline progress bar (`[████████░░░░] 67%`) |
 | `io.ask(prompt, default?)` | Interactive text prompt |
 | `io.confirm(prompt, default?)` | Interactive `[y/N]` or `[Y/n]` confirmation |

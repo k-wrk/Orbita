@@ -1012,11 +1012,11 @@ fn simultaneous_migrations_apply_each_migration_once() {
     let children: Vec<std::process::Child> = (0..4)
         .map(|_| {
             Command::new(env!("CARGO_BIN_EXE_ob"))
-                .args(["db", "migrate"])
+                .args(["db", "migrate", "--yes"])
                 .current_dir(&p.dir)
                 .env("NO_COLOR", "1")
-                // The commands that change a database ask first; a test run has no terminal and no one to ask.
                 .env("CI", "1")
+                .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
                 .spawn()
@@ -1700,4 +1700,36 @@ http.serve({{ host = "127.0.0.1", port = {port} }}, app:handler())
         std::thread::sleep(std::time::Duration::from_millis(100));
     };
     assert!(stopped, "Ctrl+C did not end `ob run --watch`");
+}
+
+#[test]
+fn ob_run_lists_scripts_and_runs_custom_commands_with_flags() {
+    let p = Project::new("run-unified");
+    p.ok(&["init", "--api"]);
+    p.write(
+        "src/commands/greet.tyl",
+        r#"
+local out = {}
+for i = 1, #ob.args do
+    table.insert(out, ob.args[i])
+end
+print("GREET:" .. table.concat(out, "|"))
+"#,
+    );
+
+    let list_out = p.ok(&["run"]);
+    assert!(
+        list_out.contains("Scripts in ob.toml") && list_out.contains("dev"),
+        "expected scripts section:\n{list_out}"
+    );
+    assert!(
+        list_out.contains("Custom commands in src/commands/") && list_out.contains("greet"),
+        "expected custom commands section:\n{list_out}"
+    );
+
+    let run_out = p.ok(&["run", "greet", "--loud", "--count=3", "orbita"]);
+    assert!(
+        run_out.contains("GREET:--loud|--count=3|orbita"),
+        "expected forwarded flags and args:\n{run_out}"
+    );
 }

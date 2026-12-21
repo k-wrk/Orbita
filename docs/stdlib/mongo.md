@@ -4,7 +4,7 @@
 
 MongoDB is a **document store**, not a SQL engine: it has no `CREATE TABLE`, no `JOIN`, and no `.sql` migrations. Forcing it into `ob:db` would mean emulating SQL over BSON and leaving `conn:exec()`, `conn:query()` and the `JOIN` DSL half-broken.
 
-So Orbita ships MongoDB as its own module — **`ob:mongo`** — the same split **Laravel** (`mongodb/laravel-mongodb`), **Django** and **Rails** (`mongoid` vs `ActiveRecord`) make. You keep the familiar ActiveRecord-style ORM, but with a document-shaped API built on real MongoDB semantics.
+So Orbita ships MongoDB as its own dedicated module — **`ob:mongo`** — keeping document and SQL APIs cleanly separated. You get a fluent, collection-oriented ORM built on real MongoDB semantics.
 
 ---
 

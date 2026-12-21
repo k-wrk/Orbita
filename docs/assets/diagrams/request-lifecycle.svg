@@ -90,7 +90,7 @@
   <rect x="520" y="312" width="328" height="72" rx="10" fill="#fff1f2" stroke="#fda4af" stroke-width="1.5" filter="url(#shadow)"/>
   <text x="538" y="336" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12.5" font-weight="700" fill="#9f1239">Error &amp; Fallback Boundaries</text>
   <text x="538" y="355" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#be123c">404 → _404.html  ·  500 → _error.html</text>
-  <text x="538" y="372" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11" fill="#9f1239">Dev mode: interactive Ignition debugger page</text>
+  <text x="538" y="372" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11" fill="#9f1239">Dev mode: interactive HTML error debugger</text>
 
   <!-- Orthogonal bus from Step 4 (x=242, y=384) to 5A (center=170) & 5B (center=442) -->
   <line x1="242" y1="384" x2="242" y2="408" stroke="#2563eb" stroke-width="2"/>

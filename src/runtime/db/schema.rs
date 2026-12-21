@@ -1,7 +1,7 @@
 use super::*;
 
 // ============================================================================
-// Column definition builder (Kotlin Exposed style)
+// Column definition builder (fluent schema DSL)
 // ============================================================================
 
 #[derive(Debug, Clone)]
