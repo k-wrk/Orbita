@@ -22,19 +22,29 @@ fn install_t(lua: &Lua, data: &Table, ctx: &Table) -> LuaResult<()> {
     if data.raw_get::<Value>("t")? != Value::Nil {
         return Ok(());
     }
-    let ctx = ctx.clone();
-    data.raw_set(
-        "t",
-        lua.create_function(move |lua, (key, params): (String, Option<Table>)| {
-            let locale = ctx
-                .get::<Option<String>>("locale")?
-                .filter(|l| !l.is_empty());
-            let require: Function = lua.globals().get("require")?;
-            let module: Table = require.call("ob:i18n")?;
-            let translate: Function = module.get("t")?;
-            translate.call::<String>((key, params, locale))
-        })?,
-    )
+    // Pure Lua factory cached in the registry so `t` never captures a Rust-owned
+    // `mlua::Table` handle to `ctx` (which would form an uncollectable cycle with
+    // `ctx.page = data_tbl` and leak every SSR request's tables).
+    let factory: Function = match lua.named_registry_value::<Value>("__ob_make_t")? {
+        Value::Function(f) => f,
+        _ => {
+            let f: Function = lua
+                .load(
+                    r#"return function(ctx)
+                        return function(key, params)
+                            local loc = ctx.locale
+                            if loc == "" then loc = nil end
+                            return require("ob:i18n").t(key, params, loc)
+                        end
+                    end"#,
+                )
+                .eval()?;
+            lua.set_named_registry_value("__ob_make_t", f.clone())?;
+            f
+        }
+    };
+    let t_fn: Function = factory.call(ctx.clone())?;
+    data.raw_set("t", t_fn)
 }
 
 impl OrbRouter {

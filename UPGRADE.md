@@ -40,6 +40,18 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 1.0.0
+
+### 🟢 First stable release & security hardening
+
+Nothing breaks for standard applications. Two security tightenings may affect edge cases:
+
+- **🟡 `ob:cache` now enforces `--allow-read`/`--allow-write` (SQLite) and `--allow-net` (Redis).** If you run with explicit permission flags, include `--allow-read`/`--allow-write` for your SQLite cache directory or `--allow-net` for your Redis host.
+- **🟡 `expires_in` fields in generated resource routes are now server-managed.** Clients can no longer override `expires_at` via `POST` or `PUT` payloads; re-run `ob resource apply` if you want existing generated routes updated.
+- **🟢 `http.fetch` blocks DNS rebinding and HTTPS-to-HTTP redirect downgrades** automatically, and TLS connections now participate in graceful shutdown.
+
+---
+
 ## 0.9.27
 
 ### 🟢 Unified `ob run`, async `ob:mongo`, and security hardening

@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v1.0.0: Production-ready 1.0 release](v1.0.0.md)** *(2026-12-21)*
+  First stable release with semantic versioning guarantee, full security hardening, and production-ready TypeLua runtime.
 - **[Orbita v0.9.27: Unified `ob run`, async `ob:mongo`, security hardening, and new docs](v0.9.27.md)** *(2026-12-20)*
   Unified `ob run` for scripts and custom commands, async `ob:mongo` VM yield, CLI/runtime security hardening pass, and reorganized documentation with modern typography.
 - **[Orbita v0.9.26: Steadier Redis, faster releases](v0.9.26.md)** *(2026-12-19)*
