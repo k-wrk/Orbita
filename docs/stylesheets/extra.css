@@ -430,3 +430,116 @@
 .md-nav--primary .md-nav__link--active {
   font-weight: 600;
 }
+
+/* ==========================================================================
+   Terminal / Shell code blocks (visually distinct from source code)
+   ========================================================================== */
+.md-typeset .language-bash,
+.md-typeset .language-sh,
+.md-typeset .language-shell,
+.md-typeset .language-powershell,
+.md-typeset .language-console {
+  background: var(--orb-code-shell-bg);
+  border: 1px solid var(--orb-code-shell-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.md-typeset .language-bash::before,
+.md-typeset .language-sh::before,
+.md-typeset .language-shell::before,
+.md-typeset .language-powershell::before,
+.md-typeset .language-console::before {
+  content: ">_  Terminal";
+  display: block;
+  padding: 0.42rem 0.9rem;
+  font-family: var(--md-code-font);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.md-typeset .language-bash pre,
+.md-typeset .language-sh pre,
+.md-typeset .language-shell pre,
+.md-typeset .language-powershell pre,
+.md-typeset .language-console pre {
+  margin: 0;
+  background: transparent;
+}
+
+.md-typeset .language-bash pre > code,
+.md-typeset .language-sh pre > code,
+.md-typeset .language-shell pre > code,
+.md-typeset .language-powershell pre > code,
+.md-typeset .language-console pre > code {
+  background: transparent;
+  color: #e2e8f0;
+  border-radius: 0;
+}
+
+.md-typeset .language-bash .c,
+.md-typeset .language-bash .c1,
+.md-typeset .language-sh .c,
+.md-typeset .language-sh .c1,
+.md-typeset .language-shell .c,
+.md-typeset .language-shell .c1,
+.md-typeset .language-powershell .c,
+.md-typeset .language-powershell .c1 {
+  color: #94a3b8;
+}
+
+.md-typeset .language-bash .s,
+.md-typeset .language-bash .s1,
+.md-typeset .language-bash .s2,
+.md-typeset .language-sh .s,
+.md-typeset .language-sh .s1,
+.md-typeset .language-sh .s2,
+.md-typeset .language-powershell .s,
+.md-typeset .language-powershell .s2 {
+  color: #86efac;
+}
+
+.md-typeset .language-bash .nb,
+.md-typeset .language-bash .k,
+.md-typeset .language-sh .nb,
+.md-typeset .language-sh .k,
+.md-typeset .language-powershell .nb,
+.md-typeset .language-powershell .k {
+  color: #93c5fd;
+}
+
+.md-typeset .language-bash .nv,
+.md-typeset .language-sh .nv,
+.md-typeset .language-powershell .nv {
+  color: #fbbf24;
+}
+
+.md-typeset .language-bash .md-clipboard,
+.md-typeset .language-sh .md-clipboard,
+.md-typeset .language-shell .md-clipboard,
+.md-typeset .language-powershell .md-clipboard,
+.md-typeset .language-console .md-clipboard {
+  color: #94a3b8;
+}
+
+.md-typeset .language-bash .md-clipboard:hover,
+.md-typeset .language-sh .md-clipboard:hover,
+.md-typeset .language-shell .md-clipboard:hover,
+.md-typeset .language-powershell .md-clipboard:hover,
+.md-typeset .language-console .md-clipboard:hover {
+  color: #ffffff;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .language-bash,
+[data-md-color-scheme="slate"] .md-typeset .language-sh,
+[data-md-color-scheme="slate"] .md-typeset .language-shell,
+[data-md-color-scheme="slate"] .md-typeset .language-powershell,
+[data-md-color-scheme="slate"] .md-typeset .language-console {
+  background: #020617;
+  border-color: rgba(148, 163, 184, 0.2);
+}
