@@ -452,6 +452,11 @@
   border: 1px solid var(--orb-code-shell-border);
   border-radius: 10px;
   overflow: hidden;
+  --md-code-bg-color--lighter: transparent;
+  --md-code-bg-color--light: rgba(255, 255, 255, 0.08);
+  --md-default-fg-color--lightest: rgba(226, 232, 240, 0.65);
+  --md-default-fg-color--light: #ffffff;
+  --md-default-fg-color: #ffffff;
 }
 
 .md-typeset .language-bash::before,
