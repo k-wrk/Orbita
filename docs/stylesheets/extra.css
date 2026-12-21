@@ -538,7 +538,8 @@
 .md-typeset .language-shell .md-code__nav,
 .md-typeset .language-powershell .md-code__nav,
 .md-typeset .language-console .md-code__nav {
-  background: transparent;
+  background: transparent !important;
+  background-color: transparent !important;
 }
 
 .md-typeset .language-bash .md-clipboard,
@@ -551,8 +552,9 @@
 .md-typeset .language-shell .md-code__button,
 .md-typeset .language-powershell .md-code__button,
 .md-typeset .language-console .md-code__button {
-  color: #94a3b8;
-  background: transparent;
+  color: #cbd5e1 !important;
+  background: transparent !important;
+  background-color: transparent !important;
 }
 
 .md-typeset .language-bash .md-clipboard:hover,
@@ -565,8 +567,8 @@
 .md-typeset .language-shell .md-code__button:hover,
 .md-typeset .language-powershell .md-code__button:hover,
 .md-typeset .language-console .md-code__button:hover {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.12) !important;
 }
 
 [data-md-color-scheme="slate"] .md-typeset .language-bash,
