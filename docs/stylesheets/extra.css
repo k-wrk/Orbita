@@ -418,6 +418,62 @@
   border-radius: 10px;
 }
 
+/* Subtle header bar on all code blocks so the copy button never overlaps code */
+.md-typeset div.highlight {
+  border: 1px solid var(--orb-card-border);
+  border-radius: 10px;
+  background: var(--md-code-bg-color);
+  overflow: hidden;
+}
+
+.md-typeset div.highlight::before {
+  content: "Code";
+  display: block;
+  padding: 0.42rem 0.9rem;
+  font-family: var(--md-code-font);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--orb-text-muted);
+  background: rgba(15, 23, 42, 0.03);
+  border-bottom: 1px solid var(--orb-card-border);
+}
+
+[data-md-color-scheme="slate"] .md-typeset div.highlight::before {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.md-typeset div.language-lua::before { content: "TypeLua"; }
+.md-typeset div.language-toml::before { content: "TOML"; }
+.md-typeset div.language-html::before { content: "HTML"; }
+.md-typeset div.language-sql::before { content: "SQL"; }
+.md-typeset div.language-json::before { content: "JSON"; }
+.md-typeset div.language-yaml::before,
+.md-typeset div.language-yml::before { content: "YAML"; }
+.md-typeset div.language-dockerfile::before { content: "Dockerfile"; }
+.md-typeset div.language-css::before { content: "CSS"; }
+.md-typeset div.language-js::before,
+.md-typeset div.language-javascript::before { content: "JavaScript"; }
+.md-typeset div.language-text::before,
+.md-typeset div.language-txt::before { content: "Output"; }
+
+.md-typeset div.highlight pre {
+  margin: 0;
+  overflow: visible;
+}
+
+.md-typeset div.highlight pre > code {
+  border-radius: 0;
+}
+
+.md-typeset div.highlight .md-code__nav {
+  top: -1.7rem !important;
+  right: 0.45rem !important;
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
 .md-typeset table:not([class]) {
   font-size: 0.76rem;
 }
