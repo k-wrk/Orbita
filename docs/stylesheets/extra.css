@@ -87,6 +87,15 @@
   letter-spacing: -0.015em;
 }
 
+.md-header__title--active .md-header__topic {
+  transform: none !important;
+  opacity: 1 !important;
+}
+
+.md-header__title--active .md-header__topic + .md-header__topic {
+  display: none !important;
+}
+
 .md-tabs {
   box-shadow: none !important;
   border-top: none !important;
