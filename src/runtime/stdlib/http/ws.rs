@@ -71,7 +71,12 @@ pub(super) fn handle_ws_upgrade(
         .iter()
         .filter_map(|(k, v)| Some((k.as_str().to_string(), v.to_str().ok()?.to_string())))
         .collect();
-    match hyper_tungstenite::upgrade(req, None) {
+    let ws_cfg = hyper_tungstenite::tungstenite::protocol::WebSocketConfig {
+        max_message_size: Some(1024 * 1024), // 1 MiB
+        max_frame_size: Some(256 * 1024),    // 256 KiB
+        ..Default::default()
+    };
+    match hyper_tungstenite::upgrade(req, Some(ws_cfg)) {
         Ok((resp, websocket)) => {
             tokio::spawn(async move {
                 if let Ok(ws_stream) = websocket.await

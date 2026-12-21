@@ -1634,14 +1634,21 @@ fn the_cache_section_of_config_toml_is_applied() {
     assert_eq!(
         p.ok(&[
             "eval",
+            "--allow-read=storage",
+            "--allow-write=storage",
             "local c = require('ob:cache'); c.set('k', 'v', 60); print(c.driver())"
         ])
         .trim(),
         "sqlite"
     );
     assert_eq!(
-        p.ok(&["eval", "print(require('ob:cache').get('k'))"])
-            .trim(),
+        p.ok(&[
+            "eval",
+            "--allow-read=storage",
+            "--allow-write=storage",
+            "print(require('ob:cache').get('k'))"
+        ])
+        .trim(),
         "v"
     );
 }

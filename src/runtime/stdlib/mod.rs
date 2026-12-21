@@ -92,7 +92,7 @@ pub fn load_builtin_module(
         "ob:path" => build_path_module(lua)?,
         "ob:process" => build_process_module(lua, ctx.clone())?,
         "ob:config" => build_config_module(lua, ctx.clone())?,
-        "ob:cache" => crate::runtime::cache::build_cache_module(lua, &ctx.project_dir)?,
+        "ob:cache" => crate::runtime::cache::build_cache_module(lua, ctx)?,
         "ob:log" => crate::runtime::observability::build_log_module(lua, ctx.project_dir.clone())?,
         "ob:queue" => crate::runtime::queue::build_queue_module(lua, ctx.clone())?,
         "ob:cron" => crate::runtime::jobs::build_cron_module(lua)?,

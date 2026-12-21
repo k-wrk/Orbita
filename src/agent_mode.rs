@@ -286,15 +286,24 @@ pub fn record(project_dir: &Path, args: &[String], exit: i32, duration_ms: u64) 
         exit,
         duration_ms,
     };
-    if let Err(err) = append(&log_file(project_dir), &entry) {
+    if let Err(err) = append(project_dir, &log_file(project_dir), &entry) {
         eprintln!("warning: could not write the agent log: {err}");
     }
 }
 
-fn append(path: &Path, entry: &Entry) -> std::io::Result<()> {
+fn append(project_dir: &Path, path: &Path, entry: &Entry) -> std::io::Result<()> {
     use std::io::Write;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
+        if let (Ok(canon_proj), Ok(canon_parent)) =
+            (project_dir.canonicalize(), parent.canonicalize())
+            && !canon_parent.starts_with(&canon_proj)
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "refusing to write agent log outside the project directory",
+            ));
+        }
     }
     if let Ok(meta) = std::fs::symlink_metadata(path)
         && meta.file_type().is_symlink()

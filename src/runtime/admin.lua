@@ -29,9 +29,10 @@ local function to_set(list)
 end
 
 local function is_hidden(f, hidden_set)
-    if hidden_set and hidden_set[f.name] ~= nil then return hidden_set[f.name] end
-    if f.hidden then return true end
-    return SENSITIVE_COLS[f.name:lower()] == true
+    local fname = type(f) == "table" and f.name or tostring(f)
+    if hidden_set and hidden_set[fname] ~= nil then return hidden_set[fname] end
+    if type(f) == "table" and f.hidden then return true end
+    return SENSITIVE_COLS[fname:lower()] == true
 end
 
 local function is_readonly(f, readonly_set)

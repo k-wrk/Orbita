@@ -142,7 +142,7 @@ impl Permissions {
         match &self.allow_net {
             PermissionState::AllowAll => Ok(()),
             PermissionState::Denied => Err(PermissionError::NetDenied {
-                target: host_or_url.to_string(),
+                target: crate::config::redact_database_url(host_or_url),
             }),
             PermissionState::AllowList(allowed) => {
                 let extracted_lower = extract_host(host_or_url).to_ascii_lowercase();
@@ -166,7 +166,7 @@ impl Permissions {
                     Ok(())
                 } else {
                     Err(PermissionError::NetDenied {
-                        target: host_or_url.to_string(),
+                        target: crate::config::redact_database_url(host_or_url),
                     })
                 }
             }
@@ -279,9 +279,10 @@ pub(crate) fn extract_host(input: &str) -> &str {
         None => input,
     };
     // Keep only the authority (`[userinfo@]host[:port]`) BEFORE stripping
-    // userinfo, so an `@` in the path, query or fragment cannot spoof the host.
+    // userinfo, so an `@` in the path, query, fragment, or backslash-separated
+    // path (`https://evil.com\@allowed.com/` in WHATWG URL parsers) cannot spoof the host.
     let authority = without_scheme
-        .split(['/', '?', '#'])
+        .split(['/', '?', '#', '\\'])
         .next()
         .unwrap_or(without_scheme);
     // Drop any userinfo (`user:password@`), so credentials never take part in

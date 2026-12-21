@@ -71,7 +71,8 @@ pub(super) fn open_orb_db(
     let lower = target.trim().to_ascii_lowercase();
     if lower.starts_with("mongodb://") || lower.starts_with("mongodb+srv://") {
         return Err(mlua::Error::RuntimeError(format!(
-            "ob:db does not support MongoDB. Use require(\"ob:mongo\").connect(\"{target}\") instead."
+            "ob:db does not support MongoDB. Use require(\"ob:mongo\").connect(\"{}\") instead.",
+            crate::config::redact_database_url(target)
         )));
     }
 

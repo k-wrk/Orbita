@@ -327,9 +327,9 @@ fn shell_escape(arg: &str) -> String {
     windows_cmd_escape(arg)
 }
 
-/// Escape one argument for `cmd /C`. Control characters (`\r`, `\n`, `\0`) are stripped/rejected
-/// before reaching here. Inside double quotes `cmd.exe` does not process `^` escapes, so we avoid
-/// caret-escaping inside quotes and double preceding backslashes before `"`.
+/// Escape one argument for `cmd /C`. Control characters (`\r`, `\n`, `\0`) are rejected before
+/// reaching here. Every `cmd.exe` metacharacter is caret-escaped outside quotes so `"` cannot
+/// toggle quoting state and expose `&`, `|`, `<`, `>`, `^`, `%`, `!`, `(`, `)` to `cmd.exe`.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn windows_cmd_escape(arg: &str) -> String {
     if arg.is_empty() {
@@ -339,51 +339,18 @@ fn windows_cmd_escape(arg: &str) -> String {
         .chars()
         .filter(|c| !matches!(c, '\r' | '\n' | '\0'))
         .collect();
-    let needs_quotes = clean.contains([' ', '\t', '"']);
-    let mut out = String::with_capacity(clean.len() + 4);
-    if needs_quotes {
-        out.push('"');
-        let mut backslashes = 0usize;
-        for c in clean.chars() {
-            match c {
-                '\\' => backslashes += 1,
-                '"' => {
-                    for _ in 0..(backslashes * 2 + 1) {
-                        out.push('\\');
-                    }
-                    out.push('"');
-                    backslashes = 0;
-                }
-                '%' => {
-                    for _ in 0..backslashes {
-                        out.push('\\');
-                    }
-                    backslashes = 0;
-                    // Close quote, caret-escape %, reopen quote to stop %VAR% expansion.
-                    out.push_str("\"^%\"");
-                }
-                _ => {
-                    for _ in 0..backslashes {
-                        out.push('\\');
-                    }
-                    backslashes = 0;
-                    out.push(c);
-                }
+    let has_meta = clean.contains(['"', '&', '|', '<', '>', '^', '%', '!', '(', ')']);
+    if !has_meta && clean.contains([' ', '\t']) {
+        return format!("\"{clean}\"");
+    }
+    let mut out = String::with_capacity(clean.len() + 8);
+    for c in clean.chars() {
+        match c {
+            '"' | '&' | '|' | '<' | '>' | '^' | '%' | '!' | '(' | ')' | ' ' | '\t' => {
+                out.push('^');
+                out.push(c);
             }
-        }
-        for _ in 0..(backslashes * 2) {
-            out.push('\\');
-        }
-        out.push('"');
-    } else {
-        for c in clean.chars() {
-            match c {
-                '&' | '|' | '<' | '>' | '^' | '%' | '!' | '(' | ')' => {
-                    out.push('^');
-                    out.push(c);
-                }
-                _ => out.push(c),
-            }
+            _ => out.push(c),
         }
     }
     out

@@ -25,10 +25,13 @@ pub use assets::*;
 use store::*;
 pub use templates::*;
 
-pub fn build_cache_module(lua: &Lua, project_dir: &Path) -> LuaResult<Table> {
-    apply_configured_driver(project_dir)?;
+pub fn build_cache_module(
+    lua: &Lua,
+    ctx: &crate::runtime::stdlib::RuntimeContext,
+) -> LuaResult<Table> {
+    apply_configured_driver(&ctx.project_dir, &ctx.permissions)?;
     let t = lua.create_table()?;
-    add_driver_functions(lua, &t)?;
+    add_driver_functions(lua, &t, ctx.permissions.clone())?;
     add_entry_functions(lua, &t)?;
     add_admin_functions(lua, &t)?;
     Ok(t)
@@ -37,7 +40,10 @@ pub fn build_cache_module(lua: &Lua, project_dir: &Path) -> LuaResult<Table> {
 /// Puts the `[cache]` section of `config.toml` (or `CACHE_DRIVER` / `REDIS_URL`) to work, once per
 /// process. Without it the driver stays `memory` until the code calls `cache.use(...)`, and sessions
 /// and cached values vanish on every restart.
-fn apply_configured_driver(project_dir: &Path) -> LuaResult<()> {
+fn apply_configured_driver(
+    project_dir: &Path,
+    perms: &crate::permissions::Permissions,
+) -> LuaResult<()> {
     static APPLIED: OnceLock<()> = OnceLock::new();
     if APPLIED.set(()).is_err() {
         return Ok(());
@@ -51,10 +57,22 @@ fn apply_configured_driver(project_dir: &Path) -> LuaResult<()> {
             } else {
                 project_dir.join(&cfg.path).to_string_lossy().into_owned()
             };
+            if path != ":memory:" {
+                let p = Path::new(&path);
+                perms
+                    .check_read(p)
+                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                perms
+                    .check_write(p)
+                    .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+            }
             ExternalCacheDriver::Sqlite(Mutex::new(open_sqlite_cache(&path)?))
         }
         #[cfg(feature = "redis")]
         "redis" | "valkey" => {
+            perms
+                .check_net(&cfg.url)
+                .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
             let client = redis::Client::open(cfg.url.as_str()).map_err(|e| {
                 mlua::Error::RuntimeError(format!(
                     "ob:cache redis('{}'): {e}",
@@ -86,7 +104,11 @@ fn apply_configured_driver(project_dir: &Path) -> LuaResult<()> {
     Ok(())
 }
 
-fn add_driver_functions(lua: &Lua, t: &Table) -> LuaResult<()> {
+fn add_driver_functions(
+    lua: &Lua,
+    t: &Table,
+    perms: std::sync::Arc<crate::permissions::Permissions>,
+) -> LuaResult<()> {
     // cache.driver() -> "memory" | "sqlite" | "redis"
     t.set(
         "driver",
@@ -101,7 +123,7 @@ fn add_driver_functions(lua: &Lua, t: &Table) -> LuaResult<()> {
     // cache.use("memory" | "sqlite" | "redis", opts?)
     t.set(
         "use",
-        lua.create_function(|_, (driver, opts): (String, Option<Table>)| {
+        lua.create_function(move |_, (driver, opts): (String, Option<Table>)| {
             let new_drv = match driver.trim().to_ascii_lowercase().as_str() {
                 "memory" | "mem" => ExternalCacheDriver::Memory,
                 "sqlite" | "solid" => {
@@ -109,6 +131,15 @@ fn add_driver_functions(lua: &Lua, t: &Table) -> LuaResult<()> {
                         .as_ref()
                         .and_then(|o| o.get::<String>("path").ok())
                         .unwrap_or_else(|| "storage/cache.db".to_string());
+                    if path != ":memory:" {
+                        let p = Path::new(&path);
+                        perms
+                            .check_read(p)
+                            .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                        perms
+                            .check_write(p)
+                            .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
+                    }
                     let conn = open_sqlite_cache(&path)?;
                     ExternalCacheDriver::Sqlite(Mutex::new(conn))
                 }
@@ -119,6 +150,9 @@ fn add_driver_functions(lua: &Lua, t: &Table) -> LuaResult<()> {
                         .and_then(|o| o.get::<String>("url").ok())
                         .or_else(|| std::env::var("REDIS_URL").ok())
                         .unwrap_or_else(|| "redis://127.0.0.1/".to_string());
+                    perms
+                        .check_net(&url)
+                        .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
                     let client = redis::Client::open(url.as_str()).map_err(|e| {
                         mlua::Error::RuntimeError(format!(
                             "ob:cache redis('{}'): {e}",

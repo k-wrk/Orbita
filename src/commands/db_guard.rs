@@ -33,7 +33,7 @@ pub fn confirm_files(command: &str, lines: &[String], yes: bool) -> Result<()> {
 }
 
 fn proceed(command: &str, yes: bool, what: &str) -> Result<()> {
-    if yes || in_ci() {
+    if yes || (in_ci() && !crate::agent_mode::active()) {
         return Ok(());
     }
     if std::io::stdin().is_terminal() {

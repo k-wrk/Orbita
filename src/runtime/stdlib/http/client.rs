@@ -172,15 +172,31 @@ pub(super) async fn check_fetch_destination(url: &str) -> Result<(), mlua::Error
 /// A redirect policy that refuses to follow a redirect to a blocked host.
 ///
 /// The client follows redirects by default, so a permitted URL could redirect
-/// to `http://169.254.169.254/` and reach the metadata service.
-pub(super) fn fetch_redirect_policy() -> reqwest::redirect::Policy {
-    reqwest::redirect::Policy::custom(|attempt| {
+/// Blocks redirects to non-HTTP(S) schemes, HTTPS->HTTP downgrades, private/loopback/metadata
+/// addresses, and (when `perms` is provided) hosts outside the network allowlist.
+pub(super) fn fetch_redirect_policy_with_perms(
+    perms: Option<std::sync::Arc<crate::permissions::Permissions>>,
+) -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= 10 {
             return attempt.error("http.fetch: too many redirects");
         }
         let url = attempt.url();
         if !matches!(url.scheme(), "http" | "https") {
             return attempt.error("http.fetch: redirect scheme is not allowed");
+        }
+        if attempt
+            .previous()
+            .last()
+            .is_some_and(|prev| prev.scheme() == "https")
+            && url.scheme() == "http"
+        {
+            return attempt.error("http.fetch: refusing HTTPS to HTTP redirect downgrade");
+        }
+        if let Some(ref p) = perms
+            && let Err(e) = p.check_net(url.as_str())
+        {
+            return attempt.error(format!("http.fetch: redirect denied: {e}"));
         }
         let host = url.host_str().unwrap_or("").to_ascii_lowercase();
         let host = host
@@ -214,6 +230,10 @@ pub(super) fn fetch_redirect_policy() -> reqwest::redirect::Policy {
         }
         attempt.follow()
     })
+}
+
+pub(super) fn fetch_redirect_policy() -> reqwest::redirect::Policy {
+    fetch_redirect_policy_with_perms(None)
 }
 
 pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<()> {
@@ -250,10 +270,24 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                             )));
                         }
                     }
-                    shared_private_http_client()?
+                    shared_private_http_client()?.clone()
                 } else {
                     check_fetch_destination(&url).await?;
-                    shared_http_client()?
+                    if matches!(
+                        perms.allow_net,
+                        crate::permissions::PermissionState::AllowAll
+                    ) {
+                        shared_http_client()?.clone()
+                    } else {
+                        reqwest::Client::builder()
+                            .connect_timeout(Duration::from_secs(10))
+                            .timeout(Duration::from_secs(30))
+                            .redirect(fetch_redirect_policy_with_perms(Some(perms.clone())))
+                            .build()
+                            .map_err(|e| {
+                                mlua::Error::RuntimeError(format!("http.fetch client: {e}"))
+                            })?
+                    }
                 };
 
                 let method_str = opts
