@@ -13,6 +13,7 @@
 
 /* Light Mode (Default — Cobalt Blue & Gold editorial theme) */
 [data-md-color-scheme="default"] {
+  color-scheme: light;
   --md-default-bg-color: #ffffff;
   --md-default-fg-color: #0f172a;
   --md-default-fg-color--light: #475569;
@@ -34,6 +35,7 @@
 
 /* Dark Mode (Refined deep navy, zero harsh neon) */
 [data-md-color-scheme="slate"] {
+  color-scheme: dark;
   --md-default-bg-color: #0b1120;
   --md-default-bg-color--light: #111827;
   --md-default-fg-color: #f1f5f9;
