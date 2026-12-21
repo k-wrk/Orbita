@@ -22,10 +22,11 @@ impl UserData for MongoDatabase {
         });
 
         // db:ping() -> bool
-        methods.add_method("ping", |_, this, ()| {
+        methods.add_async_method("ping", |_, this, ()| async move {
             let res = this
                 .pool
-                .call(&this.name, "", Action::Ping)
+                .call_async(this.name.clone(), String::new(), Action::Ping)
+                .await
                 .map_err(mlua::Error::RuntimeError)?;
             Ok(matches!(res, Bson::Boolean(true)))
         });

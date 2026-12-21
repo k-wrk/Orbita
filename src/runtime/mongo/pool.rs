@@ -98,4 +98,17 @@ impl MongoPool {
             .recv_timeout(self.timeout)
             .map_err(|e| format!("ob:mongo: request failed: {e}"))?
     }
+
+    /// Dispatches an action to a driver thread and awaits its reply without holding the Lua VM.
+    pub(super) async fn call_async(
+        &self,
+        db: String,
+        coll: String,
+        action: Action,
+    ) -> Result<Bson, String> {
+        let pool = self.clone();
+        tokio::task::spawn_blocking(move || pool.call(&db, &coll, action))
+            .await
+            .map_err(|e| format!("ob:mongo: worker task failed: {e}"))?
+    }
 }

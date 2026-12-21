@@ -29,20 +29,22 @@ impl UserData for UpdateBuilder {
             Ok(ud)
         });
 
-        methods.add_method("exec", |_, this, ()| {
-            let st = this.state.lock().unwrap();
-            let mut update = Document::new();
-            update.insert("$set", Bson::Document(st.sets.clone()));
-            let n = st
-                .pool
-                .call(
-                    &st.db,
-                    &st.coll,
-                    Action::UpdateMany {
-                        filter: combine_filters(&st.filters),
-                        update,
-                    },
+        methods.add_async_method("exec", |_, this, ()| async move {
+            let (pool, db, coll, filter, update) = {
+                let st = this.state.lock().unwrap();
+                let mut update = Document::new();
+                update.insert("$set", Bson::Document(st.sets.clone()));
+                (
+                    st.pool.clone(),
+                    st.db.clone(),
+                    st.coll.clone(),
+                    combine_filters(&st.filters),
+                    update,
                 )
+            };
+            let n = pool
+                .call_async(db, coll, Action::UpdateMany { filter, update })
+                .await
                 .map_err(mlua::Error::RuntimeError)?;
             Ok(bson_as_u64(&n))
         });

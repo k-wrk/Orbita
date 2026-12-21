@@ -221,31 +221,33 @@ impl UserData for QueryBuilder {
             Ok(ud)
         });
 
-        methods.add_method("all", |lua, this, ()| {
+        methods.add_async_method("all", |lua, this, ()| async move {
             let q = this.build();
             let sort = if q.sort.is_empty() {
                 None
             } else {
                 Some(q.sort.clone())
             };
+            let filter = q.filter();
             let docs = q
                 .pool
-                .call(
-                    &q.db,
-                    &q.coll,
+                .call_async(
+                    q.db,
+                    q.coll,
                     Action::Find {
-                        filter: q.filter(),
+                        filter,
                         sort,
-                        projection: q.projection.clone(),
+                        projection: q.projection,
                         limit: q.limit.or(Some(q.pool.default_limit)),
                         skip: q.skip,
                     },
                 )
+                .await
                 .map_err(mlua::Error::RuntimeError)?;
-            bson_docs_to_lua(lua, &bson_array_docs(&docs))
+            bson_docs_to_lua(&lua, &bson_array_docs(&docs))
         });
 
-        methods.add_method("first", |lua, this, ()| {
+        methods.add_async_method("first", |lua, this, ()| async move {
             let mut q = this.build();
             q.limit = Some(1);
             let sort = if q.sort.is_empty() {
@@ -253,33 +255,37 @@ impl UserData for QueryBuilder {
             } else {
                 Some(q.sort.clone())
             };
+            let filter = q.filter();
             let docs = q
                 .pool
-                .call(
-                    &q.db,
-                    &q.coll,
+                .call_async(
+                    q.db,
+                    q.coll,
                     Action::Find {
-                        filter: q.filter(),
+                        filter,
                         sort,
-                        projection: q.projection.clone(),
+                        projection: q.projection,
                         limit: q.limit.or(Some(q.pool.default_limit)),
                         skip: q.skip,
                     },
                 )
+                .await
                 .map_err(mlua::Error::RuntimeError)?;
             let docs = bson_array_docs(&docs);
             if docs.is_empty() {
                 Ok(Value::Nil)
             } else {
-                Ok(Value::Table(bson_to_lua(lua, &docs[0])?))
+                Ok(Value::Table(bson_to_lua(&lua, &docs[0])?))
             }
         });
 
-        methods.add_method("count", |_, this, ()| {
+        methods.add_async_method("count", |_, this, ()| async move {
             let q = this.build();
+            let filter = q.filter();
             let n = q
                 .pool
-                .call(&q.db, &q.coll, Action::Count { filter: q.filter() })
+                .call_async(q.db, q.coll, Action::Count { filter })
+                .await
                 .map_err(mlua::Error::RuntimeError)?;
             Ok(bson_as_u64(&n))
         });

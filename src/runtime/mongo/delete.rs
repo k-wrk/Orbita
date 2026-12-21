@@ -24,17 +24,19 @@ impl UserData for DeleteBuilder {
             Ok(ud)
         });
 
-        methods.add_method("exec", |_, this, ()| {
-            let st = this.state.lock().unwrap();
-            let n = st
-                .pool
-                .call(
-                    &st.db,
-                    &st.coll,
-                    Action::DeleteMany {
-                        filter: combine_filters(&st.filters),
-                    },
+        methods.add_async_method("exec", |_, this, ()| async move {
+            let (pool, db, coll, filter) = {
+                let st = this.state.lock().unwrap();
+                (
+                    st.pool.clone(),
+                    st.db.clone(),
+                    st.coll.clone(),
+                    combine_filters(&st.filters),
                 )
+            };
+            let n = pool
+                .call_async(db, coll, Action::DeleteMany { filter })
+                .await
                 .map_err(mlua::Error::RuntimeError)?;
             Ok(bson_as_u64(&n))
         });

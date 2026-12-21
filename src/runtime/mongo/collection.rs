@@ -235,11 +235,16 @@ fn add_crud_methods<M: UserDataMethods<MongoCollection>>(methods: &mut M) {
     // ---------------------------------------------------------------
 
     // coll:insert(row) -> id
-    methods.add_method("insert", |lua, this, row: Table| {
-        let d = lua_table_to_document(lua, &row)?;
+    methods.add_async_method("insert", |lua, this, row: Table| async move {
+        let d = lua_table_to_document(&lua, &row)?;
         let res = this
             .pool
-            .call(&this.db, &this.name, Action::InsertOne { doc: d })
+            .call_async(
+                this.db.clone(),
+                this.name.clone(),
+                Action::InsertOne { doc: d },
+            )
+            .await
             .map_err(mlua::Error::RuntimeError)?;
         let id = bson_as_document(&res)
             .and_then(|doc| doc.get("_id").map(bson_id_to_string))
@@ -248,11 +253,16 @@ fn add_crud_methods<M: UserDataMethods<MongoCollection>>(methods: &mut M) {
     });
 
     // coll:create(row) -> row (with the generated _id)
-    methods.add_method("create", |lua, this, row: Table| {
-        let d = lua_table_to_document(lua, &row)?;
+    methods.add_async_method("create", |lua, this, row: Table| async move {
+        let d = lua_table_to_document(&lua, &row)?;
         let res = this
             .pool
-            .call(&this.db, &this.name, Action::InsertOne { doc: d })
+            .call_async(
+                this.db.clone(),
+                this.name.clone(),
+                Action::InsertOne { doc: d },
+            )
+            .await
             .map_err(mlua::Error::RuntimeError)?;
         let id = bson_as_document(&res)
             .and_then(|doc| doc.get("_id").map(bson_id_to_string))
@@ -270,44 +280,50 @@ fn add_crud_methods<M: UserDataMethods<MongoCollection>>(methods: &mut M) {
     //
     // Only an id is accepted here. For a filter use `find_one(filters)`
     // (single document) or `find_all(filters)` (list).
-    methods.add_method("find", |lua, this, id: Value| {
-            if matches!(id, Value::Table(_)) {
-                return Err(mlua::Error::RuntimeError(
-                    "ob:mongo find() expects an id. Use find_one(filters) for a single document or find_all(filters) for a list."
-                        .into(),
-                ));
-            }
-            let f = id_filter(&id)?;
-            let res = this
-                .pool
-                .call(&this.db, &this.name, Action::FindOne { filter: f })
-                .map_err(mlua::Error::RuntimeError)?;
-            match bson_as_document(&res) {
-                Some(doc) => Ok(Value::Table(bson_to_lua(lua, &doc)?)),
-                None => Ok(Value::Nil),
-            }
-        });
-
-    // coll:find_by(filters) -> row | nil
-    methods.add_method("find_by", |lua, this, filters: Table| {
-        let f = this.filter(lua, Some(&filters))?;
+    methods.add_async_method("find", |lua, this, id: Value| async move {
+        if matches!(id, Value::Table(_)) {
+            return Err(mlua::Error::RuntimeError(
+                "ob:mongo find() expects an id. Use find_one(filters) for a single document or find_all(filters) for a list."
+                    .into(),
+            ));
+        }
+        let f = id_filter(&id)?;
         let res = this
             .pool
-            .call(&this.db, &this.name, Action::FindOne { filter: f })
+            .call_async(this.db.clone(), this.name.clone(), Action::FindOne { filter: f })
+            .await
             .map_err(mlua::Error::RuntimeError)?;
         match bson_as_document(&res) {
-            Some(doc) => Ok(Value::Table(bson_to_lua(lua, &doc)?)),
+            Some(doc) => Ok(Value::Table(bson_to_lua(&lua, &doc)?)),
+            None => Ok(Value::Nil),
+        }
+    });
+
+    // coll:find_by(filters) -> row | nil
+    methods.add_async_method("find_by", |lua, this, filters: Table| async move {
+        let f = this.filter(&lua, Some(&filters))?;
+        let res = this
+            .pool
+            .call_async(
+                this.db.clone(),
+                this.name.clone(),
+                Action::FindOne { filter: f },
+            )
+            .await
+            .map_err(mlua::Error::RuntimeError)?;
+        match bson_as_document(&res) {
+            Some(doc) => Ok(Value::Table(bson_to_lua(&lua, &doc)?)),
             None => Ok(Value::Nil),
         }
     });
 
     // coll:all() -> rows
-    methods.add_method("all", |lua, this, ()| {
+    methods.add_async_method("all", |lua, this, ()| async move {
         let res = this
             .pool
-            .call(
-                &this.db,
-                &this.name,
+            .call_async(
+                this.db.clone(),
+                this.name.clone(),
                 Action::Find {
                     filter: Document::new(),
                     sort: None,
@@ -316,48 +332,69 @@ fn add_crud_methods<M: UserDataMethods<MongoCollection>>(methods: &mut M) {
                     skip: None,
                 },
             )
+            .await
             .map_err(mlua::Error::RuntimeError)?;
-        bson_docs_to_lua(lua, &bson_array_docs(&res))
+        bson_docs_to_lua(&lua, &bson_array_docs(&res))
     });
 
     // coll:count(filters?) -> n
-    methods.add_method("count", |lua, this, filters: Option<Table>| {
-        let f = this.filter(lua, filters.as_ref())?;
+    methods.add_async_method("count", |lua, this, filters: Option<Table>| async move {
+        let f = this.filter(&lua, filters.as_ref())?;
         let res = this
             .pool
-            .call(&this.db, &this.name, Action::Count { filter: f })
+            .call_async(
+                this.db.clone(),
+                this.name.clone(),
+                Action::Count { filter: f },
+            )
+            .await
             .map_err(mlua::Error::RuntimeError)?;
         Ok(bson_as_u64(&res))
     });
 
     // coll:exists(filters?) -> bool
-    methods.add_method("exists", |lua, this, filters: Option<Table>| {
-        let f = this.filter(lua, filters.as_ref())?;
+    methods.add_async_method("exists", |lua, this, filters: Option<Table>| async move {
+        let f = this.filter(&lua, filters.as_ref())?;
         let res = this
             .pool
-            .call(&this.db, &this.name, Action::Count { filter: f })
+            .call_async(
+                this.db.clone(),
+                this.name.clone(),
+                Action::Count { filter: f },
+            )
+            .await
             .map_err(mlua::Error::RuntimeError)?;
         Ok(bson_as_u64(&res) > 0)
     });
 
     // coll:destroy(id) -> bool
-    methods.add_method("destroy", |_, this, id: Value| {
+    methods.add_async_method("destroy", |_, this, id: Value| async move {
         let f = id_filter(&id)?;
         validate_filter(&f, this.pool.allow_server_side_js).map_err(mlua::Error::RuntimeError)?;
         let res = this
             .pool
-            .call(&this.db, &this.name, Action::DeleteMany { filter: f })
+            .call_async(
+                this.db.clone(),
+                this.name.clone(),
+                Action::DeleteMany { filter: f },
+            )
+            .await
             .map_err(mlua::Error::RuntimeError)?;
         Ok(bson_as_u64(&res) > 0)
     });
 
     // coll:toggle(id, "col") -> boolean — flips a boolean-ish field.
-    methods.add_method("toggle", |_, this, (id, col): (Value, String)| {
+    methods.add_async_method("toggle", |_, this, (id, col): (Value, String)| async move {
         validate_field(&col)?;
         let f = id_filter(&id)?;
         let current = this
             .pool
-            .call(&this.db, &this.name, Action::FindOne { filter: f.clone() })
+            .call_async(
+                this.db.clone(),
+                this.name.clone(),
+                Action::FindOne { filter: f.clone() },
+            )
+            .await
             .map_err(mlua::Error::RuntimeError)?;
 
         let Some(doc) = bson_as_document(&current) else {
@@ -379,11 +416,12 @@ fn add_crud_methods<M: UserDataMethods<MongoCollection>>(methods: &mut M) {
 
         let res = this
             .pool
-            .call(
-                &this.db,
-                &this.name,
+            .call_async(
+                this.db.clone(),
+                this.name.clone(),
                 Action::UpdateMany { filter: f, update },
             )
+            .await
             .map_err(mlua::Error::RuntimeError)?;
         Ok(bson_as_u64(&res) > 0)
     });
