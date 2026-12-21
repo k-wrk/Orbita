@@ -192,10 +192,6 @@ language = "en"
 logo = "assets/logo.svg"
 favicon = "assets/favicon.png"
 
-[project.theme.font]
-text = "Plus Jakarta Sans"
-code = "JetBrains Mono"
-
 features = [
     "content.code.copy",
     "content.code.annotate",
@@ -212,6 +208,10 @@ features = [
     "search.suggest",
     "toc.follow",
 ]
+
+[project.theme.font]
+text = "Plus Jakarta Sans"
+code = "JetBrains Mono"
 
 [[project.theme.palette]]
 scheme = "default"
