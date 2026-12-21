@@ -484,6 +484,7 @@
 .md-typeset .language-console pre {
   margin: 0;
   background: transparent;
+  overflow: visible;
 }
 
 .md-typeset .language-bash pre > code,
@@ -538,6 +539,8 @@
 .md-typeset .language-shell .md-code__nav,
 .md-typeset .language-powershell .md-code__nav,
 .md-typeset .language-console .md-code__nav {
+  top: -1.7rem !important;
+  right: 0.45rem !important;
   background: transparent !important;
   background-color: transparent !important;
 }
