@@ -443,11 +443,8 @@ expires_in = "2h"
     .unwrap();
     p.ok(&["resource", "apply", "invite"]);
     let routes = p.read("src/apps/invite/routes.generated.tyl");
-    // Not demanded on create, and filled in with now + 2 hours.
-    assert!(
-        routes.contains("expires_at = data.expires_at or later(7200)"),
-        "{routes}"
-    );
+    // Not demanded on create, and always filled in server-side with now + 2 hours.
+    assert!(routes.contains("expires_at = later(7200)"), "{routes}");
     assert!(!routes.contains("expires_at = \"required"), "{routes}");
     let model = p.read("src/apps/invite/model.generated.tyl");
     assert!(

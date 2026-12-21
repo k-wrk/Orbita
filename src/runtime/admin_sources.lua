@@ -16,9 +16,9 @@
 local json = require("ob:json")
 local S = {}
 
-local function row_label(row, pk)
+local function row_label(row, pk, hidden_set)
     for _, k in ipairs({ "name", "title", "email", "slug", "label" }) do
-        if row[k] ~= nil and tostring(row[k]) ~= "" then
+        if not (hidden_set and hidden_set[k]) and row[k] ~= nil and tostring(row[k]) ~= "" then
             return tostring(row[k])
         end
     end
@@ -128,11 +128,11 @@ function S.from_sql(model, res)
         create = function(_, row) return model:create(row) end,
         update = function(_, id, row) return model:update(id, row) end,
         delete = function(_, id) return model:destroy(id) end,
-        options = function(_, limit)
+        options = function(_, limit, hidden_set)
             local rows = model:select():order_by(pk, "asc"):limit(limit or 101):all()
             local out = {}
             for _, r in ipairs(rows) do
-                out[#out + 1] = { id = tostring(r[pk]), label = row_label(r, pk) }
+                out[#out + 1] = { id = tostring(r[pk]), label = row_label(r, pk, hidden_set) }
             end
             return out
         end,
@@ -257,11 +257,11 @@ function S.from_mongo(coll, res, explicit_name)
         delete = function(_, id)
             return coll:destroy(id)
         end,
-        options = function(_, limit)
+        options = function(_, limit, hidden_set)
             local docs = coll:where({}):limit(limit or 101):all()
             local out = {}
             for _, d in ipairs(docs) do
-                out[#out + 1] = { id = tostring(d[pk]), label = row_label(d, pk) }
+                out[#out + 1] = { id = tostring(d[pk]), label = row_label(d, pk, hidden_set) }
             end
             return out
         end,
@@ -372,10 +372,10 @@ function S.from_memory(spec)
             end
             return false
         end,
-        options = function(_, limit)
+        options = function(_, limit, hidden_set)
             local out = {}
             for i = 1, math.min(#rows, limit or 101) do
-                out[#out + 1] = { id = tostring(rows[i][pk]), label = row_label(rows[i], pk) }
+                out[#out + 1] = { id = tostring(rows[i][pk]), label = row_label(rows[i], pk, hidden_set) }
             end
             return out
         end,

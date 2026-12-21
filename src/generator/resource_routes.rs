@@ -96,13 +96,18 @@ fn membership_functions(m: &Membership) -> String {
 }
 
 /// The fields a client may send: excludes the scope (comes from the session),
-/// hidden fields (never client-writable by default), and readonly fields.
+/// hidden fields (never client-writable by default), readonly fields, and server-managed expiry fields.
 /// A row cannot be moved to another parent by an update: that would need a role in both.
 fn input_fields(r: &Resource, creating: bool) -> Vec<&Field> {
     let parent = r.membership.as_ref().map(|m| m.parent.as_str());
     r.fields
         .iter()
-        .filter(|f| r.scope.as_deref() != Some(f.name.as_str()) && !f.hidden && !f.readonly)
+        .filter(|f| {
+            r.scope.as_deref() != Some(f.name.as_str())
+                && !f.hidden
+                && !f.readonly
+                && f.expires_in.is_none()
+        })
         .filter(|f| creating || parent != Some(f.name.as_str()))
         .collect()
 }
@@ -127,10 +132,10 @@ fn value_expr(f: &Field) -> String {
     }
 }
 
-/// The value a create stores: what the client sent, or for the expiry field, now plus its offset.
+/// The value a create stores: what the client sent, or for the server-managed expiry field, now plus its offset.
 fn create_expr(f: &Field) -> String {
     match f.expires_in.as_deref().and_then(parse_duration) {
-        Some(secs) => format!("data.{} or later({secs})", f.name),
+        Some(secs) => format!("later({secs})"),
         None => value_expr(f),
     }
 }
@@ -354,6 +359,11 @@ pub fn render_routes(r: &Resource) -> String {
             .into_iter()
             .map(|f| format!("            {} = {},\n", f.name, create_expr(f)))
             .collect();
+        for f in &r.fields {
+            if f.expires_in.is_some() {
+                assigns.push_str(&format!("            {} = {},\n", f.name, create_expr(f)));
+            }
+        }
         if let Some(s) = &r.scope {
             assigns.push_str(&format!("            {s} = uid,\n"));
         }

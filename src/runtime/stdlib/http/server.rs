@@ -659,10 +659,11 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                     };
                     let _handle = if let Some(ref acceptor) = tls_acceptor {
                         let acceptor = acceptor.clone();
+                        let watcher = graceful.watcher();
                         tokio::spawn(async move {
                             let _permit = conn_permit;
                             crate::runtime::stdlib::http::tls::serve_tls_connection(
-                                acceptor, stream, service,
+                                acceptor, stream, service, watcher,
                             )
                             .await;
                         })

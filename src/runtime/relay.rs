@@ -18,7 +18,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 use crate::runtime::broadcast::BroadcastHub;
 
@@ -78,7 +78,7 @@ type ConnId = u64;
 #[derive(Default)]
 struct State {
     next: ConnId,
-    conns: HashMap<ConnId, UnboundedSender<Frame>>,
+    conns: HashMap<ConnId, tokio::sync::mpsc::Sender<Frame>>,
     /// channel -> member id -> (info, the connection it joined through)
     presence: HashMap<String, HashMap<String, (serde_json::Value, ConnId)>>,
 }
@@ -87,7 +87,7 @@ impl State {
     fn forward(&self, from: ConnId, frame: &Frame) {
         for (id, tx) in &self.conns {
             if *id != from {
-                let _ = tx.send(frame.clone());
+                let _ = tx.try_send(frame.clone());
             }
         }
     }
@@ -104,6 +104,9 @@ impl State {
             Frame::PresenceLeave { channel, id } => {
                 if let Some(members) = self.presence.get_mut(channel) {
                     members.remove(id);
+                    if members.is_empty() {
+                        self.presence.remove(channel);
+                    }
                 }
             }
             Frame::Hello { .. } => return,
@@ -125,6 +128,7 @@ impl State {
                 }
             });
         }
+        self.presence.retain(|_, members| !members.is_empty());
         for (channel, id, info) in gone {
             let leave = Frame::PresenceLeave {
                 channel: channel.clone(),
@@ -207,14 +211,14 @@ async fn connection(
         _ => return Ok(()),
     }
 
-    let (tx, mut rx) = unbounded_channel::<Frame>();
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<Frame>(512);
     let conn = {
         let mut s = state.lock().unwrap();
         s.next += 1;
         let conn = s.next;
         for (channel, members) in &s.presence {
             for (id, (info, _)) in members {
-                let _ = tx.send(Frame::PresenceJoin {
+                let _ = tx.try_send(Frame::PresenceJoin {
                     channel: channel.clone(),
                     id: id.clone(),
                     info: info.clone(),

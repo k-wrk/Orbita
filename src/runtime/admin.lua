@@ -328,7 +328,7 @@ function M.mount(app, models, opts)
         local maps = {}
         for _, f in ipairs(fields) do
             if f.references and by_name[f.references] then
-                local opts_list = by_name[f.references]:options(101)
+                local opts_list = by_name[f.references]:options(101, hidden_by_table[f.references])
                 local labels = {}
                 for _, o in ipairs(opts_list) do labels[o.id] = o.label end
                 maps[f.name] = { options = opts_list, labels = labels }

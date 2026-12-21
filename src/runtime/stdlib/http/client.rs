@@ -4,6 +4,35 @@ use super::*;
 // orb:http (fetch + serve)
 // ============================================================================
 
+/// DNS resolver that filters out private/loopback/link-local/metadata IPs at
+/// connect time, preventing DNS-rebinding TOCTOU between pre-check and connect.
+struct SafeDnsResolver;
+
+impl reqwest::dns::Resolve for SafeDnsResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async move {
+            let host = name.as_str();
+            let addrs = tokio::net::lookup_host((host, 0))
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+            let safe: Vec<std::net::SocketAddr> = addrs
+                .filter(|addr| !is_blocked_fetch_ip(&addr.ip()))
+                .collect();
+            if safe.is_empty() {
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!(
+                        "http.fetch: '{host}' resolved only to blocked private/internal addresses"
+                    ),
+                ))
+                    as Box<dyn std::error::Error + Send + Sync>);
+            }
+            let iter: reqwest::dns::Addrs = Box::new(safe.into_iter());
+            Ok(iter)
+        })
+    }
+}
+
 pub(super) fn shared_http_client() -> Result<&'static reqwest::Client, mlua::Error> {
     static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     let res = CLIENT.get_or_init(|| {
@@ -14,6 +43,7 @@ pub(super) fn shared_http_client() -> Result<&'static reqwest::Client, mlua::Err
             .pool_idle_timeout(Duration::from_secs(60))
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(60))
+            .dns_resolver(Arc::new(SafeDnsResolver))
             .redirect(fetch_redirect_policy())
             .build()
             .map_err(|e| format!("http.fetch: {e}"))
@@ -282,6 +312,7 @@ pub(super) fn register(lua: &Lua, ctx: &RuntimeContext, t: &Table) -> LuaResult<
                         reqwest::Client::builder()
                             .connect_timeout(Duration::from_secs(10))
                             .timeout(Duration::from_secs(30))
+                            .dns_resolver(Arc::new(SafeDnsResolver))
                             .redirect(fetch_redirect_policy_with_perms(Some(perms.clone())))
                             .build()
                             .map_err(|e| {

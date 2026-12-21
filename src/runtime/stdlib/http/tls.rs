@@ -101,8 +101,12 @@ pub(super) fn resolve_server_tls(
 }
 
 /// Performs the TLS handshake and serves HTTP/1.1 + HTTP/2 over the TLS stream.
-pub(super) async fn serve_tls_connection<S, B>(acceptor: TlsAcceptor, stream: TcpStream, service: S)
-where
+pub(super) async fn serve_tls_connection<S, B>(
+    acceptor: TlsAcceptor,
+    stream: TcpStream,
+    service: S,
+    watcher: hyper_util::server::graceful::Watcher,
+) where
     S: hyper::service::Service<
             hyper::Request<hyper::body::Incoming>,
             Response = hyper::Response<B>,
@@ -141,10 +145,10 @@ where
         .timer(hyper_util::rt::TokioTimer::new())
         .header_read_timeout(Duration::from_secs(15));
     builder.http2().max_concurrent_streams(100);
-    if let Err(e) = builder
+    let conn = builder
         .serve_connection_with_upgrades(TokioIo::new(tls_stream), service)
-        .await
-    {
+        .into_owned();
+    if let Err(e) = watcher.watch(conn).await {
         let msg = e.to_string();
         if !msg.contains("connection closed before message completed") {
             eprintln!("HTTPS connection error: {msg}");
