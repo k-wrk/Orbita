@@ -81,8 +81,12 @@ pub async fn run_target(
             .map(|m| m.scripts.keys().cloned().collect())
             .unwrap_or_default();
         let commands = discover_custom_commands(cwd);
+        let suggestion = crate::style::did_you_mean(
+            &target,
+            scripts.iter().chain(commands.iter()).map(String::as_str),
+        );
         let mut msg = format!(
-            "'{target}' not found as a file, in [scripts] of ob.toml, or in src/commands/."
+            "'{target}' not found as a file, in [scripts] of ob.toml, or in src/commands/.{suggestion}"
         );
         if !scripts.is_empty() {
             msg.push_str(&format!("\n  available scripts: {}", scripts.join(", ")));
