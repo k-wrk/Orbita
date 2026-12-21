@@ -521,7 +521,7 @@
 .md-typeset div.language-shell::before,
 .md-typeset div.language-powershell::before,
 .md-typeset div.language-console::before {
-  content: ">_  Terminal";
+  content: ">_";
   display: block;
   padding: 0.42rem 0.9rem;
   font-family: var(--md-code-font);
