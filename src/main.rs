@@ -132,6 +132,16 @@ fn padding_for(is_terminal: bool, command: &Commands) -> bool {
     if !is_terminal {
         return false;
     }
+    if matches!(
+        command,
+        Commands::Run {
+            target: Some(t),
+            no_tui: false,
+            ..
+        } if t == "dev"
+    ) {
+        return false;
+    }
     !matches!(
         command,
         Commands::Lsp
@@ -185,6 +195,9 @@ async fn run() -> Result<ExitCode> {
         Ok(cli) => cli.command,
         // `--help`, `--version` and usage errors are commands too: same blank lines around them.
         Err(e) => {
+            if e.kind() == clap::error::ErrorKind::DisplayVersion {
+                orbita::toolchain::dispatch_if_needed(&cwd, true)?;
+            }
             let tty = if e.use_stderr() {
                 std::io::stderr().is_terminal()
             } else {
