@@ -77,26 +77,48 @@ impl OrbRouter {
         let res = if mw_keys.is_empty() {
             self.dispatch_matched_async(lua, ctx_tbl.clone()).await?
         } else {
+            // Run the middleware chain with pure Luau closures so `mw`, `ctx`, and `next`
+            // are ordinary Luau upvalues collected in a single GC pass (no mlua registry
+            // reference chain accumulating across requests).
+            let runner: Function = match lua.named_registry_value::<Value>("__ob_run_mw_chain")? {
+                Value::Function(f) => f,
+                _ => {
+                    let f: Function = lua
+                        .load(
+                            r#"return function(mws, ctx, final_fn)
+                                local function step(i)
+                                    local mw = mws[i]
+                                    if mw == nil then
+                                        return final_fn(ctx)
+                                    end
+                                    return mw(ctx, function()
+                                        return step(i + 1)
+                                    end)
+                                end
+                                return step(1)
+                            end"#,
+                        )
+                        .set_name("=ob:router")
+                        .eval()?;
+                    lua.set_named_registry_value("__ob_run_mw_chain", f.clone())?;
+                    f
+                }
+            };
+
+            let mws_tbl = lua.create_table_with_capacity(mw_keys.len(), 0)?;
+            for (idx, mw) in mw_keys.into_iter().enumerate() {
+                mws_tbl.raw_set(idx + 1, mw)?;
+            }
+
             let router_clone = self.clone();
-            let ctx_for_dispatch = ctx_tbl.clone();
-            let core_dispatch = lua.create_async_function(move |lua, ()| {
+            let core_dispatch = lua.create_async_function(move |lua, ctx: Table| {
                 let router = router_clone.clone();
-                let ctx = ctx_for_dispatch.clone();
                 async move { router.dispatch_matched_async(&lua, ctx).await }
             })?;
 
-            let mut next_fn = core_dispatch;
-            for mw in mw_keys.into_iter().rev() {
-                let ctx_for_mw = ctx_tbl.clone();
-                let captured_next = next_fn;
-                next_fn = lua.create_async_function(move |_, ()| {
-                    let mw = mw.clone();
-                    let ctx = ctx_for_mw.clone();
-                    let next = captured_next.clone();
-                    async move { mw.call_async::<Value>((ctx, next)).await }
-                })?;
-            }
-            next_fn.call_async::<Value>(()).await?
+            runner
+                .call_async::<Value>((mws_tbl, ctx_tbl.clone(), core_dispatch))
+                .await?
         };
         self.finalize_response(lua, res, &ctx_tbl).await
     }

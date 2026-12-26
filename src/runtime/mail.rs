@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
-use lettre::message::{Mailbox, MultiPart, SinglePart, header::ContentType};
+use lettre::message::header::{ContentType, HeaderName, HeaderValue};
+use lettre::message::{Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use mlua::{Lua, LuaSerdeExt, Result as LuaResult, Table, Value};
@@ -28,6 +30,7 @@ struct SentEmail {
     subject: String,
     html: Option<String>,
     text: Option<String>,
+    headers: BTreeMap<String, String>,
 }
 
 static FAKE_MAIL: OnceLock<Mutex<Option<Vec<SentEmail>>>> = OnceLock::new();
@@ -223,6 +226,70 @@ fn parse_recipients(val: Value) -> LuaResult<Vec<String>> {
     }
 }
 
+fn parse_headers(val: Value) -> LuaResult<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    match val {
+        Value::Nil => return Ok(out),
+        Value::Table(tbl) => {
+            for pair in tbl.pairs::<Value, Value>() {
+                let (k_val, v_val) = pair?;
+                let Value::String(ks) = k_val else {
+                    return Err(mlua::Error::RuntimeError(
+                        "ob:mail: 'headers' keys must be strings".into(),
+                    ));
+                };
+                let Value::String(vs) = v_val else {
+                    return Err(mlua::Error::RuntimeError(
+                        "ob:mail: 'headers' values must be strings".into(),
+                    ));
+                };
+                let name = ks.to_str()?.to_string();
+                let value = vs.to_str()?.to_string();
+                validate_custom_header(&name, &value).map_err(mlua::Error::RuntimeError)?;
+                out.insert(name, value);
+            }
+        }
+        _ => {
+            return Err(mlua::Error::RuntimeError(
+                "ob:mail: 'headers' must be a table of { [string]: string }".into(),
+            ));
+        }
+    }
+    Ok(out)
+}
+
+fn validate_custom_header(name: &str, value: &str) -> Result<(), String> {
+    if name.is_empty() || !name.bytes().all(|b| (33..=126).contains(&b) && b != b':') {
+        return Err(format!("ob:mail: invalid header name '{name}'"));
+    }
+    if value
+        .bytes()
+        .any(|b| b == b'\r' || b == b'\n' || b == 0 || (b < 0x20 && b != b'\t') || b == 0x7f)
+    {
+        return Err(format!(
+            "ob:mail: header '{name}' value contains disallowed control characters"
+        ));
+    }
+    let lower = name.to_ascii_lowercase();
+    let reserved_hint = match lower.as_str() {
+        "from" => Some("use the 'from' option instead"),
+        "to" => Some("use the 'to' option instead"),
+        "subject" => Some("use the 'subject' option instead"),
+        "reply-to" => Some("use the 'reply_to' option instead"),
+        "cc" | "bcc" | "date" | "message-id" | "mime-version" => {
+            Some("this header is managed by ob:mail")
+        }
+        s if s.starts_with("content-") => Some("content headers are managed by ob:mail"),
+        _ => None,
+    };
+    if let Some(hint) = reserved_hint {
+        return Err(format!(
+            "ob:mail: header '{name}' cannot be set via 'headers' ({hint})"
+        ));
+    }
+    Ok(())
+}
+
 async fn send_via_smtp(
     cfg: &MailConfig,
     email: &SentEmail,
@@ -245,6 +312,11 @@ async fn send_via_smtp(
             .parse()
             .map_err(|e| format!("invalid 'to' address '{recip}': {e}"))?;
         builder = builder.to(mb);
+    }
+    for (k, v) in &email.headers {
+        let hname = HeaderName::new_from_ascii(k.clone())
+            .map_err(|e| format!("invalid header name '{k}': {e}"))?;
+        builder = builder.raw_header(HeaderValue::new(hname, v.clone()));
     }
 
     let message = match (&email.html, &email.text) {
@@ -330,6 +402,12 @@ async fn send_via_resend(
     }
     if let Some(rt) = reply_to {
         payload.insert("reply_to".into(), serde_json::Value::String(rt.to_string()));
+    }
+    if !email.headers.is_empty() {
+        payload.insert(
+            "headers".into(),
+            serde_json::to_value(&email.headers).unwrap(),
+        );
     }
 
     let resp = http
@@ -434,6 +512,7 @@ pub fn build_mail_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                         msg.get::<String>("html").ok()
                     };
                     let text = msg.get::<String>("text").ok();
+                    let headers = parse_headers(msg.get::<Value>("headers")?)?;
 
                     let email = SentEmail {
                         from,
@@ -441,6 +520,7 @@ pub fn build_mail_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                         subject,
                         html,
                         text,
+                        headers,
                     };
 
                     // Fake mode override
@@ -472,12 +552,22 @@ pub fn build_mail_module(lua: &Lua, ctx: RuntimeContext) -> LuaResult<Table> {
                                 .map_err(mlua::Error::RuntimeError)?;
                         }
                         _ => {
-                            println!(
-                                "[ob:mail:log] from={} to={} subject={:?}",
-                                email.from,
-                                email.to.join(","),
-                                email.subject
-                            );
+                            if email.headers.is_empty() {
+                                println!(
+                                    "[ob:mail:log] from={} to={} subject={:?}",
+                                    email.from,
+                                    email.to.join(","),
+                                    email.subject
+                                );
+                            } else {
+                                println!(
+                                    "[ob:mail:log] from={} to={} subject={:?} headers={:?}",
+                                    email.from,
+                                    email.to.join(","),
+                                    email.subject,
+                                    email.headers
+                                );
+                            }
                         }
                     }
                     Ok(true)
@@ -572,5 +662,32 @@ mod placeholder_tests {
         let cfg = load_default_mail_config(&ctx);
         std::fs::remove_dir_all(&dir).ok();
         assert_eq!(cfg.from, "hello@example.test");
+    }
+
+    #[test]
+    fn custom_headers_validation_rejects_injection_invalid_and_reserved() {
+        assert!(
+            validate_custom_header("List-Unsubscribe", "<https://example.com/unsub?t=abc>").is_ok()
+        );
+        assert!(
+            validate_custom_header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click").is_ok()
+        );
+
+        // CR/LF and control characters
+        assert!(validate_custom_header("X-Test", "ok\r\nBcc: evil@x.com").is_err());
+        assert!(validate_custom_header("X-Test", "ok\nline2").is_err());
+        assert!(validate_custom_header("X-Test", "ok\0null").is_err());
+
+        // Invalid names
+        assert!(validate_custom_header("", "val").is_err());
+        assert!(validate_custom_header("Bad Name", "val").is_err());
+        assert!(validate_custom_header("Bad:Name", "val").is_err());
+
+        // Reserved headers
+        assert!(validate_custom_header("From", "a@b.com").is_err());
+        assert!(validate_custom_header("subject", "hi").is_err());
+        assert!(validate_custom_header("Content-Type", "text/html").is_err());
+        assert!(validate_custom_header("Reply-To", "a@b.com").is_err());
+        assert!(validate_custom_header("Bcc", "a@b.com").is_err());
     }
 }

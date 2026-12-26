@@ -182,23 +182,36 @@ impl UserData for OrbRouter {
                         funcs.push(f);
                     }
 
-                    // Compose optional route-level middlewares around the final handler
+                    // Compose optional route-level middlewares around the final handler using
+                    // pure Luau closures so `next()` never creates per-request Rust closures.
                     let mut composed = funcs.pop().unwrap();
-                    for mw in funcs.into_iter().rev() {
-                        let next_fn = composed;
-                        composed = lua.create_async_function(move |lua, ctx: Table| {
-                            let mw = mw.clone();
-                            let next_clone = next_fn.clone();
-                            async move {
-                                let ctx_for_next = ctx.clone();
-                                let next_cb = lua.create_async_function(move |_, ()| {
-                                    let next_inner = next_clone.clone();
-                                    let ctx_inner = ctx_for_next.clone();
-                                    async move { next_inner.call_async::<Value>(ctx_inner).await }
-                                })?;
-                                mw.call_async::<Value>((ctx, next_cb)).await
-                            }
-                        })?;
+                    if !funcs.is_empty() {
+                        let composer: Function =
+                            match lua.named_registry_value::<Value>("__ob_compose_route_mw")? {
+                                Value::Function(f) => f,
+                                _ => {
+                                    let f: Function = lua
+                                        .load(
+                                            r#"return function(mw, next_fn)
+                                                return function(ctx)
+                                                    return mw(ctx, function()
+                                                        return next_fn(ctx)
+                                                    end)
+                                                end
+                                            end"#,
+                                        )
+                                        .set_name("=ob:router")
+                                        .eval()?;
+                                    lua.set_named_registry_value(
+                                        "__ob_compose_route_mw",
+                                        f.clone(),
+                                    )?;
+                                    f
+                                }
+                            };
+                        for mw in funcs.into_iter().rev() {
+                            composed = composer.call((mw, composed))?;
+                        }
                     }
 
                     let router = ud.borrow::<OrbRouter>()?.clone();

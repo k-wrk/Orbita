@@ -73,6 +73,28 @@ mail.send({
 
 ---
 
+## Custom Headers (e.g. One-Click Unsubscribe)
+
+Pass an optional `headers` table (`{ [string]: string }`) to `mail.send`. Custom headers are delivered by both the `smtp` and `resend` drivers, printed by `log`, and exposed in `mail.sent()` under `mail.fake()`.
+
+```lua
+local mail = require("ob:mail")
+
+mail.send({
+    to = "reader@example.com",
+    subject = "Weekly newsletter",
+    html = "<p>Hello</p>",
+    headers = {
+        ["List-Unsubscribe"] = "<https://example.com/unsubscribe?token=abc>",
+        ["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click",
+    },
+})
+```
+
+Header names and values reject CR/LF and other control characters, and headers managed by `ob:mail` (`From`, `To`, `Cc`, `Bcc`, `Subject`, `Reply-To`, `Date`, `Message-ID`, `MIME-Version`, `Content-*`) are rejected with an error.
+
+---
+
 ## Testing with `mail.fake()`
 
 ```lua

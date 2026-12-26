@@ -20,7 +20,7 @@ use ratatui::crossterm::event::{
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, List, ListItem, Padding, Paragraph};
 
 /// Most lines kept per tab.
 const KEEP: usize = 10_000;
@@ -44,6 +44,7 @@ pub enum Status {
 
 pub struct Tab {
     pub name: &'static str,
+    pub command: String,
     lines: VecDeque<String>,
     /// Lines up from the bottom; 0 follows new output.
     scroll: usize,
@@ -51,9 +52,10 @@ pub struct Tab {
 }
 
 impl Tab {
-    fn new(name: &'static str) -> Self {
+    fn new(name: &'static str, command: impl Into<String>) -> Self {
         Tab {
             name,
+            command: command.into(),
             lines: VecDeque::new(),
             scroll: 0,
             status: Status::Running,
@@ -122,11 +124,15 @@ pub fn strip_ansi(s: &str) -> String {
 impl Panel {
     /// Tabs: `server`, `worker` (only with a queue) and `watch`.
     pub fn new(with_worker: bool) -> Self {
-        let mut tabs = vec![Tab::new("server")];
+        Self::with_commands(with_worker, "ob run dev", "ob worker")
+    }
+
+    pub fn with_commands(with_worker: bool, server_cmd: &str, worker_cmd: &str) -> Self {
+        let mut tabs = vec![Tab::new("server", server_cmd)];
         if with_worker {
-            tabs.push(Tab::new("worker"));
+            tabs.push(Tab::new("worker", worker_cmd));
         }
-        tabs.push(Tab::new("watch"));
+        tabs.push(Tab::new("watch", "file watcher"));
         let watch = tabs.len() - 1;
         Panel {
             tabs,
@@ -174,6 +180,10 @@ impl Panel {
             KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                 return Action::Quit;
             }
+            KeyCode::Char('c') => {
+                tab.lines.clear();
+                tab.scroll = 0;
+            }
             KeyCode::Tab | KeyCode::Right => self.selected = (self.selected + 1) % n,
             KeyCode::BackTab | KeyCode::Left => self.selected = (self.selected + n - 1) % n,
             KeyCode::Char(c @ '1'..='9') if (c as usize - '1' as usize) < n => {
@@ -193,8 +203,15 @@ impl Panel {
     }
 
     pub fn draw(&self, f: &mut Frame) {
-        let rows = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).split(f.area());
-        let cols = Layout::horizontal([Constraint::Length(18), Constraint::Min(20)]).split(rows[0]);
+        let outer = Layout::vertical([Constraint::Min(5), Constraint::Length(1)]).split(f.area());
+        let body = Layout::horizontal([
+            Constraint::Length(1),
+            Constraint::Length(18),
+            Constraint::Length(1),
+            Constraint::Min(24),
+            Constraint::Length(1),
+        ])
+        .split(outer[0]);
 
         let items: Vec<ListItem> = self
             .tabs
@@ -207,24 +224,59 @@ impl Panel {
                     Status::Exited(_) => ("✗", Color::Red),
                     Status::Stopped => ("■", Color::Yellow),
                 };
-                let mut style = Style::default();
                 if i == self.selected {
-                    style = style.add_modifier(Modifier::REVERSED | Modifier::BOLD);
+                    ListItem::new(Line::from(vec![Span::styled(
+                        format!(" {mark} {} {} ", i + 1, t.name),
+                        Style::default()
+                            .fg(Color::Black)
+                            .bg(Color::Cyan)
+                            .add_modifier(Modifier::BOLD),
+                    )]))
+                    .style(Style::default().bg(Color::Cyan))
+                } else {
+                    ListItem::new(Line::from(vec![
+                        Span::styled(format!(" {mark} "), Style::default().fg(color)),
+                        Span::styled(
+                            format!("{} {}", i + 1, t.name),
+                            Style::default().fg(Color::Gray),
+                        ),
+                    ]))
                 }
-                ListItem::new(Line::from(vec![
-                    Span::styled(format!(" {mark} "), Style::default().fg(color)),
-                    Span::raw(format!("{} {}", i + 1, t.name)),
-                ]))
-                .style(style)
             })
             .collect();
         f.render_widget(
-            List::new(items).block(Block::default().borders(Borders::RIGHT).title(" ob dev ")),
-            cols[0],
+            List::new(items).block(Block::default().padding(Padding::top(1))),
+            body[1],
         );
 
         let tab = &self.tabs[self.selected];
-        let height = cols[1].height as usize;
+        let pane_block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(Color::DarkGray));
+        let pane_inner = pane_block.inner(body[3]);
+        f.render_widget(pane_block, body[3]);
+
+        let pane_rows =
+            Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).split(pane_inner);
+        let cmd_bar = Paragraph::new(Line::from(vec![Span::styled(
+            format!(" {}", tab.command),
+            Style::default().fg(Color::DarkGray),
+        )]))
+        .block(
+            Block::default()
+                .borders(Borders::BOTTOM)
+                .border_style(Style::default().fg(Color::DarkGray)),
+        );
+        f.render_widget(cmd_bar, pane_rows[0]);
+
+        let log_area = Layout::horizontal([
+            Constraint::Length(1),
+            Constraint::Min(1),
+            Constraint::Length(1),
+        ])
+        .split(pane_rows[1])[1];
+        let height = log_area.height as usize;
         let total = tab.lines.len();
         let end = total.saturating_sub(tab.scroll);
         let start = end.saturating_sub(height);
@@ -235,7 +287,7 @@ impl Panel {
             .take(end - start)
             .map(|l| styled(l))
             .collect();
-        f.render_widget(Paragraph::new(shown), cols[1]);
+        f.render_widget(Paragraph::new(shown), log_area);
 
         let note = match tab.status {
             Status::Running if tab.scroll > 0 => {
@@ -245,7 +297,7 @@ impl Panel {
             Status::Exited(c) => format!("{} exited with {c}", tab.name),
             Status::Stopped => format!("{} stopped: the server ended", tab.name),
         };
-        let keys = "←/→ tab · ↑/↓ PgUp/PgDn scroll · End follow · q quit";
+        let keys = "↑/↓ scroll   ←/→ tab   c clear   End follow   q quit";
         let note = if note.is_empty() {
             String::new()
         } else {
@@ -256,7 +308,7 @@ impl Panel {
                 Span::styled(note, Style::default().fg(Color::Yellow)),
                 Span::styled(format!(" {keys}"), Style::default().fg(Color::DarkGray)),
             ])),
-            rows[1],
+            outer[1],
         );
     }
 }
@@ -396,14 +448,13 @@ fn has_queue(dir: &Path) -> bool {
 /// Runs the panel until the user quits. Returns the exit code: 1 when the server failed.
 pub fn run(dir: &Path, script: &str, extra: &[String]) -> Result<i32> {
     let with_worker = has_queue(dir);
-    let mut panel = Panel::new(with_worker);
-    let (tx, rx): (Sender<Event>, Receiver<Event>) = mpsc::channel();
-
     let mut full = script.to_string();
     for a in extra {
         full.push(' ');
         full.push_str(&format!("'{}'", a.replace('\'', "'\\''")));
     }
+    let mut panel = Panel::with_commands(with_worker, &full, "ob worker");
+    let (tx, rx): (Sender<Event>, Receiver<Event>) = mpsc::channel();
     let mut children = Children(vec![spawn(0, &full, dir, &tx)?]);
     if with_worker {
         let worker = format!("\"${{{}:-ob}}\" worker", crate::toolchain::BIN_ENV);

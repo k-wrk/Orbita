@@ -401,8 +401,8 @@ mod tests {
 
     #[test]
     fn any_guide_is_reachable_by_path_or_unique_file_name() {
-        let a = docs_text(Some("guides/testing-guide")).unwrap();
-        let b = docs_text(Some("testing-guide")).unwrap();
+        let a = docs_text(Some("guides/authentication")).unwrap();
+        let b = docs_text(Some("authentication")).unwrap();
         assert_eq!(a, b);
         assert!(
             docs_text(Some("tooling/doctor-and-routes"))
