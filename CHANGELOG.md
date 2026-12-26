@@ -14,6 +14,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-26
+
+### Added
+
+- **Custom headers in `ob:mail` (`mail.send`).** Pass an optional `headers = { [string]: string }` table (for example `List-Unsubscribe` and `List-Unsubscribe-Post` for RFC 8058 one-click unsubscribe). Supported across `smtp`, `resend`, `log`, and `fake` (`mail.sent()` exposes `headers`). Rejects CR/LF and control characters, invalid header names, and headers managed by `ob:mail` (`From`, `To`, `Cc`, `Bcc`, `Subject`, `Reply-To`, `Date`, `Message-ID`, `MIME-Version`, `Content-*`).
+- **Clear log shortcut (`c`) in `ob run dev` TUI.** Pressing `c` clears the current tab's log buffer.
+
+### Changed
+
+- **Polished `ob run dev` TUI layout.** Replaced the cramped single-divider layout with a padded sidebar, a rounded bordered log pane with a per-tab command header bar and horizontal padding, and a cleaner shortcut footer.
+
+### Fixed
+
+- **Lua reference leak in `ob:router` middleware chains.** Replaced per-request `lua.create_async_function` closures in `dispatch.rs` and route-level middlewares in `module.rs` with pure Luau closures cached in the registry, eliminating auxiliary stack exhaustion (`cannot create a Lua reference, out of auxiliary stack space`) and keeping RSS flat over 100,000+ requests.
+
 ## [1.0.0] - 2026-12-21
 
 Orbita's first stable release. From `1.0.0` onward, semantic versioning is guaranteed: `1.x.0` adds without breaking, `1.0.x` fixes, and `2.0.0` is reserved for breaking changes.
@@ -1135,7 +1150,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/k-wrk/Orbita/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/k-wrk/Orbita/compare/v0.9.27...v1.0.0
 [0.9.27]: https://github.com/k-wrk/Orbita/compare/v0.9.26...v0.9.27
 [0.9.26]: https://github.com/k-wrk/Orbita/compare/v0.9.25...v0.9.26

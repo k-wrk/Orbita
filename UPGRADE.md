@@ -40,6 +40,18 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 1.1.0
+
+### 🟢 Router middleware leak fix, `mail.send` custom headers, and polished `ob dev` TUI
+
+Nothing breaks.
+
+- **`ob:router` middleware chains** now run through pure Luau closures, preventing Lua reference accumulation under continuous load. Development stack traces may include `ob:router` frames.
+- **`mail.send`** accepts an optional `headers = { [string]: string }` table across `smtp`, `resend`, `log`, and `fake` drivers (with validation against CR/LF injection and reserved headers).
+- **`ob run dev`** features a redesigned bordered TUI with per-tab command headers and `c` to clear the active tab.
+
+---
+
 ## 1.0.0
 
 ### 🟢 First stable release & security hardening

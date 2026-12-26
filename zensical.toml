@@ -142,6 +142,7 @@ nav = [
     ]},
     { "Blog" = [
         { "All Posts" = "blog/index.md" },
+        { "Orbita v1.1.0 — Router leak fix, custom mail headers, and polished dev TUI" = "blog/v1.1.0.md" },
         { "Orbita v1.0.0 — Production-ready 1.0 release" = "blog/v1.0.0.md" },
         { "Orbita v0.9.27 — Unified ob run, Async Mongo & Hardening" = "blog/v0.9.27.md" },
         { "Orbita v0.9.26 — Steadier Redis, Faster Releases" = "blog/v0.9.26.md" },
