@@ -6,6 +6,8 @@ Release notes, architecture deep-dives, and announcements for **Orbita (`ob`)**.
 
 ## Posts & Releases
 
+- **[Orbita v1.1.1: Project-aware ob --version and clean dev TUI exit](v1.1.1.md)** *(2026-12-26)*
+  Delegates ob --version to the project's pinned version and removes extra blank lines when exiting ob run dev.
 - **[Orbita v1.1.0: Router leak fix, custom mail headers, and polished dev TUI](v1.1.0.md)** *(2026-12-26)*
   Eliminates Lua reference leak in router middlewares, adds custom headers to mail.send, and upgrades the ob dev TUI.
 - **[Orbita v1.0.0: Production-ready 1.0 release](v1.0.0.md)** *(2026-12-21)*

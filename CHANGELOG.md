@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-26
+
+### Fixed
+
+- **`ob --version` inside a pinned project.** `ob --version` now delegates through the toolchain dispatcher before printing, so running `ob --version` after `ob upgrade` inside a project reports the project's pinned Orbita version.
+- **Extra blank lines when exiting `ob run dev` TUI.** `ob run dev` in TUI mode no longer prints leading/trailing blank lines around the alternate screen, while keeping standard terminal padding for all other commands.
+
 ## [1.1.0] - 2026-12-26
 
 ### Added
@@ -1150,7 +1157,8 @@ _Found by the new fuzz targets._
   with strict `OS env → .env → TOML` precedence, and `${VAR:default}` interpolation.
 - AI agent tooling: `ob docs`, `ob search`, `llms.txt`, and `ob init --agent-init`.
 
-[Unreleased]: https://github.com/k-wrk/Orbita/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/k-wrk/Orbita/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/k-wrk/Orbita/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/k-wrk/Orbita/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/k-wrk/Orbita/compare/v0.9.27...v1.0.0
 [0.9.27]: https://github.com/k-wrk/Orbita/compare/v0.9.26...v0.9.27

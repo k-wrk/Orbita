@@ -40,6 +40,17 @@ is the fastest way to find out whether an upgrade affected you. `ob lint` and
 
 ---
 
+## 1.1.1
+
+### 🟢 Project-aware `ob --version` and clean `ob run dev` exit
+
+Nothing breaks.
+
+- `ob --version` inside a project with `ob.lock` now reports the project's pinned version instead of the global binary's version.
+- Exiting `ob run dev` in TUI mode no longer leaves extra blank lines in the shell.
+
+---
+
 ## 1.1.0
 
 ### 🟢 Router middleware leak fix, `mail.send` custom headers, and polished `ob dev` TUI
